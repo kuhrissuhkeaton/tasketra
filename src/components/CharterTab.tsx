@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type CharterApproval } from "../lib/api";
 import { HowItWorks } from "./Layered";
-import { fmtDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 import {
   CHARTER_LIGHT_FIELDS, cleanCharter, isCharterComplete, objectiveLines, sameCharter,
   type Charter, type CharterField,
@@ -290,8 +290,8 @@ export function CharterTab({
           <span className={`charter-dot charter-dot-${approval?.status ?? "none"}`} />
           {!approval && "Not requested yet"}
           {approval?.status === "pending" && "Waiting on your sponsor"}
-          {approval?.status === "approved" && `Approved by ${approval.responderName} on ${fmtDate(approval.respondedAt)}`}
-          {approval?.status === "changes_requested" && `${approval.responderName} asked for changes on ${fmtDate(approval.respondedAt)}`}
+          {approval?.status === "approved" && `Approved by ${approval.responderName} on ${fmtMoment(approval.respondedAt, null, { dayOnly: true })}`}
+          {approval?.status === "changes_requested" && `${approval.responderName} asked for changes on ${fmtMoment(approval.respondedAt, null, { dayOnly: true })}`}
         </p>
         {approval?.outdated && <p className="muted">The charter has changed since this was sent.</p>}
         {approval && approval.status === "pending" && (

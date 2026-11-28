@@ -9,6 +9,7 @@ import { ConnectAiCard } from "../components/ConnectAiCard";
 import { readStoredTheme, setTheme, type Theme } from "../lib/theme";
 import { readDensity, writeDensity, type Density } from "../lib/density";
 import { useDelight } from "../lib/delight";
+import { clearTimezoneFilled, wasTimezoneFilled } from "../lib/timezoneNote";
 import { useDocumentTitle } from "../lib/documentTitle";
 
 const TIMEZONES: string[] = (() => {
@@ -79,6 +80,9 @@ export default function Account() {
     setProfileBusy(true);
     try {
       await api.updateProfile({ displayName, jobTitle, timezone });
+      // Saving any value makes the timezone the member's own choice:
+      // the "we set this from your browser" line is done (plan §3.3 T2).
+      if (user?.id) clearTimezoneFilled(user.id);
       await refresh();
       setProfileSaved(true);
     } catch (err) {
@@ -207,12 +211,18 @@ export default function Account() {
             <label htmlFor="f-account-172">Job title</label>
             <input id="f-account-172" type="text" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="e.g. Senior PM" />
             <label htmlFor="f-account-174">Timezone</label>
-            <select id="f-account-174" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
-              <option value="">Set timezone…</option>
+            <select id="f-account-174" value={timezone} onChange={(e) => setTimezone(e.target.value)} aria-describedby="f-account-174-help">
+              {/* R4 (plan §3.3 T3): the empty option exists only while the
+                  zone is genuinely unset; once a value exists it is gone. */}
+              {timezone === "" && <option value="">Set timezone…</option>}
               {TIMEZONES.map((tz) => (
                 <option key={tz} value={tz}>{tz}</option>
               ))}
             </select>
+            <p className="muted" id="f-account-174-help" style={{ fontSize: 13, margin: "4px 0 0" }}>
+              Dates and times across Tasketra use this timezone.
+              {user && wasTimezoneFilled(user.id) && !profileSaved ? " We set this from your browser. Change it if that's wrong." : ""}
+            </p>
             {profileError && <div className="form-error">{profileError}</div>}
             {profileSaved && <p className="form-success">Saved.</p>}
             <button type="submit" className="btn btn-primary" disabled={profileBusy} style={{ marginTop: 8 }}>

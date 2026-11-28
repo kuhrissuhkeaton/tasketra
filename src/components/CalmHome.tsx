@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from "react";
 import { api, type Decision, type Task } from "../lib/api";
-import { fmtDate } from "../lib/format";
+import { fmtDay } from "../lib/format";
 import { hiddenTabIds, type ProjectSize } from "../lib/projectView";
 
 // The pieces offered on the grow row, in the order a growing project
@@ -159,7 +159,7 @@ export default function CalmHome({
           ) : nextDue ? (
             <>
               <span className="calm-tile-line calm-tile-strong">{nextDue.title}</span>
-              <span className="calm-tile-line">Due {fmtDate(nextDue.due_date)}</span>
+              <span className="calm-tile-line">Due {fmtDay(nextDue.due_date)}</span>
             </>
           ) : (
             <span className="calm-tile-line">Nothing scheduled yet</span>

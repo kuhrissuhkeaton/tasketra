@@ -3,7 +3,7 @@ import { api, type WaitlistSignup } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
 import { useConfirm } from "../components/ConfirmDialog";
 import { PageHeader, RegisterRow, RegisterSummary, RegisterEmpty } from "../components/ui";
-import { fmtDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 import { useDocumentTitle } from "../lib/documentTitle";
 
 export default function AdminWaitlist() {
@@ -64,7 +64,7 @@ export default function AdminWaitlist() {
                 key={s.id}
                 title={s.email}
                 pill={<span className={`pill ${s.status === "invited" ? "pill-green" : "pill-gold"}`}>{s.status}</span>}
-                date={fmtDate(s.created_at)}
+                date={fmtMoment(s.created_at, null, { dayOnly: true })}
                 dateLabel="Joined"
                 actions={
                   <>

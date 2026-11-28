@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type PortfolioProjectSummary } from "../lib/api";
 import { projectReasonParts } from "../lib/projectReason";
 import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
-import { fmtDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 
 const LABEL = HEALTH_LABEL;
 const PILL: Record<PortfolioProjectSummary["health"], string> = { on_track: "pill-green", at_risk: "pill-gold", off_track: "pill-red" };
@@ -74,7 +74,7 @@ export function HealthStrip({ projectId, refreshKey, onOpenTab, bare, isOwner }:
         ))}
       </span>
       <span className="hs-stated">
-        {statedLine(summary, { isOwner: isOwner ?? false, formatDate: fmtDate })}
+        {statedLine(summary, { isOwner: isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}
       </span>
     </div>
   );

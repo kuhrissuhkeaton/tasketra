@@ -4,6 +4,7 @@ import { charterWritten } from "./charter.ts";
 import { evaluateTolerances, sanitizeTolerances } from "./tolerances.ts";
 import { isProjectSize } from "./projectSetup.ts";
 import { isStage, type Stage, type StageCounts } from "./stageChecklist.ts";
+import { projectOwnerTodayKey } from "./format.ts";
 
 /**
  * Counts what already exists in a project so the pure rules in
@@ -12,6 +13,9 @@ import { isStage, type Stage, type StageCounts } from "./stageChecklist.ts";
  * Returns null when the project does not exist.
  */
 export async function loadStageInputs(database: ReturnType<typeof db>, projectId: string) {
+  // R4: "overdue" and EVM "due" are counted against the project OWNER's
+  // day (their stored timezone), not the database's own UTC day.
+  const ownerToday = await projectOwnerTodayKey(database, projectId);
   const [[project], [taskStats], [stakeholderRow], [riskRow], [issueRow], [crRow], [statusRow], costRows, [baselineRow]] = await Promise.all([
     database.sql`
       SELECT stage, size, budget_at_completion, closure_checklist, charter, tolerances, stage_gates
@@ -22,7 +26,7 @@ export async function loadStageInputs(database: ReturnType<typeof db>, projectId
         count(*)::int AS tasks,
         count(*) FILTER (WHERE due_date IS NOT NULL)::int AS dated_tasks,
         count(*) FILTER (WHERE status = 'blocked')::int AS blocked_tasks,
-        count(*) FILTER (WHERE status != 'done' AND due_date IS NOT NULL AND due_date < CURRENT_DATE)::int AS overdue_tasks
+        count(*) FILTER (WHERE status != 'done' AND due_date IS NOT NULL AND due_date < ${ownerToday})::int AS overdue_tasks
       FROM tasks WHERE project_id = ${projectId} AND deleted_at IS NULL
     `,
     database.sql`SELECT count(*)::int AS n FROM stakeholders WHERE project_id = ${projectId} AND deleted_at IS NULL`,
@@ -65,7 +69,7 @@ export async function loadStageInputs(database: ReturnType<typeof db>, projectId
       SELECT
         count(*)::int AS total_tasks,
         count(*) FILTER (WHERE status = 'done')::int AS done_tasks,
-        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= CURRENT_DATE)::int AS due_tasks
+        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= ${ownerToday})::int AS due_tasks
       FROM tasks
       WHERE project_id = ${projectId} AND deleted_at IS NULL
         AND id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)

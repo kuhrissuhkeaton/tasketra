@@ -21,6 +21,7 @@
 
 import { workGroups, plannedWindow, daysBetween } from "../../src/lib/workGroups.ts";
 import { gatherHealthInputs } from "./healthInputs.ts";
+import { projectOwnerTodayKey } from "./format.ts";
 import type { ProjectHealthReason } from "./portfolioHealth.ts";
 
 export type SnapshotPayload = {
@@ -116,8 +117,9 @@ export async function buildSnapshot(database: any, projectId: string): Promise<S
   const window = plannedWindow(windowItems);
   let time: SnapshotPayload["time"] = null;
   if (window) {
-    const [todayRow] = await database.sql`SELECT CURRENT_DATE::text AS today`;
-    const today = String(todayRow.today).slice(0, 10);
+    // R4: elapsed time is measured against the project OWNER's day
+    // (their stored timezone), not the database's own UTC day.
+    const today = await projectOwnerTodayKey(database, projectId);
     const span = daysBetween(window.start, window.end);
     const elapsed = Math.max(0, Math.min(span, daysBetween(window.start, today)));
     time = { percent: pct(elapsed, span), start: window.start, end: window.end };

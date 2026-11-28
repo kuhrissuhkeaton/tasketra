@@ -3,7 +3,7 @@ import { Gauge } from "./charts/Gauge";
 import { Donut } from "./charts/Donut";
 import { categoricalColor } from "./charts/palette";
 import { HEALTH_LABEL, healthReasonsLine, type HealthValue } from "../lib/healthLabels";
-import { fmtLocalDate, fmtLongDate, fmtMoney } from "../lib/format";
+import { fmtDay, fmtMoment, fmtMoney } from "../lib/format";
 
 // The Client Snapshot (v168): a read-only sponsor view of one project,
 // rendered by the public share page and by the signed-in preview page.
@@ -23,10 +23,13 @@ const HEALTH_PILL: Record<HealthValue, string> = {
   off_track: "pill-red",
 };
 
-export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
+export function SnapshotDocument({ projectName, snapshot, dateLabel, momentZone }: {
   projectName: string;
   snapshot: SnapshotData;
   dateLabel: string;
+  /** R4: the zone the check-in moment renders in — the project owner's
+   *  stored zone on the public page; the viewer's when signed in. */
+  momentZone?: string | null;
 }) {
   const { computed, status, completion, time, budget, phases, phasesByStatus, milestones, risks, decisions } = snapshot;
   const phaseTotal = phases.reduce((sum, g) => sum + g.total, 0);
@@ -52,7 +55,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
           )}
           {status && (status.health || status.note) && (
             <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
-              Latest check-in: {status.health ? HEALTH_LABEL[status.health] : ""}{status.health && status.note ? " — " : ""}{status.note ?? ""} ({fmtLongDate(status.at)})
+              Latest check-in: {status.health ? HEALTH_LABEL[status.health] : ""}{status.health && status.note ? " — " : ""}{status.note ?? ""} ({fmtMoment(status.at, momentZone, { dayOnly: true, long: true })})
             </p>
           )}
         </section>
@@ -81,7 +84,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
               percent={time.percent}
               tone="brand"
               value={`${time.percent}%`}
-              words={`Planned ${fmtLocalDate(time.start)} to ${fmtLocalDate(time.end)}`}
+              words={`Planned ${fmtDay(time.start)} to ${fmtDay(time.end)}`}
             />
           </div>
         ) : (
@@ -149,7 +152,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
               <li key={`${m.title}-${m.date}`} className={m.done ? "is-done" : undefined}>
                 <span className="snapshot-milestone-dot" aria-hidden="true" />
                 <span className="snapshot-milestone-title">{m.title}</span>
-                <span className="muted">{m.done ? "Done · " : ""}{fmtLocalDate(m.date)}</span>
+                <span className="muted">{m.done ? "Done · " : ""}{fmtDay(m.date)}</span>
               </li>
             ))}
             </ol>
@@ -180,7 +183,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
           </h2>
           <ul className="snapshot-decisions">
             {decisions.map((d) => {
-              const meta = [d.owner, d.deadline ? `needed by ${fmtLocalDate(d.deadline)}` : null]
+              const meta = [d.owner, d.deadline ? `needed by ${fmtDay(d.deadline)}` : null]
                 .filter(Boolean)
                 .join(" · ");
               return (

@@ -8,7 +8,7 @@
 import type { WeeklySyncAsk, WeeklySyncData, WeeklySyncProject } from "./api";
 import { daysBetween } from "./calendarItems";
 import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, healthReasonsLine } from "./healthLabels";
-import { localDateKey } from "./today";
+import { dayKeyInZone, fmtDay } from "./format";
 
 type Health = WeeklySyncProject["health"];
 
@@ -20,22 +20,16 @@ const healthPhrase = (h: Health): string => `${HEALTH_LABEL[h]}.`;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const MONTHS_LONG = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
-
-/** "Nov 12, 2026" for a YYYY-MM-DD date key. */
+/** "Nov 12, 2026" for a YYYY-MM-DD date key. R4: delegates to the one
+ *  day renderer (lib/format.ts fmtDay) — this hand-rolled copy was one of
+ *  the six-plus formatting paths the release absorbs. */
 export function formatDateKey(key: string): string {
-  const [y, m, d] = key.split("-").map(Number);
-  return `${MONTHS_SHORT[m - 1]} ${d}, ${y}`;
+  return fmtDay(key);
 }
 
 /** "November 4, 2026" for a YYYY-MM-DD date key. */
 export function formatDateKeyLong(key: string): string {
-  const [y, m, d] = key.split("-").map(Number);
-  return `${MONTHS_LONG[m - 1]} ${d}, ${y}`;
+  return fmtDay(key, { long: true });
 }
 
 /**
@@ -50,7 +44,7 @@ export function formatDateKeyLong(key: string): string {
 export function statusHeadline(p: WeeklySyncProject): string {
   const verdict = healthPhrase(p.health);
   if (p.statedHealth != null && p.statedHealth !== p.health && p.statedAt) {
-    const date = formatDateKey(localDateKey(new Date(p.statedAt)));
+    const date = formatDateKey(dayKeyInZone(p.statedAt));
     return `${verdict} You said ${HEALTH_LABEL[p.statedHealth]} · ${date}.`;
   }
   return verdict;
@@ -68,7 +62,7 @@ export function projectStatusLine(p: WeeklySyncProject, todayKey: string): strin
   const parts = [statusHeadline(p)];
   const lastSign = [p.lastActivityAt, p.statedAt]
     .filter((t): t is string => !!t)
-    .map((t) => localDateKey(new Date(t)))
+    .map((t) => dayKeyInZone(t))
     .sort()
     .pop();
   if (lastSign) {
@@ -133,7 +127,7 @@ export function buildSyncSections(payload: WeeklySyncData, todayKey: string): Sy
     if (blockerLine) blockers.push(`${p.name}: ${blockerLine}`);
     const lastSign = [p.lastActivityAt, p.statedAt]
       .filter((t): t is string => !!t)
-      .map((t) => localDateKey(new Date(t)))
+      .map((t) => dayKeyInZone(t))
       .sort()
       .pop();
     if (lastSign) {

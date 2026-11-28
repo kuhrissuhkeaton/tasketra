@@ -6,6 +6,7 @@ import { json } from "../lib/http.ts";
 import { round2, computeEvmMetrics } from "../lib/evm.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { logActivity } from "../lib/activity.ts";
+import { projectOwnerTodayKey } from "../lib/format.ts";
 
 // Lightweight Earned Value Management: a project's budget baseline (BAC) plus
 // logged actual costs, compared against schedule/scope progress already
@@ -39,6 +40,10 @@ export default withSentry(async (req: Request) => {
     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
+    // R4: the EVM "due" count is measured against the project OWNER's day
+    // (their stored timezone), not the database's own UTC day.
+    const ownerToday = await projectOwnerTodayKey(database, projectId);
+
     const [[project], costEntries, [taskStats]] = await Promise.all([
       database.sql`SELECT budget_at_completion, contingency_reserve FROM projects WHERE id = ${projectId}`,
       database.sql`
@@ -49,7 +54,7 @@ export default withSentry(async (req: Request) => {
         SELECT
           count(*)::int AS total_tasks,
           count(*) FILTER (WHERE status = 'done')::int AS done_tasks,
-          count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= CURRENT_DATE)::int AS due_tasks
+          count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= ${ownerToday})::int AS due_tasks
         FROM tasks
         WHERE project_id = ${projectId} AND deleted_at IS NULL
           AND id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)

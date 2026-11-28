@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type User } from "./api";
 import { SESSION_EXPIRED_EVENT } from "./sessionEvents";
+import { setViewerTimezone } from "./format";
 
 type AuthContextValue = {
   user: User | null;
@@ -23,6 +24,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const { user } = await api.me();
       setUser(user);
+      // R4: the formatters render moments in the viewer's stored zone;
+      // hand it to them whenever the user record (re)loads.
+      setViewerTimezone(user?.timezone);
       if (user) setSessionExpired(false);
     } finally {
       setLoading(false);
@@ -45,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!userRef.current) return;
       setSessionExpired(true);
       setUser(null);
+      setViewerTimezone(null);
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
@@ -53,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function logout() {
     await api.logout();
     setUser(null);
+    setViewerTimezone(null);
   }
 
   return <AuthContext.Provider value={{ user, loading, sessionExpired, refresh, logout }}>{children}</AuthContext.Provider>;

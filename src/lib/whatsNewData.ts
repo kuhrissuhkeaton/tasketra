@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v179",
+    date: "Nov 28, 2026",
+    title: "Dates and times now follow your timezone, and they read the same way everywhere.",
+    body: "Tasketra now keeps one timezone per person and uses it everywhere. We set it automatically from your browser when you sign up or sign in, so there is nothing to configure; if it is ever wrong, you can change it under Account, and dates and times across Tasketra will use your choice. A few things change with it. A due date is a calendar day, and it now shows as that same day on every screen and for every viewer: no more seeing Dec 7 in one place and Dec 8 in another for the same task. A specific time is shown with its timezone named, like \"Nov 24, 2026 · 7:00 PM EST\", so a time means the same thing to everyone who reads it. Pages you share, like a decision link or a project snapshot, show the project owner's times, labelled, so a stakeholder sees the same record you do. And start dates have joined due dates: a task that starts before it is due reads \"Dec 5 → Dec 8\", one with only a start reads \"Starts Dec 5\", and Today has a new Starting today group for work that begins today.",
+  },
+  {
     version: "v178",
     date: "November 2026",
     title: "One status story, told the other way round: the evidence leads now, and your check-in is quoted beneath it.",

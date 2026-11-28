@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, ApiError, type BroadcastProgress } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
 import { useConfirm } from "../components/ConfirmDialog";
-import { fmtDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 import { useDocumentTitle } from "../lib/documentTitle";
 
 const DEFAULT_SUBJECT = "Thank you for being one of the first 100";
@@ -145,7 +145,7 @@ export default function AdminBroadcast() {
             <ul style={{ maxWidth: 720, paddingLeft: 18 }}>
               {recent.map((b) => (
                 <li key={b.id} style={{ marginBottom: 8 }}>
-                  <strong>{b.subject}</strong> ({fmtDate(b.created_at)}): {b.sent} of {b.total} sent
+                  <strong>{b.subject}</strong> ({fmtMoment(b.created_at, null, { dayOnly: true })}): {b.sent} of {b.total} sent
                   {b.failed > 0 && <> , {b.failed} failed <button type="button" className="btn-link" onClick={() => retry(b.id)} disabled={busy}>Retry failed</button></>}
                   {b.pending > 0 && <> , {b.pending} not sent yet <button type="button" className="btn-link" onClick={() => retry(b.id)} disabled={busy}>Finish sending</button></>}
                 </li>

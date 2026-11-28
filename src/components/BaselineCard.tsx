@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type BaselineData } from "../lib/api";
-import { fmtDate, fmtLocalDate, fmtMoney } from "../lib/format";
+import { fmtDay, fmtMoment, fmtMoney } from "../lib/format";
 import { useConfirm } from "./ConfirmDialog";
 
 const money = fmtMoney;
@@ -76,7 +76,7 @@ export function BaselineCard({ projectId, isOwner, showBudget }: { projectId: st
       ) : (
         <>
           <p className="baseline-capture">
-            Locked {fmtDate(baseline.lockedAt)}{baseline.lockedByEmail ? ` by ${baseline.lockedByEmail}` : ""}. It holds {plural(baseline.taskCount, "task")} ({baseline.datedTaskCount} dated)
+            Locked {fmtMoment(baseline.lockedAt, null, { dayOnly: true })}{baseline.lockedByEmail ? ` by ${baseline.lockedByEmail}` : ""}. It holds {plural(baseline.taskCount, "task")} ({baseline.datedTaskCount} dated)
             {showBudget && baseline.budget !== null && <>, budget {money(baseline.budget)}</>}
             {data.history.length > 1 && <>. {data.history.length} baselines in history.</>}
           </p>
@@ -108,8 +108,8 @@ export function BaselineCard({ projectId, isOwner, showBudget }: { projectId: st
                 {variance.movedTasks.slice(0, 15).map((t) => (
                   <tr key={t.id}>
                     <td>{t.title}</td>
-                    <td>{t.baselineDue ? fmtLocalDate(t.baselineDue) : "No date"}</td>
-                    <td>{t.due ? fmtLocalDate(t.due) : "No date"}</td>
+                    <td>{t.baselineDue ? fmtDay(t.baselineDue) : "No date"}</td>
+                    <td>{t.due ? fmtDay(t.due) : "No date"}</td>
                   </tr>
                 ))}
               </tbody>

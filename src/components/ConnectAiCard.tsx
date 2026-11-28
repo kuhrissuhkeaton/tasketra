@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type ApiToken } from "../lib/api";
 import { SoftCard } from "./ui";
+import { fmtMoment } from "../lib/format";
 
 // v169: "Connect your AI" — personal API tokens for the MCP server. A
 // founding member creates a token here, pastes it into their own AI client
@@ -13,7 +14,7 @@ const MCP_URL = "https://app.tasketra.com/api/mcp";
 function formatWhen(v: string | null): string {
   if (!v) return "Never";
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? "Never" : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? "Never" : fmtMoment(v);
 }
 
 export function ConnectAiCard() {

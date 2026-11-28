@@ -1,4 +1,4 @@
-import { fmtLocalDate } from "./format";
+import { fmtDay } from "./format";
 
 // The decision lead line (v164): the words every surface puts first on an
 // open decision -- who it is waiting on, how long it has waited, and when
@@ -19,5 +19,5 @@ export function decisionLeadLine(d: { recipients: string[]; createdAt: string; d
   const who = d.recipients.length
     ? `Waiting on ${d.recipients.join(", ")} · ${decisionWaitWords(d.createdAt, now)}`
     : "Not sent to anyone yet — copy the link to ask.";
-  return d.deadline ? `${who} · Needed by ${fmtLocalDate(d.deadline)}` : who;
+  return d.deadline ? `${who} · Needed by ${fmtDay(d.deadline)}` : who;
 }

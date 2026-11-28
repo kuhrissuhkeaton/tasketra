@@ -18,6 +18,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 });
 
 import MyActivity from "../pages/MyActivity";
+import { setViewerTimezone } from "../lib/format";
 
 const ITEMS = [
   { id: "a1", projectId: "p1", projectName: "Website Relaunch", entityType: "task", entityTitle: "Kickoff", action: "created", summary: null, createdAt: "2026-10-06T14:00:00Z" },
@@ -28,6 +29,9 @@ let container: HTMLDivElement;
 let root: Root;
 beforeAll(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; });
 beforeEach(() => {
+  // R4: headings render in the viewer's stored zone, named on the
+  // heading. Pin the zone so the expected strings are exact.
+  setViewerTimezone("UTC");
   m.getMyActivity.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -52,7 +56,7 @@ describe("My activity", () => {
     expect(list.textContent).toContain("Kickoff");
     expect(list.textContent).toContain("Updated Change request");
     expect(list.textContent).toContain("status: open -> approved");
-    expect(list.textContent).toContain("Oct 6");
+    expect(list.textContent).toContain("Oct 6, 2026 · UTC");
     expect(list.querySelector('a[href="/app/projects/p1"]')?.textContent).toBe("Website Relaunch");
   });
 
@@ -60,7 +64,7 @@ describe("My activity", () => {
     m.getMyActivity.mockResolvedValue({ items: ITEMS });
     await renderPage();
     const heads = Array.from(container.querySelectorAll(".ar-group-head")).map((h) => h.textContent);
-    expect(heads).toEqual(["Oct 6", "Oct 5"]);
+    expect(heads).toEqual(["Oct 6, 2026 · UTC", "Oct 5, 2026 · UTC"]);
     expect(container.querySelectorAll('.ar-row [data-slot="date"]')).toHaveLength(2);
     expect(container.querySelector(".tw-sub")?.textContent).toContain("2 most recent actions");
   });

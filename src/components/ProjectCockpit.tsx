@@ -4,7 +4,7 @@ import { Gauge } from "./charts/Gauge";
 import { Donut } from "./charts/Donut";
 import { VarianceBars } from "./charts/VarianceBars";
 import { categoricalColor } from "./charts/palette";
-import { fmtLocalDate, fmtMoney } from "../lib/format";
+import { fmtDay, fmtMoney } from "../lib/format";
 import { daysBetween, monthKeyOf } from "../lib/calendarItems";
 import { workGroups, plannedWindow, type WorkGroup } from "../lib/workGroups";
 
@@ -115,8 +115,8 @@ export function ProjectCockpit({ projectId, onOpenTab }: {
     const span = daysBetween(window.start, window.end);
     const elapsed = Math.max(0, Math.min(span, daysBetween(window.start, todayKey())));
     const words = todayKey() < window.start
-      ? `${span} planned days · ${fmtLocalDate(window.start)} to ${fmtLocalDate(window.end)}`
-      : `${elapsed} of ${span} planned days used · finishes ${fmtLocalDate(window.end)}`;
+      ? `${span} planned days · ${fmtDay(window.start)} to ${fmtDay(window.end)}`
+      : `${elapsed} of ${span} planned days used · finishes ${fmtDay(window.end)}`;
     return (
       <div className="dash-viz-card">
         <Gauge label="Time used" percent={(elapsed / span) * 100} tone="brand" value={`${Math.round((elapsed / span) * 100)}%`} words={words} />

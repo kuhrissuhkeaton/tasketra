@@ -17,7 +17,8 @@ import { RaciTab } from "../components/RaciTab";
 import { RiskMatrix } from "../components/RiskMatrix";
 import { Drawer } from "../components/ItemDrawer";
 import { tasksToICS, downloadICS } from "../lib/ics";
-import { fmtDate, fmtDateTime, fmtLocalDate, fmtMoney, fmtPct, fmtRatio, fmtBytes } from "../lib/format";
+import { fmtDay, fmtMoment, fmtTaskDates, fmtMoney, fmtPct, fmtRatio, fmtBytes, todayKeyInZone } from "../lib/format";
+import { localDateKey } from "../lib/today";
 import { capacityLevel, CAPACITY_LABEL, CAPACITY_PILL, type CapacityLevel } from "../lib/capacity";
 import { useAuth } from "../lib/auth-context";
 import { AppSidebar } from "../components/AppSidebar";
@@ -368,7 +369,7 @@ export default function ProjectHome() {
 
         {project && project.content_count === 0 && !project.last_activity_at && !onCalmHome && (
           <div className="callout" role="note">
-            <strong>Nothing here yet.</strong> This project was created {fmtDate(project.created_at)} and
+            <strong>Nothing here yet.</strong> This project was created {fmtMoment(project.created_at, null, { dayOnly: true })} and
             nothing has been added to it — it hasn&apos;t been deleted or emptied. When you add tasks,
             risks, issues, decisions, or documents, they&apos;ll show up here. If you were expecting to
             find work in this project, it was most likely never saved here; check your other projects
@@ -760,7 +761,7 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
             <li key={i} className={`feed-item feed-${item.type}`}>
               <div className="feed-item-head">
                 <span className="feed-type">{feedLabel(item, user?.id)}</span>
-                <span className="feed-ts">{fmtDateTime(item.ts)}</span>
+                <span className="feed-ts">{fmtMoment(item.ts)}</span>
               </div>
               {item.title && <div className="feed-title">{item.title}</div>}
               <div className="feed-body">
@@ -1222,7 +1223,7 @@ function TrashTab({ projectId }: { projectId: string }) {
               key={`${item.entity_type}-${item.id}`}
               title={item.title || "(untitled)"}
               pill={<span className="pill pill-navy">{entityLabel(item.entity_type)}</span>}
-              date={fmtLocalDate(item.deleted_at)}
+              date={fmtMoment(item.deleted_at, null, { dayOnly: true })}
               dateLabel="Deleted"
               actions={
                 <button
@@ -1695,7 +1696,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
                           meta={<>{t.priority ? `${t.priority === "high" ? "High" : t.priority === "medium" ? "Medium" : "Low"} priority \u00b7 ` : ""}{taskOwnerLabel(t) || "No owner"}{parent ? ` \u00b7 Sub-task of ${parent.title}` : ""}{t.depends_on_count ? ` \u00b7 Waits on ${t.depends_on_count}` : ""}{t.blocks_count ? ` \u00b7 Blocks ${t.blocks_count}` : ""}</>}
                           pill={phase ? <span className="pill pill-navy task-phase-pill" title={`Roadmap phase: ${phase.title}`}>{phase.title}</span> : null}
                           flag={lateFlag(t.due_date, t.status !== "done")}
-                          date={t.due_date ? fmtLocalDate(t.due_date) : null}
+                          date={fmtTaskDates(t)}
                           dateLabel="Due"
                           control={
                             <select aria-label="Status"
@@ -1784,7 +1785,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
                   >
                     {parent && <div className="kanban-parent muted">&#8627; {parent.title}</div>}
                     <div>{t.title}</div>
-                    <div className="muted">{taskOwnerLabel(t) || "unassigned"}{t.due_date ? ` · ${fmtLocalDate(t.due_date)}` : ""}</div>
+                    <div className="muted">{taskOwnerLabel(t) || "unassigned"}{fmtTaskDates(t) ? ` · ${fmtTaskDates(t)}` : ""}</div>
                   </div>
                 );
               })}
@@ -2003,13 +2004,13 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
     return Math.round((toLocalDate(dateStr).getTime() - minDate.getTime()) / 86400000);
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = todayKeyInZone();
   const todayOffset = dayOffset(todayStr);
 
   const weekTicks: { offset: number; label: string }[] = [];
   for (let d = 0; d <= totalDays; d += 7) {
     const tickDate = new Date(minDate.getTime() + d * 86400000);
-    weekTicks.push({ offset: d, label: tickDate.toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
+    weekTicks.push({ offset: d, label: fmtDay(localDateKey(tickDate), { year: false }) });
   }
 
   return (
@@ -2052,7 +2053,7 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
                   <div
                     className={`gantt-bar gantt-bar-${t.status}`}
                     style={{ left, width }}
-                    title={`${t.title}: ${fmtLocalDate(t.start_date || t.due_date)} → ${fmtLocalDate(t.due_date)}`}
+                    title={`${t.title}: ${fmtDay(t.start_date || t.due_date)} → ${fmtDay(t.due_date)}`}
                   />
                 </div>
               );
@@ -2329,7 +2330,7 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
                 meta={<>{i.owner_name || "No owner"}{i.status === "resolved" && i.resolution ? ` \u00b7 Resolved: ${i.resolution}` : ""}</>}
                 pill={<span className={`pill ${SEVERITY_PILL[i.severity]}`}>{SEVERITY_LABEL[i.severity]}</span>}
                 flag={blocks > 0 ? { text: `Blocks ${blocks} ${blocks === 1 ? "task" : "tasks"}`, bad: i.status !== "resolved" } : null}
-                date={fmtLocalDate(i.created_at)}
+                date={fmtMoment(i.created_at, null, { dayOnly: true })}
                 dateLabel="Logged"
                 control={
                   <select aria-label="Status"
@@ -2877,7 +2878,7 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
                   </span>
                 </>
               }
-              date={fmtLocalDate(r.created_at)}
+              date={fmtMoment(r.created_at, null, { dayOnly: true })}
               dateLabel="Logged"
               control={
                 <select aria-label="Status"
@@ -3191,7 +3192,7 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
                 >
                   <div>{a.statement}</div>
                   <div className="muted">
-                    {a.owner_name || "unassigned"}{a.check_by ? ` -- ${fmtLocalDate(a.check_by)}` : ""}
+                    {a.owner_name || "unassigned"}{a.check_by ? ` -- ${fmtDay(a.check_by)}` : ""}
                   </div>
                 </div>
               ))}
@@ -3233,7 +3234,7 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
                 title={a.statement}
                 meta={<>{a.owner_name || "No owner"}{a.notes ? ` \u00b7 ${a.notes}` : ""}</>}
                 flag={lateFlag(a.check_by, a.status === "unconfirmed")}
-                date={a.check_by ? fmtLocalDate(a.check_by) : null}
+                date={a.check_by ? fmtDay(a.check_by) : null}
                 dateLabel="Check by"
                 control={
                   <select aria-label="Status"
@@ -3453,7 +3454,7 @@ function DependenciesTab({ projectId }: { projectId: string }) {
                   </span>
                   <div>{d.title}</div>
                   <div className="muted">
-                    {d.owner_name || "unassigned"}{d.needed_by ? ` -- ${fmtLocalDate(d.needed_by)}` : ""}
+                    {d.owner_name || "unassigned"}{d.needed_by ? ` -- ${fmtDay(d.needed_by)}` : ""}
                   </div>
                 </div>
               ))}
@@ -3501,7 +3502,7 @@ function DependenciesTab({ projectId }: { projectId: string }) {
                 meta={<>{d.owner_name || "No owner"}{d.description ? ` \u00b7 ${d.description}` : ""}</>}
                 pill={<span className="pill pill-navy">{DEPENDENCY_DIRECTION_LABEL[d.direction]}</span>}
                 flag={lateFlag(d.needed_by, d.status !== "resolved")}
-                date={d.needed_by ? fmtLocalDate(d.needed_by) : null}
+                date={d.needed_by ? fmtDay(d.needed_by) : null}
                 dateLabel="Needed by"
                 control={
                   <select aria-label="Status"
@@ -3798,7 +3799,7 @@ function OkrsTab({ projectId }: { projectId: string }) {
                     {o.description && <div className="muted" style={{ marginTop: 2 }}>{o.description}</div>}
                     <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
                       {o.owner_name || "Unassigned"}
-                      {o.target_date && <> &middot; Target {fmtLocalDate(o.target_date)}</>}
+                      {o.target_date && <> &middot; Target {fmtDay(o.target_date)}</>}
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -4409,14 +4410,14 @@ function ProcurementTab({ projectId }: { projectId: string }) {
                       p.role,
                       [p.vendor_category, p.vendor_subcategory].filter(Boolean).join(" \u203a ") || null,
                       p.owner_name || "No owner",
-                      p.start_date ? `From ${fmtLocalDate(p.start_date)}` : null,
+                      p.start_date ? `From ${fmtDay(p.start_date)}` : null,
                       p.description,
                     ].filter(Boolean).join(" \u00b7 ")}
                   </>
                 }
                 pill={<span className="pill pill-navy">{PROCUREMENT_CATEGORY_LABEL[p.category]}</span>}
                 flag={expiryFlag(p.end_date, p.status === "active" || p.status === "in_progress")}
-                date={p.end_date ? fmtLocalDate(p.end_date) : null}
+                date={p.end_date ? fmtDay(p.end_date) : null}
                 dateLabel="Ends"
                 control={
                   <select aria-label="Status"
@@ -4496,7 +4497,11 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
     e.preventDefault();
     const value = Number(amount);
     if (!desc.trim() || Number.isNaN(value) || value <= 0) return;
-    await api.addCostEntry(projectId, desc.trim(), value, incurredDate || undefined);
+    // R4: no date picked means "today" in the MEMBER's zone, sent
+    // explicitly — the server's fallback day is UTC, which for an
+    // evening entry is already tomorrow (the costs DEFAULT CURRENT_DATE
+    // class). An explicit pick goes as picked.
+    await api.addCostEntry(projectId, desc.trim(), value, incurredDate || localDateKey(new Date()));
     setDesc("");
     setAmount("");
     setIncurredDate("");
@@ -4563,7 +4568,7 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
 
       {baseline?.baseline && baseline.variance && (
         <p className="baseline-note">
-          Baseline locked {fmtDate(baseline.baseline.lockedAt)}: budget {fmtMoney(baseline.baseline.budget)}
+          Baseline locked {fmtMoment(baseline.baseline.lockedAt, null, { dayOnly: true })}: budget {fmtMoney(baseline.baseline.budget)}
           {baseline.variance.budget.delta ? ` (now ${fmtMoney(baseline.variance.budget.current)}, ${baseline.variance.budget.delta > 0 ? "+" : "-"}${fmtMoney(Math.abs(baseline.variance.budget.delta))})` : ", unchanged"}.{" "}
           <button type="button" className="view-banner-link" onClick={() => onOpenTab("roadmap")}>See what moved</button>
         </p>
@@ -4714,7 +4719,7 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
               key={c.id}
               title={c.description}
               pill={<strong className="rg-amount">{fmtMoney(Number(c.amount))}</strong>}
-              date={fmtLocalDate(c.incurred_date)}
+              date={fmtDay(c.incurred_date)}
               dateLabel="Incurred"
             />
           ))}
@@ -5361,7 +5366,7 @@ function MeetingsTab({ projectId }: { projectId: string }) {
                   meta={m.action_items?.length ? `${m.action_items.filter((it) => it.done).length}/${m.action_items.length} action items done` : "No action items"}
                   pill={<span className="pill pill-navy">{MEETING_TYPE_LABEL[m.meeting_type]}</span>}
                   flag={open > 0 ? { text: `${open} open ${open === 1 ? "action" : "actions"}`, bad: true } : null}
-                  date={fmtLocalDate(m.meeting_date)}
+                  date={fmtDay(m.meeting_date)}
                   dateLabel="Held"
                   actions={
                     <>
@@ -5574,7 +5579,7 @@ function DocumentsTab({ projectId }: { projectId: string }) {
                 }
                 meta={`${fmtBytes(doc.size_bytes)} \u00b7 ${doc.uploaded_by_email || "Unknown uploader"}`}
                 pill={<span className="pill pill-navy">{ext}</span>}
-                date={fmtDate(doc.created_at)}
+                date={fmtMoment(doc.created_at, null, { dayOnly: true })}
                 dateLabel="Uploaded"
                 actions={
                   <>
@@ -5967,7 +5972,7 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
     const names = (d.recipients ?? []).map((r) => r.name).join(", ");
     const waited = daysAgo(d.created_at);
     const waitPart = waited <= 0 ? "sent today" : `waiting ${waited} day${waited === 1 ? "" : "s"}`;
-    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtLocalDate(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
+    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtDay(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
     navigator.clipboard.writeText(text).then(() => {
       setNudgedId(d.id);
       setTimeout(() => setNudgedId((cur) => (cur === d.id ? null : cur)), 2000);
@@ -6095,7 +6100,7 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
                 {d.recipients?.length
                   ? <>Waiting on <strong>{d.recipients.map((r) => r.name).join(", ")}</strong> · {waitWords(d.created_at)}</>
                   : "Not sent to anyone yet — copy the link to ask."}
-                {d.deadline && <> · Needed by {fmtLocalDate(d.deadline)}</>}
+                {d.deadline && <> · Needed by {fmtDay(d.deadline)}</>}
               </p>
             )}
             {d.context && <p className="muted">{d.context}</p>}
@@ -6191,13 +6196,13 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
                   <>
                     <strong>Decided:</strong> {d.chosen_option} · response by <strong>{d.responder_name}</strong>
                     <br />
-                    <span className="muted">Confirmed {fmtDateTime(d.outcome_confirmed_at)}</span>
+                    <span className="muted">Confirmed {fmtMoment(d.outcome_confirmed_at)}</span>
                   </>
                 ) : (
                   <>
                     <strong>Decided:</strong> {d.chosen_option} · decided by <strong>{d.responder_name}</strong>
                     <br />
-                    <span className="muted">{d.responded_at && fmtDateTime(d.responded_at)}</span>
+                    <span className="muted">{d.responded_at && fmtMoment(d.responded_at)}</span>
                   </>
                 )}
               </div>
@@ -6615,7 +6620,7 @@ type WorkloadRow = {
 };
 
 function computeWorkload(tasks: Task[]): WorkloadRow[] {
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = todayKeyInZone();
   const byOwner = new Map<string, Omit<WorkloadRow, "capacity">>();
   let unassigned: Omit<WorkloadRow, "capacity"> | null = null;
 
@@ -7138,7 +7143,7 @@ function ClosureTab({ projectId }: { projectId: string }) {
           <div className="settings-card" style={{ borderColor: "var(--success)" }}>
             <p className="settings-card-label">Closed</p>
             <p style={{ marginBottom: 12 }}>
-              This project was marked closed on {fmtDate(project.closed_at)}. Every tab, tool, and
+              This project was marked closed on {fmtMoment(project.closed_at, null, { dayOnly: true })}. Every tab, tool, and
               record stays exactly as it was -- closing is just a status, not an archive or a lock.
             </p>
             {/* v163, Egg 9: closed with the full checklist done. The
@@ -7302,7 +7307,7 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
       <div className="export-header">
         <div>
           <h2>{projectName} · Weekly Status Report</h2>
-          <p className="muted">Last 7 days, generated {fmtDateTime(report.generatedAt)}</p>
+          <p className="muted">Last 7 days, generated {fmtMoment(report.generatedAt)}</p>
         </div>
         <button className="btn btn-ghost no-print" onClick={() => window.print()} type="button">Print / Save as PDF</button>
       </div>
@@ -7354,7 +7359,7 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
           <ul className="today-list">
             {recentMeetings.map((m) => (
               <li key={m.id}>
-                {m.title} <span className="muted">· {MEETING_TYPE_LABEL[m.meeting_type]}{m.meeting_date ? ` · ${fmtLocalDate(m.meeting_date)}` : " · no date set"}</span>
+                {m.title} <span className="muted">· {MEETING_TYPE_LABEL[m.meeting_type]}{m.meeting_date ? ` · ${fmtDay(m.meeting_date)}` : " · no date set"}</span>
               </li>
             ))}
             {recentMeetings.length === 0 && <li className="muted">No meetings logged this week.</li>}
@@ -7376,7 +7381,7 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
       <div className="today-section">
         <h4>Tasks added this week ({tasksAdded.length})</h4>
         <ul className="today-list">
-          {tasksAdded.map((t) => <li key={t.id}>{t.title} <span className="muted">· {STATUS_LABEL[t.status as Task["status"]]}{t.due_date ? ` · due ${fmtLocalDate(t.due_date)}` : ""}{t.deleted_at ? " · since moved to Trash" : ""}</span></li>)}
+          {tasksAdded.map((t) => <li key={t.id}>{t.title} <span className="muted">· {STATUS_LABEL[t.status as Task["status"]]}{t.due_date ? ` · due ${fmtDay(t.due_date)}` : ""}{t.deleted_at ? " · since moved to Trash" : ""}</span></li>)}
           {tasksAdded.length === 0 && <li className="muted">No new tasks this week.</li>}
         </ul>
       </div>
@@ -7790,7 +7795,7 @@ function ExportTab({ projectId, projectName }: { projectId: string; projectName:
           <h4>{d.title}</h4>
           {d.context && <p>{d.context}</p>}
           <p><strong>Decided:</strong> {d.chosen_option} · decided by <strong>{d.responder_name}</strong></p>
-          <p className="muted">{d.responded_at && fmtDateTime(d.responded_at)}</p>
+          <p className="muted">{d.responded_at && fmtMoment(d.responded_at)}</p>
         </div>
       ))}
       {decisions.length === 0 && <p className="muted">No decisions decided yet.</p>}

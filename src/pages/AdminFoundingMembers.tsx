@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type AccountRemovalPreview, type AdminAccount, type AdminAccountsSummary } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
 import { PageHeader, RegisterRow, RegisterEmpty } from "../components/ui";
-import { fmtDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { Modal } from "../components/Modal";
 
@@ -93,7 +93,7 @@ export default function AdminFoundingMembers() {
                   </>
                 }
                 pill={a.founding_member ? <span className="pill pill-green">Founding</span> : <span className="muted">{a.subscription_status ? `Pro (${a.subscription_status})` : "Free"}</span>}
-                date={fmtDate(a.created_at)}
+                date={fmtMoment(a.created_at, null, { dayOnly: true })}
                 dateLabel="Joined"
                 actions={
                   <>

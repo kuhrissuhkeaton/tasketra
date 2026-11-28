@@ -4,6 +4,7 @@ import { verifyPassword, createSessionCookie } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { checkRateLimit, getClientIp } from "../lib/rate-limit.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { isValidTimeZone } from "../lib/format.ts";
 
 const TOO_MANY = { error: "Too many attempts. Please wait a few minutes and try again." };
 
@@ -29,8 +30,23 @@ export default withSentry(async (req: Request) => {
   const valid = await verifyPassword(password, user.password_hash);
   if (!valid) return json({ error: "Incorrect email or password." }, { status: 401 });
 
+  // R4 (plan §3.3 T2): a member whose stored timezone is still NULL gets
+  // it filled from this login's browser zone — silently, and ONLY into a
+  // NULL. A value the member set by hand is never overwritten by
+  // detection, ever. The response says whether a fill happened so the
+  // Account page can show its one provenance line until the member saves.
+  let timezoneFilled = false;
+  if (isValidTimeZone(body?.timezone)) {
+    const filled = await database.sql`
+      UPDATE users SET timezone = ${body.timezone}
+      WHERE id = ${user.id} AND timezone IS NULL
+      RETURNING id
+    `;
+    timezoneFilled = filled.length > 0;
+  }
+
   const cookie = createSessionCookie(user.id, user.session_version);
-  return json({ user: { id: user.id, email: user.email } }, { status: 200, headers: { "set-cookie": cookie } });
+  return json({ user: { id: user.id, email: user.email }, timezoneFilled }, { status: 200, headers: { "set-cookie": cookie } });
 });
 
 export const config: Config = { path: "/api/auth/login" };

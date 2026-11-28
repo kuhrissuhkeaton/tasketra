@@ -9,6 +9,7 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
+import { fmtDay, fmtMoment } from "../lib/format.ts";
 
 // Downloadable PM templates generated from a project's live data: Project
 // Charter, Risk Register, and a RACI matrix starter. Same idea as the Weekly
@@ -90,6 +91,14 @@ function safeFilename(name: string): string {
   return (name || "project").replace(/[^a-z0-9-_ ]/gi, "").trim().replace(/\s+/g, "-") || "project";
 }
 
+// R4: a generated document dates itself in the project OWNER's stored
+// timezone, with the zone named — before R4 it used a bare locale date
+// call in the server's own zone, unnamed, so the same document could
+// carry a different day from the owner's record.
+function generatedLine(ownerTimezone: string | null | undefined): string {
+  return `Generated ${fmtMoment(new Date(), ownerTimezone)} by Tasketra`;
+}
+
 async function buildCharter(database: any, project: any, projectId: string) {
   const [stakeholders, tasks, risks] = await Promise.all([
     database.sql`SELECT name, role, email FROM stakeholders WHERE project_id = ${projectId} AND deleted_at IS NULL ORDER BY created_at ASC`,
@@ -105,7 +114,7 @@ async function buildCharter(database: any, project: any, projectId: string) {
 
   const children: (Paragraph | Table)[] = [
     h1(`${project.name} -- Project Charter`),
-    p(`Generated ${new Date().toLocaleDateString()} by Tasketra`),
+    p(generatedLine(project.owner_timezone)),
     h2("Purpose"),
     p(project.description || "No description provided yet."),
     h2("Budget"),
@@ -124,7 +133,7 @@ async function buildCharter(database: any, project: any, projectId: string) {
   children.push(h2("Key Milestones"));
   children.push(
     tasks.length
-      ? table(["Task", "Owner", "Due date"], tasks.map((t: any) => [t.title, t.owner_name || "--", t.due_date || "--"]), [4160, 2600, 2600])
+      ? table(["Task", "Owner", "Due date"], tasks.map((t: any) => [t.title, t.owner_name || "--", fmtDay(t.due_date)]), [4160, 2600, 2600])
       : p("No dated tasks yet.")
   );
 
@@ -153,7 +162,7 @@ async function buildRiskRegister(database: any, project: any, projectId: string)
 
   const children: any[] = [
     h1(`${project.name} -- Risk Register`),
-    p(`Generated ${new Date().toLocaleDateString()} by Tasketra`),
+    p(generatedLine(project.owner_timezone)),
   ];
 
   if (risks.length === 0) {
@@ -181,7 +190,7 @@ async function buildRaci(database: any, project: any, projectId: string) {
 
   const children: any[] = [
     h1(`${project.name} -- RACI Matrix`),
-    p(`Generated ${new Date().toLocaleDateString()} by Tasketra`),
+    p(generatedLine(project.owner_timezone)),
     p("R = Responsible (does the work), A = Accountable (one owner who answers for it), C = Consulted (gives input before), I = Informed (told afterwards). AR = the same person is both."),
   ];
 
@@ -215,7 +224,7 @@ export default withSentry(async (req: Request) => {
   if (!projectId || !type) return json({ error: "projectId and type are required." }, { status: 400 });
   if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
-  const [project] = await database.sql`SELECT name, description, budget_at_completion FROM projects WHERE id = ${projectId}`;
+  const [project] = await database.sql`SELECT p.name, p.description, p.budget_at_completion, u.timezone AS owner_timezone FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ${projectId}`;
   if (!project) return json({ error: "Not found" }, { status: 404 });
 
   let doc: Document;

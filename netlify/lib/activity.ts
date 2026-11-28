@@ -10,6 +10,7 @@
 
 import { isWebhookUrlSafeToDispatch } from "./ssrf-guard.ts";
 import { currentUserId } from "./requestContext.ts";
+import { fmtDay } from "./format.ts";
 
 export type EntityType = "task" | "issue" | "risk" | "stakeholder" | "decision" | "member" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "project" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "status_update";
 export type ActivityAction = "created" | "updated" | "deleted" | "restored";
@@ -116,17 +117,13 @@ function humanizeToken(value: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** A stored date (bare YYYY-MM-DD, an ISO timestamp, or a Date) -> "Dec 5, 2026". */
+/** A stored date (bare YYYY-MM-DD, an ISO timestamp, or a Date) -> "Dec 5, 2026".
+ *  R4: delegates to the one server day renderer (lib/format.ts); null when
+ *  the value names no day, as before. */
 function formatDateValue(value: unknown): string | null {
-  const raw = value instanceof Date ? value.toISOString() : String(value);
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
-  if (!m) return null;
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  return `${MONTHS_SHORT[month - 1]} ${day}, ${m[1]}`;
+  if (typeof value !== "string" && !(value instanceof Date)) return null;
+  const out = fmtDay(value);
+  return out === "--" ? null : out;
 }
 
 const DATE_KEYS = new Set(["start_date", "due_date", "check_by", "needed_by", "meeting_date", "target_date", "deadline", "date"]);

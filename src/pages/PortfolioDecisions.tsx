@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type PortfolioData, type PortfolioDecision } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
 import { useDocumentTitle } from "../lib/documentTitle";
-import { fmtLocalDate } from "../lib/format";
+import { fmtDay } from "../lib/format";
 import { decisionWaitWords } from "../lib/decisionWait";
 
 // Decisions across every project (v164, Portfolio Command): the
@@ -45,7 +45,7 @@ export default function PortfolioDecisions() {
     const names = d.recipients.join(", ");
     const waited = decisionWaitWords(d.createdAt);
     const waitPart = waited === "asked today" ? "sent today" : waited;
-    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtLocalDate(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
+    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtDay(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
     navigator.clipboard.writeText(text).then(() => {
       setNudgedId(d.id);
       setTimeout(() => setNudgedId((cur) => (cur === d.id ? null : cur)), 2000);
@@ -94,7 +94,7 @@ export default function PortfolioDecisions() {
                 ) : (
                   "Not sent to anyone yet — copy the link to ask."
                 )}
-                {d.deadline && <> · Needed by {fmtLocalDate(d.deadline)}</>}
+                {d.deadline && <> · Needed by {fmtDay(d.deadline)}</>}
               </p>
               <p className="muted" style={{ margin: "2px 0 0" }}>
                 in <Link to={`/app/projects/${d.projectId}`}>{d.projectName}</Link>

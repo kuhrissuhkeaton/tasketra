@@ -8,6 +8,7 @@ import { checkNewEmail } from "../lib/signupEmail.ts";
 import { issueVerificationEmail } from "../lib/emailVerification.ts";
 import { pgErrorCode } from "../lib/pgError.ts";
 import { canonicalEmail, normalizeEmail, validatePassword } from "../lib/accountRules.ts";
+import { isValidTimeZone } from "../lib/format.ts";
 
 export default withSentry(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, { status: 405 });
@@ -19,6 +20,11 @@ export default withSentry(async (req: Request) => {
   // The sign-up form shows "By creating an account, you agree to the Terms",
   // and sends this flag; we record when, so there's a dated record of consent.
   const acceptedTerms = body?.acceptedTerms === true;
+  // R4 (plan §3.3 T1): the browser's IANA zone rides along with signup and
+  // is stored — never asked, never guessed. An absent or invalid zone
+  // leaves the column NULL (the labelled-UTC fallback covers it until a
+  // later login fills it); it never blocks registration.
+  const timezone = isValidTimeZone(body?.timezone) ? body.timezone : null;
 
   // Shape, disposable domains, likely typos (gmail.co) and a domain that can
   // actually receive mail. A typo comes back with the corrected address so the
@@ -72,8 +78,8 @@ export default withSentry(async (req: Request) => {
   let user: { id: string; email: string; session_version: number };
   try {
     [user] = await database.sql`
-      INSERT INTO users (email, email_canonical, password_hash, referred_by, terms_accepted_at)
-      VALUES (${email}, ${canonical}, ${passwordHash}, ${referredBy}, ${acceptedTerms ? new Date().toISOString() : null})
+      INSERT INTO users (email, email_canonical, password_hash, referred_by, terms_accepted_at, timezone)
+      VALUES (${email}, ${canonical}, ${passwordHash}, ${referredBy}, ${acceptedTerms ? new Date().toISOString() : null}, ${timezone})
       RETURNING id, email, session_version
     `;
   } catch (err: any) {

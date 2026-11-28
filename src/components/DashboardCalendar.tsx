@@ -19,7 +19,7 @@ import {
   monthKeyOf,
   KIND_TAB,
 } from "../lib/calendarItems";
-import { fmtLocalDate } from "../lib/format";
+import { fmtDay } from "../lib/format";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -89,7 +89,7 @@ export function DashboardCalendar({
               role="gridcell"
               className={`dash-cal-cell${cell.inMonth ? "" : " dash-cal-out"}${cell.key === todayKey ? " dash-cal-today" : ""}${isSelected ? " dash-cal-selected" : ""}`}
               aria-pressed={isSelected}
-              aria-label={`${fmtLocalDate(cell.key)}${dayList.length > 0 ? `, ${dayList.length} ${dayList.length === 1 ? "item" : "items"}` : ""}`}
+              aria-label={`${fmtDay(cell.key)}${dayList.length > 0 ? `, ${dayList.length} ${dayList.length === 1 ? "item" : "items"}` : ""}`}
               onClick={() => setPicked(cell.key)}
             >
               <span className="dash-cal-daynum">{cell.day}</span>
@@ -113,7 +113,7 @@ export function DashboardCalendar({
       </div>
 
       <div className="dash-cal-daylist">
-        <h4 className="dash-cal-dayhead">{fmtLocalDate(selected)}</h4>
+        <h4 className="dash-cal-dayhead">{fmtDay(selected)}</h4>
         {loading && monthIsEmpty ? (
           <p className="muted">Loading…</p>
         ) : monthIsEmpty ? (

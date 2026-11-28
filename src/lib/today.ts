@@ -8,6 +8,7 @@ export type TodayTask = {
   status: "not_started" | "in_progress" | "blocked" | "done";
   owner_name: string | null;
   due_date: string | null; // YYYY-MM-DD
+  start_date?: string | null; // YYYY-MM-DD (R4: payload parity with due_date)
   project_id: string;
   project_name: string;
   project_stage: string;
@@ -16,6 +17,7 @@ export type TodayTask = {
 export type TodayBuckets = {
   overdue: TodayTask[];
   today: TodayTask[];
+  starting: TodayTask[];
   week: TodayTask[];
   later: TodayTask[];
   waiting: TodayTask[];
@@ -51,21 +53,30 @@ export function isMineOrUnassigned(task: Pick<TodayTask, "owner_name">, user: { 
   return first.length > 0 && o === first;
 }
 
-/** Sort and bucket open tasks against the viewer's local "today" key. */
+/**
+ * Sort and bucket open tasks against the viewer's local "today" key.
+ * R4 (plan §3.4 S5): one task lands in one group, by this precedence —
+ * blocked → overdue → due today → starting today → this week → later.
+ * "Starting today" is a start_date that IS today on a task not already
+ * claimed by an earlier group; overdue is computed from due dates only
+ * (S6) — a passed start date never makes a task overdue. A future-start
+ * task with no due date stays in Later (its row shows "Starts Dec 12").
+ */
 export function bucketTasks(tasks: TodayTask[], todayKey: string): TodayBuckets {
   const weekEnd = addDays(todayKey, 7);
-  const out: TodayBuckets = { overdue: [], today: [], week: [], later: [], waiting: [] };
+  const out: TodayBuckets = { overdue: [], today: [], starting: [], week: [], later: [], waiting: [] };
   for (const t of tasks) {
     if (t.status === "done") continue;
     if (t.status === "blocked") { out.waiting.push(t); continue; }
+    if (t.due_date && t.due_date < todayKey) { out.overdue.push(t); continue; }
+    if (t.due_date && t.due_date === todayKey) { out.today.push(t); continue; }
+    if (t.start_date && t.start_date === todayKey) { out.starting.push(t); continue; }
     if (!t.due_date) { out.later.push(t); continue; }
-    if (t.due_date < todayKey) out.overdue.push(t);
-    else if (t.due_date === todayKey) out.today.push(t);
-    else if (t.due_date <= weekEnd) out.week.push(t);
+    if (t.due_date <= weekEnd) out.week.push(t);
     else out.later.push(t);
   }
   const byDue = (a: TodayTask, b: TodayTask) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.title.localeCompare(b.title);
-  out.overdue.sort(byDue); out.today.sort(byDue); out.week.sort(byDue); out.later.sort(byDue); out.waiting.sort(byDue);
+  out.overdue.sort(byDue); out.today.sort(byDue); out.starting.sort(byDue); out.week.sort(byDue); out.later.sort(byDue); out.waiting.sort(byDue);
   return out;
 }
 

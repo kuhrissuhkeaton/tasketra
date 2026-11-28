@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { Logomark } from "../components/Wordmark";
-import { fmtDateTime, fmtLocalDate } from "../lib/format";
+import { fmtDay, fmtMoment } from "../lib/format";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { track } from "../lib/analytics";
 
@@ -107,7 +107,7 @@ export default function DecisionPublic() {
       <p className="muted">Regarding project: {decision.project_name}</p>
       <h1>{decision.title}</h1>
       {decision.context && <p className="decision-context">{decision.context}</p>}
-      {decision.deadline && <p className="muted">Needed by: {fmtLocalDate(decision.deadline)}</p>}
+      {decision.deadline && <p className="muted">Needed by: {fmtDay(decision.deadline)}</p>}
 
       {record ? (
         justSubmitted ? (
@@ -115,7 +115,7 @@ export default function DecisionPublic() {
             <p>
               <strong>{record.chosen_option}</strong> · recorded for <strong>{record.responder_name}</strong>
             </p>
-            <p className="muted">{fmtDateTime(record.responded_at)}</p>
+            <p className="muted">{fmtMoment(record.responded_at, decision.owner_timezone)}</p>
             <p className="muted">Thanks, your response was recorded. The project owner will confirm the final decision.</p>
           </div>
         ) : (
@@ -124,7 +124,7 @@ export default function DecisionPublic() {
             <p>
               <strong>{record.chosen_option}</strong> · response by <strong>{record.responder_name}</strong>
             </p>
-            <p className="muted">{fmtDateTime(record.responded_at)}</p>
+            <p className="muted">{fmtMoment(record.responded_at, decision.owner_timezone)}</p>
             <p className="muted">This decision has been decided. You can close this page.</p>
           </div>
         )

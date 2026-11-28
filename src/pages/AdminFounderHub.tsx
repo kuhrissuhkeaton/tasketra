@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type FounderHubData } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
 import { PageHeader, SoftCard } from "../components/ui";
-import { fmtDate } from "../lib/format";
+import { fmtDay, fmtMoment } from "../lib/format";
 import { PRO_MONTHLY_USD, PRO_ANNUAL_USD } from "../lib/pricing";
 import { useDocumentTitle } from "../lib/documentTitle";
 
@@ -97,7 +97,7 @@ export default function AdminFounderHub() {
               <p>
                 Trials running: {data.revenue.trials.count}
                 {data.revenue.trials.trialEnds.length > 0 && (
-                  <> · soonest ends {data.revenue.trials.trialEnds.map((d) => fmtDate(d)).join(", ")}</>
+                  <> · soonest ends {data.revenue.trials.trialEnds.map((d) => fmtMoment(d, null, { dayOnly: true })).join(", ")}</>
                 )}
               </p>
               <p>
@@ -146,7 +146,7 @@ export default function AdminFounderHub() {
               <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 4 }}>
                 {data.users.signupsPerWeek.map((w) => (
                   <li key={w.week} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-                    <span className="muted">Week of {fmtDate(w.week)}</span>
+                    <span className="muted">Week of {fmtDay(w.week)}</span>
                     <span>{w.count}</span>
                   </li>
                 ))}
@@ -189,7 +189,7 @@ export default function AdminFounderHub() {
               </div>
               {data.friction.feedback.oldestNewAt && (
                 <p className="muted">
-                  Oldest new feedback has been waiting {data.friction.feedback.oldestNewAgeDays} days (since {fmtDate(data.friction.feedback.oldestNewAt)}).
+                  Oldest new feedback has been waiting {data.friction.feedback.oldestNewAgeDays} days (since {fmtMoment(data.friction.feedback.oldestNewAt, null, { dayOnly: true })}).
                 </p>
               )}
               <p>

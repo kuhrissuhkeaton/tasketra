@@ -24,8 +24,9 @@ export default withSentry(async (req: Request) => {
   }
 
   const [link] = await database.sql`
-    SELECT s.kind, p.id AS project_id, p.name
+    SELECT s.kind, p.id AS project_id, p.name, u.timezone AS owner_timezone
     FROM share_links s JOIN projects p ON p.id = s.project_id
+    JOIN users u ON u.id = p.owner_id
     WHERE s.token = ${token} AND s.revoked_at IS NULL AND p.deleted_at IS NULL
   `;
   const gone = { error: "This link is not valid or is no longer shared." };
@@ -43,7 +44,7 @@ export default withSentry(async (req: Request) => {
              ELSE 3 END,
         created_at DESC
     `;
-    return json({ kind: link.kind, project: { name: link.name }, risks }, { headers: HEADERS });
+    return json({ kind: link.kind, project: { name: link.name }, ownerTimezone: link.owner_timezone ?? null, risks }, { headers: HEADERS });
   }
   if (link.kind === "snapshot") {
     // Client Snapshot (v168): the sponsor view. Only the fields the
@@ -51,7 +52,7 @@ export default withSentry(async (req: Request) => {
     // phase, milestones, top risks in plain words, and the open
     // decisions a stakeholder owns. Nothing else leaves the app.
     const snapshot = await buildSnapshot(database, link.project_id);
-    return json({ kind: link.kind, project: { name: link.name }, snapshot }, { headers: HEADERS });
+    return json({ kind: link.kind, project: { name: link.name }, ownerTimezone: link.owner_timezone ?? null, snapshot }, { headers: HEADERS });
   }
   if (link.kind === "raci") {
     // Phases, milestones and any tasks added as rows, people (display name or the part of the email
@@ -64,6 +65,7 @@ export default withSentry(async (req: Request) => {
       {
         kind: link.kind,
         project: { name: link.name },
+        ownerTimezone: link.owner_timezone ?? null,
         rows: rows.map((r) => ({ id: rowIdx.get(r.id)!, type: r.type, title: r.title, start_date: r.start_date, end_date: r.end_date, phaseId: r.phaseId ? rowIdx.get(r.phaseId) ?? null : null })),
         people: people.map((p) => ({ key: personIdx.get(p.key)!, name: p.name, role: p.role })),
         assignments: assignments.map((a) => ({ itemId: rowIdx.get(a.itemId)!, personKey: personIdx.get(a.personKey)!, role: a.role })),

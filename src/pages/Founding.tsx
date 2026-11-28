@@ -3,7 +3,7 @@ import { PageHeader, SoftCard, RegisterRow } from "../components/ui";
 import { AppSidebar } from "../components/AppSidebar";
 import { useAuth } from "../lib/auth-context";
 import { api, type FoundingMe, type FoundingWallMember, type ReferralInfo } from "../lib/api";
-import { fmtDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 import { useDocumentTitle } from "../lib/documentTitle";
 
 export default function Founding() {
@@ -72,7 +72,7 @@ export default function Founding() {
           </p>
           <p className="muted" style={{ marginTop: 0 }}>
             {me?.number ? `One of the first ${me.cap} people on Tasketra. ` : ""}
-            {me?.since ? `Member since ${fmtDate(me.since)}. ` : ""}
+            {me?.since ? `Member since ${fmtMoment(me.since, null, { dayOnly: true })}. ` : ""}
             Pro is free for you, forever.
           </p>
         </SoftCard>

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
 import { useAuth } from "../lib/auth-context";
 import { api, type BillingStatus } from "../lib/api";
-import { fmtDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 import { PRO_MONTHLY_USD, PRO_ANNUAL_USD, proPriceLabel } from "../lib/pricing";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { PageHeader, SoftCard, StatusPill } from "../components/ui";
@@ -173,7 +173,7 @@ export default function Billing() {
           {plan === "past_due" && (
             <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
               Your last payment didn't go through. You still have Pro while we retry
-              {details?.graceEndsAt ? `, until about ${fmtDate(details.graceEndsAt)}` : ""}. Update your card to keep it.
+              {details?.graceEndsAt ? `, until about ${fmtMoment(details.graceEndsAt, null, { dayOnly: true })}` : ""}. Update your card to keep it.
               Your projects are safe either way.
             </div>
           )}
@@ -182,7 +182,7 @@ export default function Billing() {
             <>
               {plan === "trialing" && details?.trialEnd && (
                 <p>
-                  Your free trial ends on <strong>{fmtDate(details.trialEnd)}</strong>.
+                  Your free trial ends on <strong>{fmtMoment(details.trialEnd, null, { dayOnly: true })}</strong>.
                   {details.cancelAtPeriodEnd
                     ? " You've canceled, so you won't be charged."
                     : ` After that your card is charged ${proPriceLabel(details.interval)} until you cancel.`}
@@ -191,8 +191,8 @@ export default function Billing() {
               {plan === "active" && details?.currentPeriodEnd && (
                 <p>
                   {details.cancelAtPeriodEnd
-                    ? <>Canceled. Pro stays on until <strong>{fmtDate(details.currentPeriodEnd)}</strong>, then you move to Free and keep all your projects.</>
-                    : <>Renews on <strong>{fmtDate(details.currentPeriodEnd)}</strong> ({proPriceLabel(details.interval)}).</>}
+                    ? <>Canceled. Pro stays on until <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong>, then you move to Free and keep all your projects.</>
+                    : <>Renews on <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong> ({proPriceLabel(details.interval)}).</>}
                 </p>
               )}
               <p className="muted">

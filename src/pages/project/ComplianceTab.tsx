@@ -9,7 +9,7 @@ import { useConfirm } from "../../components/ConfirmDialog";
 import { RegisterRow } from "../../components/ui";
 import { StatCards, StatCard, HowItWorks, TeachEmpty } from "../../components/Layered";
 import { announce } from "../../lib/announce";
-import { fmtLocalDate } from "../../lib/format";
+import { fmtDay } from "../../lib/format";
 import { expiryFlag } from "../../lib/rowFlags";
 
 const COMPLIANCE_CATEGORY_LABEL: Record<ComplianceItem["category"], string> = {
@@ -203,7 +203,7 @@ export function ComplianceTab({ projectId }: { projectId: string }) {
                     {COMPLIANCE_CATEGORY_LABEL[c.category]}
                   </span>
                   <div>{c.title}</div>
-                  <div className="muted">{c.owner_name || "unassigned"}{c.due_date ? ` -- due ${fmtLocalDate(c.due_date)}` : ""}</div>
+                  <div className="muted">{c.owner_name || "unassigned"}{c.due_date ? ` -- due ${fmtDay(c.due_date)}` : ""}</div>
                 </div>
               ))}
               {items.filter((c) => c.status === status).length === 0 && (
@@ -250,7 +250,7 @@ export function ComplianceTab({ projectId }: { projectId: string }) {
                 meta={<>{c.owner_name || "No owner"}{c.description ? ` \u00b7 ${c.description}` : ""}</>}
                 pill={<span className="pill pill-navy">{COMPLIANCE_CATEGORY_LABEL[c.category]}</span>}
                 flag={expiryFlag(c.due_date, c.status !== "compliant")}
-                date={c.due_date ? fmtLocalDate(c.due_date) : null}
+                date={c.due_date ? fmtDay(c.due_date) : null}
                 dateLabel="Due"
                 control={
                   <select aria-label="Status"

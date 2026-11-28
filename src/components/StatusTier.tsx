@@ -14,7 +14,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type ProjectStage } from "../lib/api";
 import { HealthStrip } from "./HealthStrip";
-import { fmtDate } from "../lib/format";
+import { fmtMoment, todayKeyInZone } from "../lib/format";
 
 type BaselineLike = {
   baseline: { lockedAt: string; taskCount: number } | null;
@@ -56,7 +56,7 @@ export function StatusTier({
       if (t.status === "fulfilled") {
         const open = t.value.tasks.filter((x) => x.status !== "done");
         const next =
-          open.find((x) => x.due_date && x.due_date < new Date().toISOString().slice(0, 10)) ??
+          open.find((x) => x.due_date && x.due_date < todayKeyInZone()) ??
           open.find((x) => x.due_date) ??
           open[0];
         setTaskStats({
@@ -142,7 +142,7 @@ export function StatusTier({
       )}
       {baseline && (
         <p className="status-note">
-          Baseline locked {fmtDate(baseline.lockedAt)} · {baseline.taskCount} tasks
+          Baseline locked {fmtMoment(baseline.lockedAt, null, { dayOnly: true })} · {baseline.taskCount} tasks
           {variance
             ? baselineMoved
               ? ` · since then: ${variance.movedTasks.length} moved, ${variance.addedTasks} added, ${variance.removedTasks} removed`

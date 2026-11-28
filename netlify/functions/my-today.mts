@@ -30,7 +30,7 @@ export default withSentry(async (req: Request) => {
 
   const [openTasks, recentlyDone] = await Promise.all([
     database.sql`
-      SELECT t.id, t.title, t.status, t.owner_name, t.due_date, t.project_id,
+      SELECT t.id, t.title, t.status, t.owner_name, t.due_date, t.start_date, t.project_id,
              p.name AS project_name, p.stage AS project_stage
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
@@ -65,6 +65,9 @@ export default withSentry(async (req: Request) => {
       status: t.status,
       owner_name: t.owner_name,
       due_date: t.due_date ? String(t.due_date).slice(0, 10) : null,
+      // R4 (plan §3.4 S1): payload parity — wherever due_date goes,
+      // start_date goes too, so Today can honour the start-date contract.
+      start_date: t.start_date ? String(t.start_date).slice(0, 10) : null,
       project_id: t.project_id,
       project_name: t.project_name,
       project_stage: t.project_stage,

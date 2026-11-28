@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, type AdminProjectSnapshot, type AdminUserProject } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
 import { PageHeader, SoftCard } from "../components/ui";
-import { fmtDate, fmtBytes } from "../lib/format";
+import { fmtDay, fmtMoment, fmtBytes } from "../lib/format";
 import { useDocumentTitle } from "../lib/documentTitle";
 
 // Admin support view (v149): read-only look at another user's projects, so
@@ -67,8 +67,8 @@ export function AdminUserProjects() {
                   {" · "}{plural(p.task_count, "task")}
                   {" · "}{plural(p.open_decisions, "open decision")}
                   {" · "}{plural(p.document_count, "document")}
-                  {" · created "}{fmtDate(p.created_at)}
-                  {p.last_activity_at ? ` · last activity ${fmtDate(p.last_activity_at)}` : " · no activity yet"}
+                  {" · created "}{fmtMoment(p.created_at, null, { dayOnly: true })}
+                  {p.last_activity_at ? ` · last activity ${fmtMoment(p.last_activity_at, null, { dayOnly: true })}` : " · no activity yet"}
                 </span>
                 {p.description && <div className="muted">{p.description}</div>}
               </li>
@@ -128,9 +128,9 @@ export function AdminProjectView() {
                 {plural(snap.stakeholders.length, "stakeholder")} · {plural(snap.members.length, "invited member")}
               </p>
               <p className="muted">
-                Stage: {label(p.stage)} · Created {fmtDate(p.created_at)} ·{" "}
-                {p.last_activity_at ? `Last activity ${fmtDate(p.last_activity_at)}` : "No activity recorded"}
-                {p.archived ? " · Archived" : ""}{p.closed_at ? ` · Closed ${fmtDate(p.closed_at)}` : ""}
+                Stage: {label(p.stage)} · Created {fmtMoment(p.created_at, null, { dayOnly: true })} ·{" "}
+                {p.last_activity_at ? `Last activity ${fmtMoment(p.last_activity_at, null, { dayOnly: true })}` : "No activity recorded"}
+                {p.archived ? " · Archived" : ""}{p.closed_at ? ` · Closed ${fmtMoment(p.closed_at, null, { dayOnly: true })}` : ""}
               </p>
               {p.description && <p>{p.description}</p>}
               {snap.tasks.length === 0 && snap.documents.length === 0 && snap.decisions.length === 0 && (
@@ -143,7 +143,7 @@ export function AdminProjectView() {
                 <ul>
                   {snap.statusUpdates.map((u) => (
                     <li key={u.id}>
-                      <span className="muted">{fmtDate(u.created_at)}</span>
+                      <span className="muted">{fmtMoment(u.created_at, null, { dayOnly: true })}</span>
                       {u.health ? <> · <span className="pill">{label(u.health)}</span></> : null}
                       {u.body ? <> — {u.body}</> : null}
                     </li>
@@ -157,7 +157,7 @@ export function AdminProjectView() {
                 <ul>
                   {snap.tasks.map((t) => (
                     <li key={t.id}>
-                      {t.title} <span className="muted">· {label(t.status)}{t.owner_name ? ` · ${t.owner_name}` : ""}{t.due_date ? ` · due ${fmtDate(t.due_date)}` : ""}{t.priority ? ` · ${label(t.priority)}` : ""}</span>
+                      {t.title} <span className="muted">· {label(t.status)}{t.owner_name ? ` · ${t.owner_name}` : ""}{t.due_date ? ` · due ${fmtDay(t.due_date)}` : ""}{t.priority ? ` · ${label(t.priority)}` : ""}</span>
                     </li>
                   ))}
                 </ul>
@@ -179,7 +179,7 @@ export function AdminProjectView() {
                 <ul>
                   {snap.roadmapItems.map((r) => (
                     <li key={r.id}>
-                      {r.title} <span className="muted">· {label(r.type)} · {label(r.status)}{r.start_date ? ` · ${fmtDate(r.start_date)}` : ""}{r.end_date ? ` – ${fmtDate(r.end_date)}` : ""}{r.task_total ? ` · ${r.task_done}/${r.task_total} tasks done` : ""}</span>
+                      {r.title} <span className="muted">· {label(r.type)} · {label(r.status)}{r.start_date ? ` · ${fmtDay(r.start_date)}` : ""}{r.end_date ? ` – ${fmtDay(r.end_date)}` : ""}{r.task_total ? ` · ${r.task_done}/${r.task_total} tasks done` : ""}</span>
                     </li>
                   ))}
                 </ul>
@@ -191,7 +191,7 @@ export function AdminProjectView() {
                 <ul>
                   {snap.decisions.map((d) => (
                     <li key={d.id}>
-                      {d.title} <span className="muted">· {label(d.status)}{d.deadline ? ` · deadline ${fmtDate(d.deadline)}` : ""}</span>
+                      {d.title} <span className="muted">· {label(d.status)}{d.deadline ? ` · deadline ${fmtDay(d.deadline)}` : ""}</span>
                       {d.chosen_option && <div className="muted">Decided: {d.chosen_option}{d.responder_name ? ` (${d.responder_name})` : ""}</div>}
                       {d.recipients.length > 0 && <div className="muted">Asked: {d.recipients.map((r) => r.name).join(", ")}</div>}
                       {d.context && <div className="muted">{d.context}</div>}
@@ -261,7 +261,7 @@ export function AdminProjectView() {
                   {snap.documents.map((d) => (
                     <li key={d.id}>
                       <a href={api.adminDocumentDownloadUrl(p.id, d.id)} target="_blank" rel="noreferrer">{d.filename}</a>
-                      <span className="muted"> · {fmtBytes(d.size_bytes)} · uploaded {fmtDate(d.created_at)}{d.uploaded_by_email ? ` by ${d.uploaded_by_email}` : ""}</span>
+                      <span className="muted"> · {fmtBytes(d.size_bytes)} · uploaded {fmtMoment(d.created_at, null, { dayOnly: true })}{d.uploaded_by_email ? ` by ${d.uploaded_by_email}` : ""}</span>
                     </li>
                   ))}
                 </ul>
@@ -273,7 +273,7 @@ export function AdminProjectView() {
                 <ul>
                   {snap.activity.map((a) => (
                     <li key={a.id}>
-                      <span className="muted">{fmtDate(a.created_at)}</span> — {a.summary || `${a.action} ${a.entity_title ?? a.entity_type}`}
+                      <span className="muted">{fmtMoment(a.created_at, null, { dayOnly: true })}</span> — {a.summary || `${a.action} ${a.entity_title ?? a.entity_type}`}
                     </li>
                   ))}
                 </ul>

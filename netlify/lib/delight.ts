@@ -16,25 +16,10 @@ export const CENTURY_COUNT = 100;
  * app's date bucketing normally happens in the browser precisely so a
  * server in another timezone can't disagree with the viewer; a feed row
  * is written once, here, so the actor's own zone is the honest clock.
+ * R4: the implementation is the shared one in lib/format.ts
+ * (dayKeyInZone); this name stays for its existing callers.
  */
-export function localDateKeyInZone(now: Date, timeZone: string | null | undefined): string {
-  if (timeZone) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).formatToParts(now);
-      const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-      const key = `${get("year")}-${get("month")}-${get("day")}`;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
-    } catch {
-      // Unknown zone string: fall through to UTC.
-    }
-  }
-  return now.toISOString().slice(0, 10);
-}
+export { dayKeyInZone as localDateKeyInZone } from "./format.ts";
 
 /**
  * Egg 6 (On the nose): a milestone that is being completed on its planned

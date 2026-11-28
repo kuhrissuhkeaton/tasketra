@@ -9,6 +9,7 @@ import { approvalStatus } from "../lib/charterApproval.ts";
 import { isStage } from "../lib/stageChecklist.ts";
 import { computeEvmMetrics, round2 } from "../lib/evm.ts";
 import { HEALTH_LABEL } from "../../src/lib/healthLabels.ts";
+import { projectOwnerTodayKey } from "../lib/format.ts";
 
 // One-click weekly status report: everything that moved on a project in the
 // last 7 days, plus a current-state snapshot. Pure aggregation, no new
@@ -22,6 +23,10 @@ export default withSentry(async (req: Request) => {
   const projectId = url.searchParams.get("projectId");
   if (!projectId) return json({ error: "projectId required" }, { status: 400 });
   if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+
+  // R4: the EVM "due" count is measured against the project OWNER's day
+  // (their stored timezone), not the database's own UTC day.
+  const ownerToday = await projectOwnerTodayKey(database, projectId);
 
   const [
     tasksCompleted,
@@ -120,7 +125,7 @@ export default withSentry(async (req: Request) => {
       SELECT
         count(*)::int AS total_tasks,
         count(*) FILTER (WHERE status = 'done')::int AS done_tasks,
-        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= CURRENT_DATE)::int AS due_tasks
+        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= ${ownerToday})::int AS due_tasks
       FROM tasks
       WHERE project_id = ${projectId} AND deleted_at IS NULL
         AND id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)

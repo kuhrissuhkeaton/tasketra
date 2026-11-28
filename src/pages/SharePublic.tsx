@@ -7,7 +7,7 @@ import { RiskDocument } from "../components/RiskDocument";
 import { SnapshotDocument } from "../components/SnapshotDocument";
 import { RaciDocument } from "../components/RaciDocument";
 import { useDocumentTitle } from "../lib/documentTitle";
-import { fmtLongDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 
 // Public, read-only view of a shared document. Works for any signed-out
 // visitor; the server only returns it while the owner's link is active.
@@ -31,7 +31,10 @@ export default function SharePublic() {
     api.getSharedDocument(token).then(setData).catch((e) => setError(e.message));
   }, [token]);
 
-  const dateLabel = `As of ${fmtLongDate(new Date().toISOString())}`;
+  // R4: the shared page reads in the project OWNER's stored timezone,
+  // labelled — a stakeholder in another zone sees the owner's day, not
+  // their own browser's, so the page matches the owner's record.
+  const dateLabel = `As of ${fmtMoment(new Date().toISOString(), data?.ownerTimezone, { dayOnly: true, long: true })}`;
 
   return (
     <main className="public-roadmap share-public">
@@ -50,7 +53,7 @@ export default function SharePublic() {
       ) : (
         <>
           {data.kind === "snapshot" ? (
-            <SnapshotDocument projectName={data.project.name} snapshot={data.snapshot} dateLabel={dateLabel} />
+            <SnapshotDocument projectName={data.project.name} snapshot={data.snapshot} dateLabel={dateLabel} momentZone={data.ownerTimezone} />
           ) : data.kind === "raci" ? (
             <RaciDocument projectName={data.project.name} rows={data.rows} people={data.people} assignments={data.assignments} dateLabel={dateLabel} />
           ) : (

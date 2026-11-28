@@ -4,6 +4,7 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { projectOwnerTodayKey } from "../lib/format.ts";
 
 // The daily "what needs me right now" view: blocked tasks, tasks nobody has
 // touched in a while, decisions still waiting on a stakeholder, and the
@@ -18,6 +19,11 @@ export default withSentry(async (req: Request) => {
   const projectId = url.searchParams.get("projectId");
   if (!projectId) return json({ error: "projectId required" }, { status: 400 });
   if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+
+  // R4: "overdue" is counted against the project OWNER's day (their stored
+  // timezone), not the database's own UTC day — the same day the
+  // health engine uses, so the two can no longer disagree by a day.
+  const ownerToday = await projectOwnerTodayKey(database, projectId);
 
   const [blockedTasks, staleTasks, awaitingDecisions, urgentIssues, urgentRisks, taskCountRows, overdueTasks, datedTaskCountRows, stakeholderCountRows, lastCheckInRows, openTasks, openTaskCountRows] = await Promise.all([
     database.sql`
@@ -63,7 +69,7 @@ export default withSentry(async (req: Request) => {
       SELECT id, title, due_date
       FROM tasks
       WHERE project_id = ${projectId} AND status != 'done' AND deleted_at IS NULL
-        AND due_date IS NOT NULL AND due_date < CURRENT_DATE
+        AND due_date IS NOT NULL AND due_date < ${ownerToday}
       ORDER BY due_date ASC
     `,
     database.sql`

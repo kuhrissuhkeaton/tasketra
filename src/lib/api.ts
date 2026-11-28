@@ -1,4 +1,5 @@
 import type { HealthReason } from "./healthLabels";
+import { detectedZone } from "./format";
 import type { RaciRole, RaciAssignment } from "./raci";
 import type { ProjectSize, ProjectApproach } from "./projectView";
 import type { Charter } from "./charter";
@@ -430,9 +431,9 @@ export type RaciPerson = { key: string; kind?: "team" | "stakeholder"; name: str
 export type RaciData = { rows: RaciRow[]; people: RaciPerson[]; assignments: RaciAssignment[] };
 
 export type SharedDocument =
-  | { kind: "risk-matrix"; project: { name: string }; risks: SharedRisk[] }
-  | { kind: "raci"; project: { name: string }; rows: RaciRow[]; people: RaciPerson[]; assignments: RaciAssignment[] }
-  | { kind: "snapshot"; project: { name: string }; snapshot: SnapshotData };
+  | { kind: "risk-matrix"; project: { name: string }; ownerTimezone: string | null; risks: SharedRisk[] }
+  | { kind: "raci"; project: { name: string }; ownerTimezone: string | null; rows: RaciRow[]; people: RaciPerson[]; assignments: RaciAssignment[] }
+  | { kind: "snapshot"; project: { name: string }; ownerTimezone: string | null; snapshot: SnapshotData };
 
 /** The Client Snapshot payload (v168): the sponsor view of one project.
  *  Built server-side for the public page (netlify/lib/snapshotData.ts)
@@ -1065,6 +1066,7 @@ export type MyTodayData = {
     status: Task["status"];
     owner_name: string | null;
     due_date: string | null;
+    start_date: string | null;
     project_id: string;
     project_name: string;
     project_stage: string;
@@ -1189,7 +1191,9 @@ export type NotificationsResponse = { items: NotificationItem[]; whatsNewSeen: s
 
 export const api = {
   register: (email: string, password: string, ref?: string) =>
-    request<{ user: User }>("/auth/register", { method: "POST", body: JSON.stringify({ email, password, acceptedTerms: true, ...(ref ? { ref } : {}) }) }),
+    // R4 (plan §3.3 T1): the browser's IANA zone rides along and is
+    // stored at signup — detected, never asked.
+    request<{ user: User }>("/auth/register", { method: "POST", body: JSON.stringify({ email, password, acceptedTerms: true, ...(ref ? { ref } : {}), ...(detectedZone() ? { timezone: detectedZone() } : {}) }) }),
   verifyEmail: (token: string) =>
     request<{ ok: true; email: string; founding: boolean }>("/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
   resendVerification: () =>
@@ -1197,7 +1201,10 @@ export const api = {
   changeUnverifiedEmail: (email: string) =>
     request<{ ok: true; email: string; verificationEmailSent: boolean }>("/account", { method: "PATCH", body: JSON.stringify({ action: "change-email", email }) }),
   login: (email: string, password: string) =>
-    request<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    // R4 (plan §3.3 T2): the detected zone rides along so the server can
+    // fill a still-NULL stored timezone (never overwriting a set one).
+    // `timezoneFilled` in the response says whether that fill happened.
+    request<{ user: User; timezoneFilled?: boolean }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password, ...(detectedZone() ? { timezone: detectedZone() } : {}) }) }),
   logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
   me: () => request<{ user: User | null }>("/auth/me"),
   forgotPassword: (email: string) =>
@@ -1756,7 +1763,7 @@ export const api = {
     request<{ webhook_url: string | null }>("/webhook-settings", { method: "PATCH", body: JSON.stringify({ webhook_url: webhookUrl }) }),
 
   getPublicDecision: (token: string) =>
-    request<{ decision: { title: string; context: string | null; options: string[]; deadline: string | null; status: string; project_name: string }; record: { chosen_option: string; responder_name: string; responded_at: string } | null }>(
+    request<{ decision: { title: string; context: string | null; options: string[]; deadline: string | null; status: string; project_name: string; owner_timezone: string | null }; record: { chosen_option: string; responder_name: string; responded_at: string } | null }>(
       `/decision-public?token=${token}`
     ),
   respondToDecision: (token: string, chosenOption: string, responderName: string) =>

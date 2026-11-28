@@ -36,9 +36,11 @@ export default withSentry(async (req: Request) => {
     }
 
     const [row] = await database.sql`
-      SELECT dr.id, dr.title, dr.context, dr.options, dr.deadline, dr.status, p.name AS project_name
+      SELECT dr.id, dr.title, dr.context, dr.options, dr.deadline, dr.status, p.name AS project_name,
+             u.timezone AS owner_timezone
       FROM decision_requests dr
       JOIN projects p ON p.id = dr.project_id
+      JOIN users u ON u.id = p.owner_id
       WHERE dr.public_token = ${token}
         AND dr.deleted_at IS NULL
         AND p.deleted_at IS NULL

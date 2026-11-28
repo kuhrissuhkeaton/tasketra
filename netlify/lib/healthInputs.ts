@@ -17,6 +17,11 @@
 // regresses for them; the fallback is named here, never silent. A
 // stored zone Postgres does not recognize also falls back to UTC
 // (guarded via pg_timezone_names) rather than failing the query.
+// R4: the leaf-due count in the same query now uses the same owner-zone
+// day (it was the query's last bare current-date — the database's UTC
+// day — so EVM "due" and the engine's "overdue" could disagree by a day
+// for a zoned owner), and R4's timezone lifecycle fills the column the
+// fallback waits on.
 import type { DatabaseConnection } from "@netlify/database";
 import { computeEvmMetrics } from "./evm.ts";
 import { projectHealth, type ProjectHealthInput, type ProjectHealthResult } from "./portfolioHealth.ts";
@@ -91,7 +96,9 @@ export async function gatherHealthInputs(
             AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
         )::int AS leaf_overdue_tasks,
         count(*) FILTER (
-          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
+          WHERE t.due_date IS NOT NULL AND t.due_date <= (now() AT TIME ZONE (
+              CASE WHEN u.timezone IN (SELECT name FROM pg_timezone_names) THEN u.timezone ELSE 'UTC' END
+            ))::date
             AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
         )::int AS leaf_due_tasks,
         count(*) FILTER (

@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import { api, type NotificationItem } from "../lib/api";
 import { CHANGES } from "../lib/whatsNewData";
 import { badgeText, unseenWhatsNew } from "../lib/notifications";
+import { fmtMoment } from "../lib/format";
 
 const LATEST_VERSION = CHANGES[0]?.version ?? null;
 const MAX_NEW_ENTRIES = 3;
@@ -16,8 +17,10 @@ function timeAgo(iso: string | null): string {
   if (mins < 60) return `${mins} min ago`;
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours} hr ago`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? "yesterday" : `${days} days ago`;
+  // R4 (package Choice 3): relative phrasing is a recency cue, not a
+  // record — at 24 hours the bell switches to the absolute moment, in
+  // the viewer's stored zone with its abbreviation.
+  return fmtMoment(iso);
 }
 
 /**

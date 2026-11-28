@@ -5,7 +5,7 @@ import { Wordmark } from "../components/Wordmark";
 import { ShareBox } from "../components/ShareBox";
 import { SnapshotDocument } from "../components/SnapshotDocument";
 import { useDocumentTitle } from "../lib/documentTitle";
-import { fmtLongDate } from "../lib/format";
+import { fmtMoment } from "../lib/format";
 import { workGroups, plannedWindow } from "../lib/workGroups";
 import { sortRisks } from "../lib/riskExposure";
 import { daysBetween } from "../lib/calendarItems";
@@ -141,7 +141,7 @@ export default function SnapshotPrint() {
       <SnapshotDocument
         projectName={project.name}
         snapshot={snapshot}
-        dateLabel={`As of ${fmtLongDate(new Date().toISOString())}`}
+        dateLabel={`As of ${fmtMoment(new Date().toISOString(), null, { dayOnly: true, long: true })}`}
       />
     </main>
   );

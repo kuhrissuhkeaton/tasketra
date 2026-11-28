@@ -1,0 +1,3413 @@
+diff --git a/netlify/functions/__tests__/timezone-lifecycle.integration.test.ts b/netlify/functions/__tests__/timezone-lifecycle.integration.test.ts
+new file mode 100644
+index 0000000..2f41b3b
+--- /dev/null
++++ b/netlify/functions/__tests__/timezone-lifecycle.integration.test.ts
+@@ -0,0 +1,128 @@
++// R4 timezone lifecycle (Step 1 plan §3.3 T1/T2/T6), exercised against
++// the real handlers and a real (disposable) Postgres:
++//  - signup stores a valid browser zone and never asks;
++//  - an invalid zone at signup is ignored (column stays NULL), never
++//    stored, and never blocks registration;
++//  - login fills a still-NULL zone and reports the fill;
++//  - login NEVER overwrites a value the member set by hand;
++//  - an account write with an invalid zone is rejected and the previous
++//    value kept; a valid one is stored.
++import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
++import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
++import registerHandler from "../auth-register.mts";
++import loginHandler from "../auth-login.mts";
++import accountHandler from "../account.mts";
++import { db } from "../../lib/db.ts";
++import { asUser, createTestUser, jsonBody } from "./fixtures.ts";
++
++let ipCounter = 0;
++function nextIp() {
++  ipCounter += 1;
++  return `203.0.113.${ipCounter}`;
++}
++
++function registerRequest(email: string, password: string, timezone?: string) {
++  return new Request("https://tasketra.com/api/auth/register", {
++    method: "POST",
++    headers: { "content-type": "application/json", "x-nf-client-connection-ip": nextIp() },
++    body: JSON.stringify({ email, password, ...(timezone !== undefined ? { timezone } : {}) }),
++  });
++}
++
++function loginRequest(email: string, password: string, timezone?: string) {
++  return new Request("https://tasketra.com/api/auth/login", {
++    method: "POST",
++    headers: { "content-type": "application/json", "x-nf-client-connection-ip": nextIp() },
++    body: JSON.stringify({ email, password, ...(timezone !== undefined ? { timezone } : {}) }),
++  });
++}
++
++async function storedTimezone(email: string): Promise<string | null> {
++  const database = db();
++  const [row] = await database.sql`SELECT timezone FROM users WHERE email = ${email}`;
++  return row?.timezone ?? null;
++}
++
++describe("timezone lifecycle", () => {
++  beforeAll(async () => {
++    await setupTestDb();
++  }, 30000);
++  afterAll(async () => {
++    await teardownTestDb();
++  });
++  beforeEach(async () => {
++    await resetTestDb();
++  });
++
++  it("signup stores a valid browser zone", async () => {
++    const res = await registerHandler(registerRequest("zoned@example.com", "correcthorse123", "America/New_York"));
++    expect(res.status).toBe(201);
++    expect(await storedTimezone("zoned@example.com")).toBe("America/New_York");
++  });
++
++  it("signup with an invalid zone still registers, and stores nothing", async () => {
++    const res = await registerHandler(registerRequest("badzone@example.com", "correcthorse123", "Mars/Olympus_Mons"));
++    expect(res.status).toBe(201);
++    expect(await storedTimezone("badzone@example.com")).toBeNull();
++  });
++
++  it("signup with no zone registers with NULL", async () => {
++    const res = await registerHandler(registerRequest("nozone@example.com", "correcthorse123"));
++    expect(res.status).toBe(201);
++    expect(await storedTimezone("nozone@example.com")).toBeNull();
++  });
++
++  it("login fills a NULL zone and reports the fill", async () => {
++    await registerHandler(registerRequest("fillme@example.com", "correcthorse123"));
++    expect(await storedTimezone("fillme@example.com")).toBeNull();
++    const res = await loginHandler(loginRequest("fillme@example.com", "correcthorse123", "Europe/London"));
++    expect(res.status).toBe(200);
++    const body = await jsonBody(res);
++    expect(body.timezoneFilled).toBe(true);
++    expect(await storedTimezone("fillme@example.com")).toBe("Europe/London");
++  });
++
++  it("login never overwrites a zone the member set by hand", async () => {
++    await registerHandler(registerRequest("manual@example.com", "correcthorse123", "America/Chicago"));
++    const res = await loginHandler(loginRequest("manual@example.com", "correcthorse123", "Europe/London"));
++    expect(res.status).toBe(200);
++    const body = await jsonBody(res);
++    expect(body.timezoneFilled).toBe(false);
++    expect(await storedTimezone("manual@example.com")).toBe("America/Chicago");
++  });
++
++  it("login with an invalid zone fills nothing and does not report a fill", async () => {
++    await registerHandler(registerRequest("stillnull@example.com", "correcthorse123"));
++    const res = await loginHandler(loginRequest("stillnull@example.com", "correcthorse123", "Not/AZone"));
++    expect(res.status).toBe(200);
++    const body = await jsonBody(res);
++    expect(body.timezoneFilled).toBe(false);
++    expect(await storedTimezone("stillnull@example.com")).toBeNull();
++  });
++
++  it("account write rejects an invalid zone and keeps the previous value", async () => {
++    const user = await createTestUser("keeper@example.com");
++    const database = db();
++    await database.sql`UPDATE users SET timezone = 'America/New_York' WHERE id = ${user.id}`;
++    const res = await accountHandler(asUser(user, {
++      method: "PATCH",
++      url: "https://tasketra.com/api/account",
++      body: { timezone: "Not/AZone" },
++    }));
++    expect(res.status).toBe(400);
++    const [row] = await database.sql`SELECT timezone FROM users WHERE id = ${user.id}`;
++    expect(row.timezone).toBe("America/New_York");
++  });
++
++  it("account write stores a valid zone", async () => {
++    const user = await createTestUser("setter@example.com");
++    const res = await accountHandler(asUser(user, {
++      method: "PATCH",
++      url: "https://tasketra.com/api/account",
++      body: { timezone: "Pacific/Auckland" },
++    }));
++    expect(res.status).toBe(200);
++    const body = await jsonBody(res);
++    expect(body.user.timezone).toBe("Pacific/Auckland");
++  });
++});
+diff --git a/netlify/functions/account.mts b/netlify/functions/account.mts
+index 052568c..19ce9d2 100644
+--- a/netlify/functions/account.mts
++++ b/netlify/functions/account.mts
+@@ -9,6 +9,7 @@ import { checkNewEmail } from "../lib/signupEmail.ts";
+ import { checkRateLimit } from "../lib/rate-limit.ts";
+ import { isEmailVerified, issueVerificationEmail } from "../lib/emailVerification.ts";
+ import { pgErrorCode } from "../lib/pgError.ts";
++import { isValidTimeZone } from "../lib/format.ts";
+ 
+ export default withSentry(async (req: Request) => {
+   const userId = await getUserIdFromRequest(req);
+@@ -88,7 +89,19 @@ export default withSentry(async (req: Request) => {
+     // column untouched.
+     const displayName = typeof body?.displayName === "string" ? body.displayName.trim().slice(0, 100) : null;
+     const jobTitle = typeof body?.jobTitle === "string" ? body.jobTitle.trim().slice(0, 100) : null;
+-    const timezone = typeof body?.timezone === "string" ? body.timezone.trim().slice(0, 100) : null;
++    // R4 (plan §3.3 T6): a timezone write must be a real IANA zone. An
++    // invalid one is rejected outright and the stored value is kept —
++    // before R4 any string up to 100 chars was stored, and every date
++    // rule downstream silently fell back to UTC for that member. An
++    // empty string means "no change" (the Account select only sends it
++    // while the zone is genuinely unset), never a stored empty value.
++    const rawTimezone = typeof body?.timezone === "string" ? body.timezone.trim() : null;
++    if (rawTimezone) {
++      if (!isValidTimeZone(rawTimezone)) {
++        return json({ error: "That timezone isn't one we recognize. Pick from the list and try again." }, { status: 400 });
++      }
++    }
++    const timezone = rawTimezone || null;
+ 
+     const [user] = await database.sql`
+       UPDATE users SET
+diff --git a/netlify/functions/auth-login.mts b/netlify/functions/auth-login.mts
+index 5f0ea29..4916cf0 100644
+--- a/netlify/functions/auth-login.mts
++++ b/netlify/functions/auth-login.mts
+@@ -4,6 +4,7 @@ import { verifyPassword, createSessionCookie } from "../lib/auth.ts";
+ import { json } from "../lib/http.ts";
+ import { checkRateLimit, getClientIp } from "../lib/rate-limit.ts";
+ import { withSentry } from "../lib/sentry.ts";
++import { isValidTimeZone } from "../lib/format.ts";
+ 
+ const TOO_MANY = { error: "Too many attempts. Please wait a few minutes and try again." };
+ 
+@@ -29,8 +30,23 @@ export default withSentry(async (req: Request) => {
+   const valid = await verifyPassword(password, user.password_hash);
+   if (!valid) return json({ error: "Incorrect email or password." }, { status: 401 });
+ 
++  // R4 (plan §3.3 T2): a member whose stored timezone is still NULL gets
++  // it filled from this login's browser zone — silently, and ONLY into a
++  // NULL. A value the member set by hand is never overwritten by
++  // detection, ever. The response says whether a fill happened so the
++  // Account page can show its one provenance line until the member saves.
++  let timezoneFilled = false;
++  if (isValidTimeZone(body?.timezone)) {
++    const filled = await database.sql`
++      UPDATE users SET timezone = ${body.timezone}
++      WHERE id = ${user.id} AND timezone IS NULL
++      RETURNING id
++    `;
++    timezoneFilled = filled.length > 0;
++  }
++
+   const cookie = createSessionCookie(user.id, user.session_version);
+-  return json({ user: { id: user.id, email: user.email } }, { status: 200, headers: { "set-cookie": cookie } });
++  return json({ user: { id: user.id, email: user.email }, timezoneFilled }, { status: 200, headers: { "set-cookie": cookie } });
+ });
+ 
+ export const config: Config = { path: "/api/auth/login" };
+diff --git a/netlify/functions/auth-register.mts b/netlify/functions/auth-register.mts
+index 45fcab4..49cc595 100644
+--- a/netlify/functions/auth-register.mts
++++ b/netlify/functions/auth-register.mts
+@@ -8,6 +8,7 @@ import { checkNewEmail } from "../lib/signupEmail.ts";
+ import { issueVerificationEmail } from "../lib/emailVerification.ts";
+ import { pgErrorCode } from "../lib/pgError.ts";
+ import { canonicalEmail, normalizeEmail, validatePassword } from "../lib/accountRules.ts";
++import { isValidTimeZone } from "../lib/format.ts";
+ 
+ export default withSentry(async (req: Request) => {
+   if (req.method !== "POST") return json({ error: "Method not allowed" }, { status: 405 });
+@@ -19,6 +20,11 @@ export default withSentry(async (req: Request) => {
+   // The sign-up form shows "By creating an account, you agree to the Terms",
+   // and sends this flag; we record when, so there's a dated record of consent.
+   const acceptedTerms = body?.acceptedTerms === true;
++  // R4 (plan §3.3 T1): the browser's IANA zone rides along with signup and
++  // is stored — never asked, never guessed. An absent or invalid zone
++  // leaves the column NULL (the labelled-UTC fallback covers it until a
++  // later login fills it); it never blocks registration.
++  const timezone = isValidTimeZone(body?.timezone) ? body.timezone : null;
+ 
+   // Shape, disposable domains, likely typos (gmail.co) and a domain that can
+   // actually receive mail. A typo comes back with the corrected address so the
+@@ -72,8 +78,8 @@ export default withSentry(async (req: Request) => {
+   let user: { id: string; email: string; session_version: number };
+   try {
+     [user] = await database.sql`
+-      INSERT INTO users (email, email_canonical, password_hash, referred_by, terms_accepted_at)
+-      VALUES (${email}, ${canonical}, ${passwordHash}, ${referredBy}, ${acceptedTerms ? new Date().toISOString() : null})
++      INSERT INTO users (email, email_canonical, password_hash, referred_by, terms_accepted_at, timezone)
++      VALUES (${email}, ${canonical}, ${passwordHash}, ${referredBy}, ${acceptedTerms ? new Date().toISOString() : null}, ${timezone})
+       RETURNING id, email, session_version
+     `;
+   } catch (err: any) {
+diff --git a/netlify/functions/budget.mts b/netlify/functions/budget.mts
+index 88cc33f..6f20ee3 100644
+--- a/netlify/functions/budget.mts
++++ b/netlify/functions/budget.mts
+@@ -6,6 +6,7 @@ import { json } from "../lib/http.ts";
+ import { round2, computeEvmMetrics } from "../lib/evm.ts";
+ import { withSentry } from "../lib/sentry.ts";
+ import { logActivity } from "../lib/activity.ts";
++import { projectOwnerTodayKey } from "../lib/format.ts";
+ 
+ // Lightweight Earned Value Management: a project's budget baseline (BAC) plus
+ // logged actual costs, compared against schedule/scope progress already
+@@ -39,6 +40,10 @@ export default withSentry(async (req: Request) => {
+     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
+     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+ 
++    // R4: the EVM "due" count is measured against the project OWNER's day
++    // (their stored timezone), not the database's own UTC day.
++    const ownerToday = await projectOwnerTodayKey(database, projectId);
++
+     const [[project], costEntries, [taskStats]] = await Promise.all([
+       database.sql`SELECT budget_at_completion, contingency_reserve FROM projects WHERE id = ${projectId}`,
+       database.sql`
+@@ -49,7 +54,7 @@ export default withSentry(async (req: Request) => {
+         SELECT
+           count(*)::int AS total_tasks,
+           count(*) FILTER (WHERE status = 'done')::int AS done_tasks,
+-          count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= CURRENT_DATE)::int AS due_tasks
++          count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= ${ownerToday})::int AS due_tasks
+         FROM tasks
+         WHERE project_id = ${projectId} AND deleted_at IS NULL
+           AND id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+diff --git a/netlify/functions/decision-public.mts b/netlify/functions/decision-public.mts
+index 89c0aff..28b548a 100644
+--- a/netlify/functions/decision-public.mts
++++ b/netlify/functions/decision-public.mts
+@@ -36,9 +36,11 @@ export default withSentry(async (req: Request) => {
+     }
+ 
+     const [row] = await database.sql`
+-      SELECT dr.id, dr.title, dr.context, dr.options, dr.deadline, dr.status, p.name AS project_name
++      SELECT dr.id, dr.title, dr.context, dr.options, dr.deadline, dr.status, p.name AS project_name,
++             u.timezone AS owner_timezone
+       FROM decision_requests dr
+       JOIN projects p ON p.id = dr.project_id
++      JOIN users u ON u.id = p.owner_id
+       WHERE dr.public_token = ${token}
+         AND dr.deleted_at IS NULL
+         AND p.deleted_at IS NULL
+diff --git a/netlify/functions/my-today.mts b/netlify/functions/my-today.mts
+index 5782425..6f2651a 100644
+--- a/netlify/functions/my-today.mts
++++ b/netlify/functions/my-today.mts
+@@ -30,7 +30,7 @@ export default withSentry(async (req: Request) => {
+ 
+   const [openTasks, recentlyDone] = await Promise.all([
+     database.sql`
+-      SELECT t.id, t.title, t.status, t.owner_name, t.due_date, t.project_id,
++      SELECT t.id, t.title, t.status, t.owner_name, t.due_date, t.start_date, t.project_id,
+              p.name AS project_name, p.stage AS project_stage
+       FROM tasks t
+       JOIN projects p ON p.id = t.project_id
+@@ -65,6 +65,9 @@ export default withSentry(async (req: Request) => {
+       status: t.status,
+       owner_name: t.owner_name,
+       due_date: t.due_date ? String(t.due_date).slice(0, 10) : null,
++      // R4 (plan §3.4 S1): payload parity — wherever due_date goes,
++      // start_date goes too, so Today can honour the start-date contract.
++      start_date: t.start_date ? String(t.start_date).slice(0, 10) : null,
+       project_id: t.project_id,
+       project_name: t.project_name,
+       project_stage: t.project_stage,
+diff --git a/netlify/functions/share-public.mts b/netlify/functions/share-public.mts
+index a664ad7..b0e0b9b 100644
+--- a/netlify/functions/share-public.mts
++++ b/netlify/functions/share-public.mts
+@@ -24,8 +24,9 @@ export default withSentry(async (req: Request) => {
+   }
+ 
+   const [link] = await database.sql`
+-    SELECT s.kind, p.id AS project_id, p.name
++    SELECT s.kind, p.id AS project_id, p.name, u.timezone AS owner_timezone
+     FROM share_links s JOIN projects p ON p.id = s.project_id
++    JOIN users u ON u.id = p.owner_id
+     WHERE s.token = ${token} AND s.revoked_at IS NULL AND p.deleted_at IS NULL
+   `;
+   const gone = { error: "This link is not valid or is no longer shared." };
+@@ -43,7 +44,7 @@ export default withSentry(async (req: Request) => {
+              ELSE 3 END,
+         created_at DESC
+     `;
+-    return json({ kind: link.kind, project: { name: link.name }, risks }, { headers: HEADERS });
++    return json({ kind: link.kind, project: { name: link.name }, ownerTimezone: link.owner_timezone ?? null, risks }, { headers: HEADERS });
+   }
+   if (link.kind === "snapshot") {
+     // Client Snapshot (v168): the sponsor view. Only the fields the
+@@ -51,7 +52,7 @@ export default withSentry(async (req: Request) => {
+     // phase, milestones, top risks in plain words, and the open
+     // decisions a stakeholder owns. Nothing else leaves the app.
+     const snapshot = await buildSnapshot(database, link.project_id);
+-    return json({ kind: link.kind, project: { name: link.name }, snapshot }, { headers: HEADERS });
++    return json({ kind: link.kind, project: { name: link.name }, ownerTimezone: link.owner_timezone ?? null, snapshot }, { headers: HEADERS });
+   }
+   if (link.kind === "raci") {
+     // Phases, milestones and any tasks added as rows, people (display name or the part of the email
+@@ -64,6 +65,7 @@ export default withSentry(async (req: Request) => {
+       {
+         kind: link.kind,
+         project: { name: link.name },
++        ownerTimezone: link.owner_timezone ?? null,
+         rows: rows.map((r) => ({ id: rowIdx.get(r.id)!, type: r.type, title: r.title, start_date: r.start_date, end_date: r.end_date, phaseId: r.phaseId ? rowIdx.get(r.phaseId) ?? null : null })),
+         people: people.map((p) => ({ key: personIdx.get(p.key)!, name: p.name, role: p.role })),
+         assignments: assignments.map((a) => ({ itemId: rowIdx.get(a.itemId)!, personKey: personIdx.get(a.personKey)!, role: a.role })),
+diff --git a/netlify/functions/templates.mts b/netlify/functions/templates.mts
+index 3be166a..b125a3d 100644
+--- a/netlify/functions/templates.mts
++++ b/netlify/functions/templates.mts
+@@ -9,6 +9,7 @@ import { db } from "../lib/db.ts";
+ import { getUserIdFromRequest } from "../lib/auth.ts";
+ import { hasProjectAccess } from "../lib/ownership.ts";
+ import { json } from "../lib/http.ts";
++import { fmtDay, fmtMoment } from "../lib/format.ts";
+ 
+ // Downloadable PM templates generated from a project's live data: Project
+ // Charter, Risk Register, and a RACI matrix starter. Same idea as the Weekly
+@@ -90,6 +91,14 @@ function safeFilename(name: string): string {
+   return (name || "project").replace(/[^a-z0-9-_ ]/gi, "").trim().replace(/\s+/g, "-") || "project";
+ }
+ 
++// R4: a generated document dates itself in the project OWNER's stored
++// timezone, with the zone named — before R4 it used a bare locale date
++// call in the server's own zone, unnamed, so the same document could
++// carry a different day from the owner's record.
++function generatedLine(ownerTimezone: string | null | undefined): string {
++  return `Generated ${fmtMoment(new Date(), ownerTimezone)} by Tasketra`;
++}
++
+ async function buildCharter(database: any, project: any, projectId: string) {
+   const [stakeholders, tasks, risks] = await Promise.all([
+     database.sql`SELECT name, role, email FROM stakeholders WHERE project_id = ${projectId} AND deleted_at IS NULL ORDER BY created_at ASC`,
+@@ -105,7 +114,7 @@ async function buildCharter(database: any, project: any, projectId: string) {
+ 
+   const children: (Paragraph | Table)[] = [
+     h1(`${project.name} -- Project Charter`),
+-    p(`Generated ${new Date().toLocaleDateString()} by Tasketra`),
++    p(generatedLine(project.owner_timezone)),
+     h2("Purpose"),
+     p(project.description || "No description provided yet."),
+     h2("Budget"),
+@@ -124,7 +133,7 @@ async function buildCharter(database: any, project: any, projectId: string) {
+   children.push(h2("Key Milestones"));
+   children.push(
+     tasks.length
+-      ? table(["Task", "Owner", "Due date"], tasks.map((t: any) => [t.title, t.owner_name || "--", t.due_date || "--"]), [4160, 2600, 2600])
++      ? table(["Task", "Owner", "Due date"], tasks.map((t: any) => [t.title, t.owner_name || "--", fmtDay(t.due_date)]), [4160, 2600, 2600])
+       : p("No dated tasks yet.")
+   );
+ 
+@@ -153,7 +162,7 @@ async function buildRiskRegister(database: any, project: any, projectId: string)
+ 
+   const children: any[] = [
+     h1(`${project.name} -- Risk Register`),
+-    p(`Generated ${new Date().toLocaleDateString()} by Tasketra`),
++    p(generatedLine(project.owner_timezone)),
+   ];
+ 
+   if (risks.length === 0) {
+@@ -181,7 +190,7 @@ async function buildRaci(database: any, project: any, projectId: string) {
+ 
+   const children: any[] = [
+     h1(`${project.name} -- RACI Matrix`),
+-    p(`Generated ${new Date().toLocaleDateString()} by Tasketra`),
++    p(generatedLine(project.owner_timezone)),
+     p("R = Responsible (does the work), A = Accountable (one owner who answers for it), C = Consulted (gives input before), I = Informed (told afterwards). AR = the same person is both."),
+   ];
+ 
+@@ -215,7 +224,7 @@ export default withSentry(async (req: Request) => {
+   if (!projectId || !type) return json({ error: "projectId and type are required." }, { status: 400 });
+   if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+ 
+-  const [project] = await database.sql`SELECT name, description, budget_at_completion FROM projects WHERE id = ${projectId}`;
++  const [project] = await database.sql`SELECT p.name, p.description, p.budget_at_completion, u.timezone AS owner_timezone FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ${projectId}`;
+   if (!project) return json({ error: "Not found" }, { status: 404 });
+ 
+   let doc: Document;
+diff --git a/netlify/functions/today.mts b/netlify/functions/today.mts
+index 7c5af5a..e7f0fdc 100644
+--- a/netlify/functions/today.mts
++++ b/netlify/functions/today.mts
+@@ -4,6 +4,7 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
+ import { hasProjectAccess } from "../lib/ownership.ts";
+ import { json } from "../lib/http.ts";
+ import { withSentry } from "../lib/sentry.ts";
++import { projectOwnerTodayKey } from "../lib/format.ts";
+ 
+ // The daily "what needs me right now" view: blocked tasks, tasks nobody has
+ // touched in a while, decisions still waiting on a stakeholder, and the
+@@ -19,6 +20,11 @@ export default withSentry(async (req: Request) => {
+   if (!projectId) return json({ error: "projectId required" }, { status: 400 });
+   if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+ 
++  // R4: "overdue" is counted against the project OWNER's day (their stored
++  // timezone), not the database's own UTC day — the same day the
++  // health engine uses, so the two can no longer disagree by a day.
++  const ownerToday = await projectOwnerTodayKey(database, projectId);
++
+   const [blockedTasks, staleTasks, awaitingDecisions, urgentIssues, urgentRisks, taskCountRows, overdueTasks, datedTaskCountRows, stakeholderCountRows, lastCheckInRows, openTasks, openTaskCountRows] = await Promise.all([
+     database.sql`
+       SELECT id, title, owner_name, due_date, updated_at
+@@ -63,7 +69,7 @@ export default withSentry(async (req: Request) => {
+       SELECT id, title, due_date
+       FROM tasks
+       WHERE project_id = ${projectId} AND status != 'done' AND deleted_at IS NULL
+-        AND due_date IS NOT NULL AND due_date < CURRENT_DATE
++        AND due_date IS NOT NULL AND due_date < ${ownerToday}
+       ORDER BY due_date ASC
+     `,
+     database.sql`
+diff --git a/netlify/functions/weekly-report.mts b/netlify/functions/weekly-report.mts
+index fee9c0e..ce1746b 100644
+--- a/netlify/functions/weekly-report.mts
++++ b/netlify/functions/weekly-report.mts
+@@ -9,6 +9,7 @@ import { approvalStatus } from "../lib/charterApproval.ts";
+ import { isStage } from "../lib/stageChecklist.ts";
+ import { computeEvmMetrics, round2 } from "../lib/evm.ts";
+ import { HEALTH_LABEL } from "../../src/lib/healthLabels.ts";
++import { projectOwnerTodayKey } from "../lib/format.ts";
+ 
+ // One-click weekly status report: everything that moved on a project in the
+ // last 7 days, plus a current-state snapshot. Pure aggregation, no new
+@@ -23,6 +24,10 @@ export default withSentry(async (req: Request) => {
+   if (!projectId) return json({ error: "projectId required" }, { status: 400 });
+   if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+ 
++  // R4: the EVM "due" count is measured against the project OWNER's day
++  // (their stored timezone), not the database's own UTC day.
++  const ownerToday = await projectOwnerTodayKey(database, projectId);
++
+   const [
+     tasksCompleted,
+     tasksAdded,
+@@ -120,7 +125,7 @@ export default withSentry(async (req: Request) => {
+       SELECT
+         count(*)::int AS total_tasks,
+         count(*) FILTER (WHERE status = 'done')::int AS done_tasks,
+-        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= CURRENT_DATE)::int AS due_tasks
++        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= ${ownerToday})::int AS due_tasks
+       FROM tasks
+       WHERE project_id = ${projectId} AND deleted_at IS NULL
+         AND id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+diff --git a/netlify/lib/__tests__/healthZoneJoint.test.ts b/netlify/lib/__tests__/healthZoneJoint.test.ts
+new file mode 100644
+index 0000000..e926d0e
+--- /dev/null
++++ b/netlify/lib/__tests__/healthZoneJoint.test.ts
+@@ -0,0 +1,125 @@
++// The joint WS2×WS3 test (Step 1 plan §3.6), completed by R4: the status
++// engine's overdue count is computed from the project OWNER's stored
++// zone — the same day key the owner's Today screen buckets by — so the
++// two agree across zones, and the count does not depend on the server
++// process's own zone. R4's lifecycle is what fills the zone this test
++// exercises; before it, effectively every owner sat on the UTC fallback.
++import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
++import { setupTestDb, teardownTestDb, resetTestDb } from "./testDb.ts";
++import { createTestUser, createTestProject } from "../../functions/__tests__/fixtures.ts";
++import { db } from "../db.ts";
++import { gatherHealthInputs } from "../healthInputs.ts";
++import { dayKeyInZone } from "../format.ts";
++import { bucketTasks, type TodayTask } from "../../../src/lib/today.ts";
++
++/** Shift a YYYY-MM-DD key by whole days (UTC arithmetic on the key). */
++function shiftKey(key: string, days: number): string {
++  const d = new Date(`${key}T00:00:00Z`);
++  d.setUTCDate(d.getUTCDate() + days);
++  return d.toISOString().slice(0, 10);
++}
++
++async function insertTask(projectId: string, dueDate: string) {
++  const database = db();
++  await database.sql`
++    INSERT INTO tasks (project_id, title, status, due_date)
++    VALUES (${projectId}, 'Seed task', 'not_started', ${dueDate})
++  `;
++}
++
++async function setTimezone(userId: string, timezone: string | null) {
++  const database = db();
++  await database.sql`UPDATE users SET timezone = ${timezone} WHERE id = ${userId}`;
++}
++
++describe("engine × timezone (joint)", () => {
++  beforeAll(async () => {
++    await setupTestDb();
++  }, 30000);
++  afterAll(async () => {
++    await teardownTestDb();
++  });
++  beforeEach(async () => {
++    await resetTestDb();
++  });
++  afterEach(() => {
++    vi.unstubAllEnvs();
++  });
++
++  it("an Auckland owner's yesterday is overdue for the engine AND for their Today, while UTC is still on an earlier day", async () => {
++    const now = new Date();
++    const aucklandToday = dayKeyInZone(now, "Pacific/Auckland");
++    const dueYesterdayAuckland = shiftKey(aucklandToday, -1);
++
++    const owner = await createTestUser("auckland@example.com");
++    await setTimezone(owner.id, "Pacific/Auckland");
++    const project = await createTestProject(owner.id);
++    await insertTask(project.id, dueYesterdayAuckland);
++
++    const gathered = await gatherHealthInputs(db(), [project.id]);
++    expect(gathered.get(project.id)?.counts.overdueTasks).toBe(1);
++    // R4 also moved the leaf-due count in the same query onto the
++    // owner-zone day, so EVM "due" and the engine's "overdue" agree.
++    expect(gathered.get(project.id)?.counts.leafOverdueTasks).toBe(1);
++
++    // The owner's Today screen, bucketing by the owner's own day key,
++    // reaches the same verdict about the same task.
++    const task: TodayTask = {
++      id: "t1", title: "Seed task", status: "not_started", owner_name: null,
++      due_date: dueYesterdayAuckland, project_id: project.id,
++      project_name: project.name, project_stage: "plan",
++    };
++    expect(bucketTasks([task], aucklandToday).overdue).toHaveLength(1);
++  });
++
++  it("the same physical due date is judged against each owner's own today", async () => {
++    const now = new Date();
++    const aucklandToday = dayKeyInZone(now, "Pacific/Auckland");
++    const utcToday = dayKeyInZone(now, "UTC");
++    const due = shiftKey(aucklandToday, -1);
++
++    const utcOwner = await createTestUser("utc@example.com");
++    await setTimezone(utcOwner.id, "UTC");
++    const utcProject = await createTestProject(utcOwner.id);
++    await insertTask(utcProject.id, due);
++
++    const gathered = await gatherHealthInputs(db(), [utcProject.id]);
++    // The UTC owner's verdict follows UTC's today — which may or may not
++    // have rolled past the due date yet, depending on the hour. The
++    // engine must match the owner's zone either way (and whenever
++    // Auckland's today is ahead of UTC's, the two owners disagree about
++    // the same date: overdue in Auckland, not yet in UTC).
++    expect(gathered.get(utcProject.id)?.counts.overdueTasks).toBe(due < utcToday ? 1 : 0);
++    if (aucklandToday > utcToday) {
++      expect(gathered.get(utcProject.id)?.counts.overdueTasks).toBe(0);
++    }
++  });
++
++  it("the count is identical whatever zone the server process runs in", async () => {
++    const now = new Date();
++    const aucklandToday = dayKeyInZone(now, "Pacific/Auckland");
++    const owner = await createTestUser("anywhere@example.com");
++    await setTimezone(owner.id, "Pacific/Auckland");
++    const project = await createTestProject(owner.id);
++    await insertTask(project.id, shiftKey(aucklandToday, -1));
++
++    for (const tz of ["UTC", "America/New_York", "Pacific/Auckland"]) {
++      vi.stubEnv("TZ", tz);
++      const gathered = await gatherHealthInputs(db(), [project.id]);
++      expect(gathered.get(project.id)?.counts.overdueTasks).toBe(1);
++    }
++  });
++
++  it("a NULL-zone owner keeps the UTC fallback (the dormant-account case)", async () => {
++    const now = new Date();
++    const utcToday = dayKeyInZone(now, "UTC");
++    const owner = await createTestUser("dormant@example.com");
++    await setTimezone(owner.id, null);
++    const project = await createTestProject(owner.id);
++    await insertTask(project.id, shiftKey(utcToday, -1));
++    await insertTask(project.id, utcToday);
++
++    const gathered = await gatherHealthInputs(db(), [project.id]);
++    expect(gathered.get(project.id)?.counts.overdueTasks).toBe(1);
++  });
++});
+diff --git a/netlify/lib/activity.ts b/netlify/lib/activity.ts
+index ed32e92..31d3652 100644
+--- a/netlify/lib/activity.ts
++++ b/netlify/lib/activity.ts
+@@ -10,6 +10,7 @@
+ 
+ import { isWebhookUrlSafeToDispatch } from "./ssrf-guard.ts";
+ import { currentUserId } from "./requestContext.ts";
++import { fmtDay } from "./format.ts";
+ 
+ export type EntityType = "task" | "issue" | "risk" | "stakeholder" | "decision" | "member" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "project" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "status_update";
+ export type ActivityAction = "created" | "updated" | "deleted" | "restored";
+@@ -116,17 +117,13 @@ function humanizeToken(value: string): string {
+   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+ }
+ 
+-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+-
+-/** A stored date (bare YYYY-MM-DD, an ISO timestamp, or a Date) -> "Dec 5, 2026". */
++/** A stored date (bare YYYY-MM-DD, an ISO timestamp, or a Date) -> "Dec 5, 2026".
++ *  R4: delegates to the one server day renderer (lib/format.ts); null when
++ *  the value names no day, as before. */
+ function formatDateValue(value: unknown): string | null {
+-  const raw = value instanceof Date ? value.toISOString() : String(value);
+-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+-  if (!m) return null;
+-  const month = Number(m[2]);
+-  const day = Number(m[3]);
+-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+-  return `${MONTHS_SHORT[month - 1]} ${day}, ${m[1]}`;
++  if (typeof value !== "string" && !(value instanceof Date)) return null;
++  const out = fmtDay(value);
++  return out === "--" ? null : out;
+ }
+ 
+ const DATE_KEYS = new Set(["start_date", "due_date", "check_by", "needed_by", "meeting_date", "target_date", "deadline", "date"]);
+diff --git a/netlify/lib/delight.ts b/netlify/lib/delight.ts
+index 89bd140..b4b2287 100644
+--- a/netlify/lib/delight.ts
++++ b/netlify/lib/delight.ts
+@@ -16,25 +16,10 @@ export const CENTURY_COUNT = 100;
+  * app's date bucketing normally happens in the browser precisely so a
+  * server in another timezone can't disagree with the viewer; a feed row
+  * is written once, here, so the actor's own zone is the honest clock.
++ * R4: the implementation is the shared one in lib/format.ts
++ * (dayKeyInZone); this name stays for its existing callers.
+  */
+-export function localDateKeyInZone(now: Date, timeZone: string | null | undefined): string {
+-  if (timeZone) {
+-    try {
+-      const parts = new Intl.DateTimeFormat("en-CA", {
+-        timeZone,
+-        year: "numeric",
+-        month: "2-digit",
+-        day: "2-digit",
+-      }).formatToParts(now);
+-      const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+-      const key = `${get("year")}-${get("month")}-${get("day")}`;
+-      if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+-    } catch {
+-      // Unknown zone string: fall through to UTC.
+-    }
+-  }
+-  return now.toISOString().slice(0, 10);
+-}
++export { dayKeyInZone as localDateKeyInZone } from "./format.ts";
+ 
+ /**
+  * Egg 6 (On the nose): a milestone that is being completed on its planned
+diff --git a/netlify/lib/format.ts b/netlify/lib/format.ts
+new file mode 100644
+index 0000000..7e3dd55
+--- /dev/null
++++ b/netlify/lib/format.ts
+@@ -0,0 +1,121 @@
++// Dates & time on the server — the same two-function contract as
++// src/lib/format.ts (Step 1 plan §3.2, shipped in R4), for the text the
++// server itself renders (generated documents, activity summaries):
++//
++//   fmtDay(value)          — a calendar day, built from its parts, the
++//                            same in every zone: "Nov 24, 2026".
++//   fmtMoment(value, tz)   — a timestamp in an explicit zone with the
++//                            zone abbreviation printed:
++//                            "Nov 24, 2026 · 7:00 PM EST". Server text
++//                            about a project renders in the PROJECT
++//                            OWNER's stored zone; an owner with no stored
++//                            zone falls back to UTC — and the printed
++//                            abbreviation says so, so the fallback is
++//                            labelled, never silent (plan §3.3 T4).
++//
++// Before R4 the generated documents dated themselves with a bare
++// toLocaleDateString() — the server's locale and zone, unnamed.
++
++const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
++const MONTHS_LONG = [
++  "January", "February", "March", "April", "May", "June",
++  "July", "August", "September", "October", "November", "December",
++];
++
++type DayParts = { y: number; m: number; d: number };
++
++function parseDay(value: string): DayParts | null {
++  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.slice(0, 10));
++  if (!m) return null;
++  const y = Number(m[1]);
++  const mo = Number(m[2]);
++  const d = Number(m[3]);
++  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
++  return { y, m: mo, d };
++}
++
++/** A stored day (bare YYYY-MM-DD, an ISO timestamp at UTC midnight, or a
++ *  Date) -> "Dec 5, 2026". The day the value names; no zone is involved. */
++export function fmtDay(value: string | Date | null | undefined, opts?: { long?: boolean }): string {
++  if (value === null || value === undefined || value === "") return "--";
++  const s = value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
++  const p = parseDay(s);
++  if (!p) return "--";
++  const month = (opts?.long ? MONTHS_LONG : MONTHS_SHORT)[p.m - 1];
++  return `${month} ${p.d}, ${p.y}`;
++}
++
++/** True when `tz` is a zone Intl (and Postgres) can actually use. Writes
++ *  validate against this (plan §3.3 T6): an invalid zone is rejected and
++ *  the previous value kept. */
++export function isValidTimeZone(tz: string | null | undefined): tz is string {
++  if (!tz || typeof tz !== "string") return false;
++  try {
++    new Intl.DateTimeFormat("en-US", { timeZone: tz });
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++/** YYYY-MM-DD of a moment in a zone — the one sanctioned bridge between
++ *  the two kinds (plan §3.5). An unset or unrecognized zone falls back to
++ *  the UTC day; callers rendering the result as a moment name the zone
++ *  they used (fmtMoment does), so the fallback stays visible. */
++export function dayKeyInZone(now: Date, timeZone: string | null | undefined): string {
++  if (isValidTimeZone(timeZone)) {
++    try {
++      const parts = new Intl.DateTimeFormat("en-CA", {
++        timeZone,
++        year: "numeric",
++        month: "2-digit",
++        day: "2-digit",
++      }).formatToParts(now);
++      const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
++      const key = `${get("year")}-${get("month")}-${get("day")}`;
++      if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
++    } catch {
++      // Unknown zone string: fall through to UTC.
++    }
++  }
++  return now.toISOString().slice(0, 10);
++}
++
++/** A timestamp rendered in an explicit zone, abbreviation always printed:
++ *  "Nov 24, 2026 · 7:00 PM EST". No zone (or an invalid one) means UTC,
++ *  and the output says "UTC". */
++export function fmtMoment(value: string | Date | null | undefined, tz?: string | null): string {
++  if (value === null || value === undefined || value === "") return "--";
++  const date = value instanceof Date ? value : new Date(value);
++  if (Number.isNaN(date.getTime())) return "--";
++  const zone = isValidTimeZone(tz) ? tz : "UTC";
++  const day = fmtDay(dayKeyInZone(date, zone));
++  const parts = new Intl.DateTimeFormat("en-US", {
++    timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short",
++  }).formatToParts(date);
++  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
++  return `${day} · ${get("hour")}:${get("minute")} ${get("dayPeriod")} ${get("timeZoneName")}`;
++}
++
++/**
++ * "Today" for the owner of a project, as a day key — the replacement for
++ * the bare CURRENT_DATE (the database's UTC day) in project-scoped
++ * queries (plan §3.2 point 5): a task due yesterday where the owner
++ * lives is overdue even when UTC has not rolled over, and vice versa.
++ * Owners with no stored zone keep the UTC day, exactly the pre-R4
++ * behaviour for them.
++ */
++export async function projectOwnerTodayKey(database: any, projectId: string): Promise<string> {
++  const [row] = await database.sql`
++    SELECT u.timezone AS timezone
++    FROM projects p JOIN users u ON u.id = p.owner_id
++    WHERE p.id = ${projectId}
++  `;
++  return dayKeyInZone(new Date(), row?.timezone);
++}
++
++/** "Today" for a user, as a day key in their stored zone (UTC fallback). */
++export async function userTodayKey(database: any, userId: string): Promise<string> {
++  const [row] = await database.sql`SELECT timezone FROM users WHERE id = ${userId}`;
++  return dayKeyInZone(new Date(), row?.timezone);
++}
+diff --git a/netlify/lib/healthInputs.ts b/netlify/lib/healthInputs.ts
+index 15d9eb2..35cf42a 100644
+--- a/netlify/lib/healthInputs.ts
++++ b/netlify/lib/healthInputs.ts
+@@ -17,6 +17,11 @@
+ // regresses for them; the fallback is named here, never silent. A
+ // stored zone Postgres does not recognize also falls back to UTC
+ // (guarded via pg_timezone_names) rather than failing the query.
++// R4: the leaf-due count in the same query now uses the same owner-zone
++// day (it was the query's last bare current-date — the database's UTC
++// day — so EVM "due" and the engine's "overdue" could disagree by a day
++// for a zoned owner), and R4's timezone lifecycle fills the column the
++// fallback waits on.
+ import type { DatabaseConnection } from "@netlify/database";
+ import { computeEvmMetrics } from "./evm.ts";
+ import { projectHealth, type ProjectHealthInput, type ProjectHealthResult } from "./portfolioHealth.ts";
+@@ -91,7 +96,9 @@ export async function gatherHealthInputs(
+             AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+         )::int AS leaf_overdue_tasks,
+         count(*) FILTER (
+-          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
++          WHERE t.due_date IS NOT NULL AND t.due_date <= (now() AT TIME ZONE (
++              CASE WHEN u.timezone IN (SELECT name FROM pg_timezone_names) THEN u.timezone ELSE 'UTC' END
++            ))::date
+             AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+         )::int AS leaf_due_tasks,
+         count(*) FILTER (
+diff --git a/netlify/lib/snapshotData.ts b/netlify/lib/snapshotData.ts
+index 1d25dea..ed27fae 100644
+--- a/netlify/lib/snapshotData.ts
++++ b/netlify/lib/snapshotData.ts
+@@ -21,6 +21,7 @@
+ 
+ import { workGroups, plannedWindow, daysBetween } from "../../src/lib/workGroups.ts";
+ import { gatherHealthInputs } from "./healthInputs.ts";
++import { projectOwnerTodayKey } from "./format.ts";
+ import type { ProjectHealthReason } from "./portfolioHealth.ts";
+ 
+ export type SnapshotPayload = {
+@@ -116,8 +117,9 @@ export async function buildSnapshot(database: any, projectId: string): Promise<S
+   const window = plannedWindow(windowItems);
+   let time: SnapshotPayload["time"] = null;
+   if (window) {
+-    const [todayRow] = await database.sql`SELECT CURRENT_DATE::text AS today`;
+-    const today = String(todayRow.today).slice(0, 10);
++    // R4: elapsed time is measured against the project OWNER's day
++    // (their stored timezone), not the database's own UTC day.
++    const today = await projectOwnerTodayKey(database, projectId);
+     const span = daysBetween(window.start, window.end);
+     const elapsed = Math.max(0, Math.min(span, daysBetween(window.start, today)));
+     time = { percent: pct(elapsed, span), start: window.start, end: window.end };
+diff --git a/netlify/lib/stageData.ts b/netlify/lib/stageData.ts
+index 5dceb8c..fdcaa5f 100644
+--- a/netlify/lib/stageData.ts
++++ b/netlify/lib/stageData.ts
+@@ -4,6 +4,7 @@ import { charterWritten } from "./charter.ts";
+ import { evaluateTolerances, sanitizeTolerances } from "./tolerances.ts";
+ import { isProjectSize } from "./projectSetup.ts";
+ import { isStage, type Stage, type StageCounts } from "./stageChecklist.ts";
++import { projectOwnerTodayKey } from "./format.ts";
+ 
+ /**
+  * Counts what already exists in a project so the pure rules in
+@@ -12,6 +13,9 @@ import { isStage, type Stage, type StageCounts } from "./stageChecklist.ts";
+  * Returns null when the project does not exist.
+  */
+ export async function loadStageInputs(database: ReturnType<typeof db>, projectId: string) {
++  // R4: "overdue" and EVM "due" are counted against the project OWNER's
++  // day (their stored timezone), not the database's own UTC day.
++  const ownerToday = await projectOwnerTodayKey(database, projectId);
+   const [[project], [taskStats], [stakeholderRow], [riskRow], [issueRow], [crRow], [statusRow], costRows, [baselineRow]] = await Promise.all([
+     database.sql`
+       SELECT stage, size, budget_at_completion, closure_checklist, charter, tolerances, stage_gates
+@@ -22,7 +26,7 @@ export async function loadStageInputs(database: ReturnType<typeof db>, projectId
+         count(*)::int AS tasks,
+         count(*) FILTER (WHERE due_date IS NOT NULL)::int AS dated_tasks,
+         count(*) FILTER (WHERE status = 'blocked')::int AS blocked_tasks,
+-        count(*) FILTER (WHERE status != 'done' AND due_date IS NOT NULL AND due_date < CURRENT_DATE)::int AS overdue_tasks
++        count(*) FILTER (WHERE status != 'done' AND due_date IS NOT NULL AND due_date < ${ownerToday})::int AS overdue_tasks
+       FROM tasks WHERE project_id = ${projectId} AND deleted_at IS NULL
+     `,
+     database.sql`SELECT count(*)::int AS n FROM stakeholders WHERE project_id = ${projectId} AND deleted_at IS NULL`,
+@@ -65,7 +69,7 @@ export async function loadStageInputs(database: ReturnType<typeof db>, projectId
+       SELECT
+         count(*)::int AS total_tasks,
+         count(*) FILTER (WHERE status = 'done')::int AS done_tasks,
+-        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= CURRENT_DATE)::int AS due_tasks
++        count(*) FILTER (WHERE due_date IS NOT NULL AND due_date <= ${ownerToday})::int AS due_tasks
+       FROM tasks
+       WHERE project_id = ${projectId} AND deleted_at IS NULL
+         AND id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+diff --git a/src/__tests__/formatContract.test.ts b/src/__tests__/formatContract.test.ts
+new file mode 100644
+index 0000000..0cc2c0b
+--- /dev/null
++++ b/src/__tests__/formatContract.test.ts
+@@ -0,0 +1,146 @@
++// R4 format contract (Step 1 plan §3.2/§3.6): the two renderers and the
++// rules around them.
++//  - fmtDay renders a calendar day from its parts — identical output on
++//    every machine on earth (the F8 fixture: one task due 2026-12-08,
++//    rendered under machine zones America/New_York, UTC and
++//    Pacific/Auckland, is "Dec 8, 2026" every time).
++//  - fmtMoment renders a timestamp in an explicit zone with the zone
++//    abbreviation always printed; moments follow the STORED zone, and
++//    the fall-back day's two 1:30 AMs are told apart by their
++//    abbreviations (EDT vs EST) — the reason the abbreviation is printed.
++import { describe, it, expect, afterEach, vi } from "vitest";
++import {
++  dayKeyInZone, fmtDay, fmtMoment, fmtRange, fmtTaskDates, setViewerTimezone, zoneAbbrev,
++} from "../lib/format";
++import { addDays } from "../lib/today";
++
++afterEach(() => {
++  setViewerTimezone(null);
++  vi.unstubAllEnvs();
++});
++
++describe("fmtDay — the F8 fixture", () => {
++  it("renders the same day under machine zones New York, UTC and Auckland", () => {
++    for (const tz of ["America/New_York", "UTC", "Pacific/Auckland"]) {
++      vi.stubEnv("TZ", tz);
++      expect(fmtDay("2026-12-08")).toBe("Dec 8, 2026");
++      // The other wire shape: a DATE arriving as a UTC-midnight timestamp
++      // names the same day and must render the same — this is the exact
++      // Dec 7 / Dec 8 split the release closes.
++      expect(fmtDay("2026-12-08T00:00:00.000Z")).toBe("Dec 8, 2026");
++    }
++  });
++
++  it("long form is for document headers", () => {
++    expect(fmtDay("2026-11-24", { long: true })).toBe("November 24, 2026");
++  });
++
++  it("year omission is the caller's explicit choice", () => {
++    expect(fmtDay("2026-11-24", { year: false })).toBe("Nov 24");
++  });
++
++  it("missing or unparseable values render as --", () => {
++    expect(fmtDay(null)).toBe("--");
++    expect(fmtDay(undefined)).toBe("--");
++    expect(fmtDay("not a date")).toBe("--");
++  });
++});
++
++describe("fmtMoment — moments follow the named zone, labelled", () => {
++  // A check-in recorded at 02:30 UTC on Nov 25, 2026.
++  const CHECK_IN = "2026-11-25T02:30:00.000Z";
++
++  it("renders the same moment as the New York evening and the Auckland afternoon", () => {
++    expect(fmtMoment(CHECK_IN, "America/New_York")).toBe("Nov 24, 2026 · 9:30 PM EST");
++    expect(fmtMoment(CHECK_IN, "UTC")).toBe("Nov 25, 2026 · 2:30 AM UTC");
++    // Auckland's short zone name is ICU-build-dependent ("NZDT" in
++    // browsers, "GMT+13" in this Node), so pin the day and time exactly
++    // and require a zone label that is Auckland's own, not New York's.
++    const auckland = fmtMoment(CHECK_IN, "Pacific/Auckland");
++    expect(auckland).toMatch(/^Nov 25, 2026 · 3:30 PM \S+$/);
++    expect(auckland).not.toContain("EST");
++  });
++
++  it("uses the viewer's stored zone when no zone is named", () => {
++    setViewerTimezone("America/New_York");
++    expect(fmtMoment(CHECK_IN)).toBe("Nov 24, 2026 · 9:30 PM EST");
++    // An explicit zone still wins over the stored one.
++    expect(fmtMoment(CHECK_IN, "UTC")).toBe("Nov 25, 2026 · 2:30 AM UTC");
++  });
++
++  it("dayOnly renders the day the moment falls on, in the zone", () => {
++    expect(fmtMoment(CHECK_IN, "America/New_York", { dayOnly: true })).toBe("Nov 24, 2026");
++    expect(fmtMoment(CHECK_IN, "Pacific/Auckland", { dayOnly: true })).toBe("Nov 25, 2026");
++  });
++
++  it("a bare day string is a day, never shifted through a zone", () => {
++    expect(fmtMoment("2026-12-08", "America/New_York")).toBe("Dec 8, 2026");
++    expect(fmtMoment("2026-12-08", "Pacific/Auckland")).toBe("Dec 8, 2026");
++  });
++
++  it("fall-back ambiguity: the two 1:30 AMs differ by abbreviation", () => {
++    // Nov 1, 2026: clocks go back in New York; 1:30 AM happens twice.
++    expect(fmtMoment("2026-11-01T05:30:00.000Z", "America/New_York")).toBe("Nov 1, 2026 · 1:30 AM EDT");
++    expect(fmtMoment("2026-11-01T06:30:00.000Z", "America/New_York")).toBe("Nov 1, 2026 · 1:30 AM EST");
++  });
++
++  it("spring-forward: day keys step over the gap without skipping a day", () => {
++    // Mar 8, 2026: 2:00–3:00 AM does not exist in New York. Moments on
++    // either side of the gap still belong to Mar 8 there, and day-key
++    // arithmetic (parsed keys via UTC, never millisecond addition)
++    // walks Mar 7 → Mar 8 → Mar 9.
++    expect(dayKeyInZone("2026-03-08T06:30:00.000Z", "America/New_York")).toBe("2026-03-08"); // 1:30 AM EST
++    expect(dayKeyInZone("2026-03-08T07:30:00.000Z", "America/New_York")).toBe("2026-03-08"); // 3:30 AM EDT
++    expect(addDays("2026-03-07", 1)).toBe("2026-03-08");
++    expect(addDays("2026-03-08", 1)).toBe("2026-03-09");
++    // And across the fall-back day, which has 25 hours:
++    expect(addDays("2026-10-31", 1)).toBe("2026-11-01");
++    expect(addDays("2026-11-01", 1)).toBe("2026-11-02");
++  });
++
++  it("zoneAbbrev names the zone at the moment", () => {
++    expect(zoneAbbrev("America/New_York", new Date("2026-07-01T12:00:00Z"))).toBe("EDT");
++    expect(zoneAbbrev("America/New_York", new Date("2026-01-01T12:00:00Z"))).toBe("EST");
++    expect(zoneAbbrev("UTC", new Date("2026-01-01T12:00:00Z"))).toBe("UTC");
++  });
++});
++
++describe("fmtTaskDates — the three S2 forms, no fourth", () => {
++  it("due only", () => {
++    expect(fmtTaskDates({ due_date: "2026-12-08" })).toBe("Dec 8, 2026");
++  });
++  it("start equal to due collapses to the single day", () => {
++    expect(fmtTaskDates({ start_date: "2026-12-08", due_date: "2026-12-08" })).toBe("Dec 8, 2026");
++  });
++  it("a range drops the start's year when the due date carries the same one", () => {
++    expect(fmtTaskDates({ start_date: "2026-12-05", due_date: "2026-12-08" })).toBe("Dec 5 → Dec 8, 2026");
++  });
++  it("a cross-year range keeps both years", () => {
++    expect(fmtTaskDates({ start_date: "2026-12-30", due_date: "2027-01-05" })).toBe("Dec 30, 2026 → Jan 5, 2027");
++  });
++  it("start only reads as Starts", () => {
++    expect(fmtTaskDates({ start_date: "2026-12-05" })).toBe("Starts Dec 5, 2026");
++  });
++  it("neither date is null, not a fourth phrasing", () => {
++    expect(fmtTaskDates({})).toBeNull();
++    expect(fmtTaskDates({ start_date: null, due_date: null })).toBeNull();
++  });
++  it("start after due is member data, rendered as given (S7)", () => {
++    expect(fmtTaskDates({ start_date: "2026-12-10", due_date: "2026-12-08" })).toBe("Dec 10 → Dec 8, 2026");
++  });
++});
++
++describe("fmtRange — roadmap compact ranges", () => {
++  it("single day", () => {
++    expect(fmtRange("2026-09-01", null)).toBe("Sep\u00a01,\u00a02026");
++  });
++  it("same month repeats neither month nor year", () => {
++    expect(fmtRange("2026-09-01", "2026-09-30")).toBe("Sep\u00a01\u00a0–\u00a030,\u00a02026");
++  });
++  it("different months in one year repeat the month only", () => {
++    expect(fmtRange("2026-09-01", "2026-10-25")).toBe("Sep\u00a01\u00a0–\u00a0Oct\u00a025,\u00a02026");
++  });
++  it("no start is Undated", () => {
++    expect(fmtRange(null, "2026-10-25")).toBe("Undated");
++  });
++});
+diff --git a/src/__tests__/myActivity.test.tsx b/src/__tests__/myActivity.test.tsx
+index 9cb7b4b..929dc3f 100644
+--- a/src/__tests__/myActivity.test.tsx
++++ b/src/__tests__/myActivity.test.tsx
+@@ -18,6 +18,7 @@ vi.mock("../lib/api", async (importOriginal) => {
+ });
+ 
+ import MyActivity from "../pages/MyActivity";
++import { setViewerTimezone } from "../lib/format";
+ 
+ const ITEMS = [
+   { id: "a1", projectId: "p1", projectName: "Website Relaunch", entityType: "task", entityTitle: "Kickoff", action: "created", summary: null, createdAt: "2026-10-06T14:00:00Z" },
+@@ -28,6 +29,9 @@ let container: HTMLDivElement;
+ let root: Root;
+ beforeAll(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; });
+ beforeEach(() => {
++  // R4: headings render in the viewer's stored zone, named on the
++  // heading. Pin the zone so the expected strings are exact.
++  setViewerTimezone("UTC");
+   m.getMyActivity.mockReset();
+   container = document.createElement("div");
+   document.body.appendChild(container);
+@@ -52,7 +56,7 @@ describe("My activity", () => {
+     expect(list.textContent).toContain("Kickoff");
+     expect(list.textContent).toContain("Updated Change request");
+     expect(list.textContent).toContain("status: open -> approved");
+-    expect(list.textContent).toContain("Oct 6");
++    expect(list.textContent).toContain("Oct 6, 2026 · UTC");
+     expect(list.querySelector('a[href="/app/projects/p1"]')?.textContent).toBe("Website Relaunch");
+   });
+ 
+@@ -60,7 +64,7 @@ describe("My activity", () => {
+     m.getMyActivity.mockResolvedValue({ items: ITEMS });
+     await renderPage();
+     const heads = Array.from(container.querySelectorAll(".ar-group-head")).map((h) => h.textContent);
+-    expect(heads).toEqual(["Oct 6", "Oct 5"]);
++    expect(heads).toEqual(["Oct 6, 2026 · UTC", "Oct 5, 2026 · UTC"]);
+     expect(container.querySelectorAll('.ar-row [data-slot="date"]')).toHaveLength(2);
+     expect(container.querySelector(".tw-sub")?.textContent).toContain("2 most recent actions");
+   });
+diff --git a/src/__tests__/onePathGuardrail.test.ts b/src/__tests__/onePathGuardrail.test.ts
+new file mode 100644
+index 0000000..0360cae
+--- /dev/null
++++ b/src/__tests__/onePathGuardrail.test.ts
+@@ -0,0 +1,82 @@
++// R4 one-path guardrail (Step 1 plan §3.2): the two-function contract
++// only lasts if a new date-formatting path cannot sneak back in. This
++// test fails the build when, outside the two sanctioned modules
++// (src/lib/format.ts and netlify/lib/format.ts):
++//   - a locale date/time rendering call appears (money/number rendering
++//     is the documented exception — the three surviving call sites are
++//     currency lines, matched by their markers below);
++//   - a raw Intl.DateTimeFormat is constructed;
++//   - any of the deleted pre-R4 formatter names (fmtDate, fmtDateTime,
++//     fmtLocalDate, fmtLongDate) is referenced — the names were deleted,
++//     not aliased, so their return anywhere is a new path by definition.
++// DateField's M/D/YYYY helpers are the named typing-format exception
++// (R4 package §4): they parse and echo typed input, they do not render
++// stored values, and they use no locale calls, so they pass this
++// guardrail on their own merits.
++import { describe, it, expect } from "vitest";
++
++const SANCTIONED = new Set([
++  "src/lib/format.ts",
++  "netlify/lib/format.ts",
++]);
++
++const MONEY_LINE = /currency|minimumFractionDigits|\$\$\{/;
++
++type SourceFile = { rel: string; text: string };
++
++async function loadTree(): Promise<SourceFile[]> {
++  // @ts-ignore node builtin: the app tsconfig has no node types, vitest runs in node
++  const { readdirSync, readFileSync } = await import("node:fs");
++  // @ts-ignore node builtin
++  const { join } = await import("node:path");
++  const root = new URL("../../", import.meta.url).pathname;
++  function* walk(dir: string): Generator<string> {
++    for (const entry of readdirSync(dir, { withFileTypes: true })) {
++      if (entry.name === "node_modules" || entry.name === "__tests__" || entry.name.startsWith(".")) continue;
++      const path = join(dir, entry.name);
++      if (entry.isDirectory()) yield* walk(path);
++      else if (/\.(ts|tsx|mts)$/.test(entry.name)) yield path;
++    }
++  }
++  const out: SourceFile[] = [];
++  for (const base of ["src", "netlify"]) {
++    for (const abs of walk(join(root, base))) {
++      const rel = abs.slice(root.length);
++      if (!SANCTIONED.has(rel)) out.push({ rel, text: readFileSync(abs, "utf8") });
++    }
++  }
++  return out;
++}
++
++describe("one-path guardrail", () => {
++  it("no locale date/time rendering outside the format modules", async () => {
++    const offenders: string[] = [];
++    for (const { rel, text } of await loadTree()) {
++      text.split("\n").forEach((line: string, i: number) => {
++        if (/toLocaleDateString\(|toLocaleTimeString\(/.test(line)) offenders.push(`${rel}:${i + 1}`);
++        if (/toLocaleString\(/.test(line) && !MONEY_LINE.test(line)) offenders.push(`${rel}:${i + 1}`);
++        if (/new Intl\.DateTimeFormat\(/.test(line)) offenders.push(`${rel}:${i + 1}`);
++      });
++    }
++    expect(offenders).toEqual([]);
++  });
++
++  it("the deleted formatter names stay deleted", async () => {
++    const offenders: string[] = [];
++    for (const { rel, text } of await loadTree()) {
++      for (const m of text.matchAll(/\bfmtDate\b|\bfmtDateTime\b|\bfmtLocalDate\b|\bfmtLongDate\b/g)) {
++        offenders.push(`${rel}: ${m[0]}`);
++      }
++    }
++    expect(offenders).toEqual([]);
++  });
++
++  it("no CURRENT_DATE remains in server queries (owner-zone day keys instead)", async () => {
++    const offenders: string[] = [];
++    for (const { rel, text } of await loadTree()) {
++      if (!rel.startsWith("netlify/")) continue;
++      if (/\bCURRENT_DATE\b/.test(text)) offenders.push(rel);
++    }
++    expect(offenders).toEqual([]);
++  });
++});
+diff --git a/src/__tests__/startDateContract.test.ts b/src/__tests__/startDateContract.test.ts
+new file mode 100644
+index 0000000..c8d5cfb
+--- /dev/null
++++ b/src/__tests__/startDateContract.test.ts
+@@ -0,0 +1,96 @@
++// R4 start-date contract (Step 1 plan §3.4): payload parity, Today
++// bucketing precedence, and the display forms' boundary rules. The
++// display forms themselves are pinned in formatContract.test.ts; this
++// file pins where tasks LAND.
++import { describe, it, expect } from "vitest";
++import { bucketTasks, type TodayTask } from "../lib/today";
++
++const TODAY = "2026-10-14";
++
++function t(id: string, patch: Partial<TodayTask> = {}): TodayTask {
++  return {
++    id, title: id, status: "not_started", owner_name: null,
++    due_date: null, start_date: null,
++    project_id: "p1", project_name: "P", project_stage: "plan",
++    ...patch,
++  };
++}
++
++describe("payload parity (S1)", () => {
++  it("my-today selects and returns start_date wherever it returns due_date", async () => {
++    // @ts-ignore node builtin: the app tsconfig has no node types, vitest runs in node
++    const { readFileSync } = await import("node:fs");
++    const src = readFileSync(new URL("../../netlify/functions/my-today.mts", import.meta.url), "utf8");
++    expect(src).toContain("t.start_date");
++    expect(src).toContain("start_date: t.start_date");
++    const type = readFileSync(new URL("../lib/api.ts", import.meta.url), "utf8");
++    expect(type).toContain("start_date: string | null");
++  });
++});
++
++describe("bucketTasks precedence (S5)", () => {
++  it("blocked beats starting today", () => {
++    const b = bucketTasks([t("a", { status: "blocked", start_date: TODAY, due_date: "2026-10-20" })], TODAY);
++    expect(b.waiting.map((x) => x.id)).toEqual(["a"]);
++    expect(b.starting).toEqual([]);
++  });
++
++  it("overdue (by due date) beats starting today", () => {
++    const b = bucketTasks([t("a", { start_date: TODAY, due_date: "2026-10-10" })], TODAY);
++    expect(b.overdue.map((x) => x.id)).toEqual(["a"]);
++    expect(b.starting).toEqual([]);
++  });
++
++  it("due today beats starting today", () => {
++    const b = bucketTasks([t("a", { start_date: TODAY, due_date: TODAY })], TODAY);
++    expect(b.today.map((x) => x.id)).toEqual(["a"]);
++    expect(b.starting).toEqual([]);
++  });
++
++  it("starting today beats this week", () => {
++    const b = bucketTasks([t("a", { start_date: TODAY, due_date: "2026-10-18" })], TODAY);
++    expect(b.starting.map((x) => x.id)).toEqual(["a"]);
++    expect(b.week).toEqual([]);
++  });
++
++  it("a start-only task starting today lands in Starting today, not Later", () => {
++    const b = bucketTasks([t("a", { start_date: TODAY })], TODAY);
++    expect(b.starting.map((x) => x.id)).toEqual(["a"]);
++    expect(b.later).toEqual([]);
++  });
++
++  it("a future-start task with no due date stays in Later (its row shows Starts …)", () => {
++    const b = bucketTasks([t("a", { start_date: "2026-12-12" })], TODAY);
++    expect(b.later.map((x) => x.id)).toEqual(["a"]);
++    expect(b.starting).toEqual([]);
++  });
++
++  it("a passed start date never makes a task overdue (S6)", () => {
++    const b = bucketTasks([t("a", { start_date: "2026-10-01", due_date: "2026-10-20" })], TODAY);
++    expect(b.overdue).toEqual([]);
++    expect(b.week.map((x) => x.id)).toEqual(["a"]);
++  });
++
++  it("start after due is stored as-is and buckets by the due date (S7)", () => {
++    const task = t("a", { start_date: "2026-10-20", due_date: "2026-10-10" });
++    const b = bucketTasks([task], TODAY);
++    expect(b.overdue.map((x) => x.id)).toEqual(["a"]);
++    expect(task.start_date).toBe("2026-10-20");
++    expect(task.due_date).toBe("2026-10-10");
++  });
++
++  it("one task lands in exactly one group", () => {
++    const all = [
++      t("a", { status: "blocked", start_date: TODAY, due_date: TODAY }),
++      t("b", { start_date: TODAY, due_date: "2026-10-01" }),
++      t("c", { start_date: TODAY, due_date: TODAY }),
++      t("d", { start_date: TODAY, due_date: "2026-10-16" }),
++      t("e", { due_date: "2026-10-16" }),
++      t("f", { start_date: "2026-11-01" }),
++      t("g", { due_date: "2026-12-01" }),
++    ];
++    const b = bucketTasks(all, TODAY);
++    const landed = [...b.waiting, ...b.overdue, ...b.today, ...b.starting, ...b.week, ...b.later].map((x) => x.id).sort();
++    expect(landed).toEqual(["a", "b", "c", "d", "e", "f", "g"]);
++  });
++});
+diff --git a/src/components/BaselineCard.tsx b/src/components/BaselineCard.tsx
+index 78833bc..e7a0b0c 100644
+--- a/src/components/BaselineCard.tsx
++++ b/src/components/BaselineCard.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useState } from "react";
+ import { api, type BaselineData } from "../lib/api";
+-import { fmtDate, fmtLocalDate, fmtMoney } from "../lib/format";
++import { fmtDay, fmtMoment, fmtMoney } from "../lib/format";
+ import { useConfirm } from "./ConfirmDialog";
+ 
+ const money = fmtMoney;
+@@ -76,7 +76,7 @@ export function BaselineCard({ projectId, isOwner, showBudget }: { projectId: st
+       ) : (
+         <>
+           <p className="baseline-capture">
+-            Locked {fmtDate(baseline.lockedAt)}{baseline.lockedByEmail ? ` by ${baseline.lockedByEmail}` : ""}. It holds {plural(baseline.taskCount, "task")} ({baseline.datedTaskCount} dated)
++            Locked {fmtMoment(baseline.lockedAt, null, { dayOnly: true })}{baseline.lockedByEmail ? ` by ${baseline.lockedByEmail}` : ""}. It holds {plural(baseline.taskCount, "task")} ({baseline.datedTaskCount} dated)
+             {showBudget && baseline.budget !== null && <>, budget {money(baseline.budget)}</>}
+             {data.history.length > 1 && <>. {data.history.length} baselines in history.</>}
+           </p>
+@@ -108,8 +108,8 @@ export function BaselineCard({ projectId, isOwner, showBudget }: { projectId: st
+                 {variance.movedTasks.slice(0, 15).map((t) => (
+                   <tr key={t.id}>
+                     <td>{t.title}</td>
+-                    <td>{t.baselineDue ? fmtLocalDate(t.baselineDue) : "No date"}</td>
+-                    <td>{t.due ? fmtLocalDate(t.due) : "No date"}</td>
++                    <td>{t.baselineDue ? fmtDay(t.baselineDue) : "No date"}</td>
++                    <td>{t.due ? fmtDay(t.due) : "No date"}</td>
+                   </tr>
+                 ))}
+               </tbody>
+diff --git a/src/components/CalmHome.tsx b/src/components/CalmHome.tsx
+index ff18253..8220901 100644
+--- a/src/components/CalmHome.tsx
++++ b/src/components/CalmHome.tsx
+@@ -9,7 +9,7 @@
+ 
+ import { useEffect, useState } from "react";
+ import { api, type Decision, type Task } from "../lib/api";
+-import { fmtDate } from "../lib/format";
++import { fmtDay } from "../lib/format";
+ import { hiddenTabIds, type ProjectSize } from "../lib/projectView";
+ 
+ // The pieces offered on the grow row, in the order a growing project
+@@ -159,7 +159,7 @@ export default function CalmHome({
+           ) : nextDue ? (
+             <>
+               <span className="calm-tile-line calm-tile-strong">{nextDue.title}</span>
+-              <span className="calm-tile-line">Due {fmtDate(nextDue.due_date)}</span>
++              <span className="calm-tile-line">Due {fmtDay(nextDue.due_date)}</span>
+             </>
+           ) : (
+             <span className="calm-tile-line">Nothing scheduled yet</span>
+diff --git a/src/components/CharterTab.tsx b/src/components/CharterTab.tsx
+index bd22e58..c09826b 100644
+--- a/src/components/CharterTab.tsx
++++ b/src/components/CharterTab.tsx
+@@ -1,7 +1,7 @@
+ import { useEffect, useState } from "react";
+ import { api, type CharterApproval } from "../lib/api";
+ import { HowItWorks } from "./Layered";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import {
+   CHARTER_LIGHT_FIELDS, cleanCharter, isCharterComplete, objectiveLines, sameCharter,
+   type Charter, type CharterField,
+@@ -290,8 +290,8 @@ export function CharterTab({
+           <span className={`charter-dot charter-dot-${approval?.status ?? "none"}`} />
+           {!approval && "Not requested yet"}
+           {approval?.status === "pending" && "Waiting on your sponsor"}
+-          {approval?.status === "approved" && `Approved by ${approval.responderName} on ${fmtDate(approval.respondedAt)}`}
+-          {approval?.status === "changes_requested" && `${approval.responderName} asked for changes on ${fmtDate(approval.respondedAt)}`}
++          {approval?.status === "approved" && `Approved by ${approval.responderName} on ${fmtMoment(approval.respondedAt, null, { dayOnly: true })}`}
++          {approval?.status === "changes_requested" && `${approval.responderName} asked for changes on ${fmtMoment(approval.respondedAt, null, { dayOnly: true })}`}
+         </p>
+         {approval?.outdated && <p className="muted">The charter has changed since this was sent.</p>}
+         {approval && approval.status === "pending" && (
+diff --git a/src/components/ConnectAiCard.tsx b/src/components/ConnectAiCard.tsx
+index 13d7d75..1a9850e 100644
+--- a/src/components/ConnectAiCard.tsx
++++ b/src/components/ConnectAiCard.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useState } from "react";
+ import { api, type ApiToken } from "../lib/api";
+ import { SoftCard } from "./ui";
++import { fmtMoment } from "../lib/format";
+ 
+ // v169: "Connect your AI" — personal API tokens for the MCP server. A
+ // founding member creates a token here, pastes it into their own AI client
+@@ -13,7 +14,7 @@ const MCP_URL = "https://app.tasketra.com/api/mcp";
+ function formatWhen(v: string | null): string {
+   if (!v) return "Never";
+   const d = new Date(v);
+-  return Number.isNaN(d.getTime()) ? "Never" : d.toLocaleString();
++  return Number.isNaN(d.getTime()) ? "Never" : fmtMoment(v);
+ }
+ 
+ export function ConnectAiCard() {
+diff --git a/src/components/DashboardCalendar.tsx b/src/components/DashboardCalendar.tsx
+index fc48d3c..a81efa2 100644
+--- a/src/components/DashboardCalendar.tsx
++++ b/src/components/DashboardCalendar.tsx
+@@ -19,7 +19,7 @@ import {
+   monthKeyOf,
+   KIND_TAB,
+ } from "../lib/calendarItems";
+-import { fmtLocalDate } from "../lib/format";
++import { fmtDay } from "../lib/format";
+ 
+ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+ 
+@@ -89,7 +89,7 @@ export function DashboardCalendar({
+               role="gridcell"
+               className={`dash-cal-cell${cell.inMonth ? "" : " dash-cal-out"}${cell.key === todayKey ? " dash-cal-today" : ""}${isSelected ? " dash-cal-selected" : ""}`}
+               aria-pressed={isSelected}
+-              aria-label={`${fmtLocalDate(cell.key)}${dayList.length > 0 ? `, ${dayList.length} ${dayList.length === 1 ? "item" : "items"}` : ""}`}
++              aria-label={`${fmtDay(cell.key)}${dayList.length > 0 ? `, ${dayList.length} ${dayList.length === 1 ? "item" : "items"}` : ""}`}
+               onClick={() => setPicked(cell.key)}
+             >
+               <span className="dash-cal-daynum">{cell.day}</span>
+@@ -113,7 +113,7 @@ export function DashboardCalendar({
+       </div>
+ 
+       <div className="dash-cal-daylist">
+-        <h4 className="dash-cal-dayhead">{fmtLocalDate(selected)}</h4>
++        <h4 className="dash-cal-dayhead">{fmtDay(selected)}</h4>
+         {loading && monthIsEmpty ? (
+           <p className="muted">Loading…</p>
+         ) : monthIsEmpty ? (
+diff --git a/src/components/HealthStrip.tsx b/src/components/HealthStrip.tsx
+index 171871c..3533992 100644
+--- a/src/components/HealthStrip.tsx
++++ b/src/components/HealthStrip.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
+ import { api, type PortfolioProjectSummary } from "../lib/api";
+ import { projectReasonParts } from "../lib/projectReason";
+ import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ 
+ const LABEL = HEALTH_LABEL;
+ const PILL: Record<PortfolioProjectSummary["health"], string> = { on_track: "pill-green", at_risk: "pill-gold", off_track: "pill-red" };
+@@ -74,7 +74,7 @@ export function HealthStrip({ projectId, refreshKey, onOpenTab, bare, isOwner }:
+         ))}
+       </span>
+       <span className="hs-stated">
+-        {statedLine(summary, { isOwner: isOwner ?? false, formatDate: fmtDate })}
++        {statedLine(summary, { isOwner: isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}
+       </span>
+     </div>
+   );
+diff --git a/src/components/NotificationBell.tsx b/src/components/NotificationBell.tsx
+index c33ed0b..1957157 100644
+--- a/src/components/NotificationBell.tsx
++++ b/src/components/NotificationBell.tsx
+@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
+ import { api, type NotificationItem } from "../lib/api";
+ import { CHANGES } from "../lib/whatsNewData";
+ import { badgeText, unseenWhatsNew } from "../lib/notifications";
++import { fmtMoment } from "../lib/format";
+ 
+ const LATEST_VERSION = CHANGES[0]?.version ?? null;
+ const MAX_NEW_ENTRIES = 3;
+@@ -16,8 +17,10 @@ function timeAgo(iso: string | null): string {
+   if (mins < 60) return `${mins} min ago`;
+   const hours = Math.round(mins / 60);
+   if (hours < 24) return `${hours} hr ago`;
+-  const days = Math.round(hours / 24);
+-  return days === 1 ? "yesterday" : `${days} days ago`;
++  // R4 (package Choice 3): relative phrasing is a recency cue, not a
++  // record — at 24 hours the bell switches to the absolute moment, in
++  // the viewer's stored zone with its abbreviation.
++  return fmtMoment(iso);
+ }
+ 
+ /**
+diff --git a/src/components/ProjectCockpit.tsx b/src/components/ProjectCockpit.tsx
+index 8b5da8d..b6af9a4 100644
+--- a/src/components/ProjectCockpit.tsx
++++ b/src/components/ProjectCockpit.tsx
+@@ -4,7 +4,7 @@ import { Gauge } from "./charts/Gauge";
+ import { Donut } from "./charts/Donut";
+ import { VarianceBars } from "./charts/VarianceBars";
+ import { categoricalColor } from "./charts/palette";
+-import { fmtLocalDate, fmtMoney } from "../lib/format";
++import { fmtDay, fmtMoney } from "../lib/format";
+ import { daysBetween, monthKeyOf } from "../lib/calendarItems";
+ import { workGroups, plannedWindow, type WorkGroup } from "../lib/workGroups";
+ 
+@@ -115,8 +115,8 @@ export function ProjectCockpit({ projectId, onOpenTab }: {
+     const span = daysBetween(window.start, window.end);
+     const elapsed = Math.max(0, Math.min(span, daysBetween(window.start, todayKey())));
+     const words = todayKey() < window.start
+-      ? `${span} planned days · ${fmtLocalDate(window.start)} to ${fmtLocalDate(window.end)}`
+-      : `${elapsed} of ${span} planned days used · finishes ${fmtLocalDate(window.end)}`;
++      ? `${span} planned days · ${fmtDay(window.start)} to ${fmtDay(window.end)}`
++      : `${elapsed} of ${span} planned days used · finishes ${fmtDay(window.end)}`;
+     return (
+       <div className="dash-viz-card">
+         <Gauge label="Time used" percent={(elapsed / span) * 100} tone="brand" value={`${Math.round((elapsed / span) * 100)}%`} words={words} />
+diff --git a/src/components/RoadmapTimeline.tsx b/src/components/RoadmapTimeline.tsx
+index ba655bc..5f68d3f 100644
+--- a/src/components/RoadmapTimeline.tsx
++++ b/src/components/RoadmapTimeline.tsx
+@@ -2,7 +2,8 @@ import { useRef } from "react";
+ import type { RoadmapItem } from "../lib/api";
+ import { useIsScrollable } from "../lib/scrollRegion";
+ import { phaseProgress } from "../lib/phaseProgress";
+-import { fmtLocalDate } from "../lib/format";
++import { fmtDay, fmtMonthYear, todayKeyInZone } from "../lib/format";
++import { localDateKey } from "../lib/today";
+ 
+ // Shared between the owner-facing Roadmap tab (ProjectHome.tsx) and the
+ // public read-only share page (RoadmapPublic.tsx) so the two views can never
+@@ -35,7 +36,7 @@ function toLocalDate(d: string): Date {
+ 
+ export function fmtRoadmapDate(d: string | null): string {
+   if (!d) return "--";
+-  return fmtLocalDate(d);
++  return fmtDay(d);
+ }
+ 
+ // A marker (no end date, e.g. most milestones) now draws a visible label,
+@@ -148,13 +149,13 @@ export function RoadmapTimeline({
+     return Math.round((toLocalDate(dateStr).getTime() - minDate.getTime()) / 86400000);
+   }
+ 
+-  const todayOffset = dayOffset(new Date().toISOString().slice(0, 10));
++  const todayOffset = dayOffset(todayKeyInZone());
+ 
+   const monthTicks: { offset: number; label: string }[] = [];
+   const cursor = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
+   while (cursor.getTime() <= maxDate.getTime()) {
+     const offset = Math.round((cursor.getTime() - minDate.getTime()) / 86400000);
+-    monthTicks.push({ offset, label: cursor.toLocaleDateString(undefined, { month: "short", year: "numeric" }) });
++    monthTicks.push({ offset, label: fmtMonthYear(localDateKey(cursor)) });
+     cursor.setMonth(cursor.getMonth() + 1);
+   }
+ 
+diff --git a/src/components/SnapshotDocument.tsx b/src/components/SnapshotDocument.tsx
+index eb251b4..eda8d33 100644
+--- a/src/components/SnapshotDocument.tsx
++++ b/src/components/SnapshotDocument.tsx
+@@ -3,7 +3,7 @@ import { Gauge } from "./charts/Gauge";
+ import { Donut } from "./charts/Donut";
+ import { categoricalColor } from "./charts/palette";
+ import { HEALTH_LABEL, healthReasonsLine, type HealthValue } from "../lib/healthLabels";
+-import { fmtLocalDate, fmtLongDate, fmtMoney } from "../lib/format";
++import { fmtDay, fmtMoment, fmtMoney } from "../lib/format";
+ 
+ // The Client Snapshot (v168): a read-only sponsor view of one project,
+ // rendered by the public share page and by the signed-in preview page.
+@@ -23,10 +23,13 @@ const HEALTH_PILL: Record<HealthValue, string> = {
+   off_track: "pill-red",
+ };
+ 
+-export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
++export function SnapshotDocument({ projectName, snapshot, dateLabel, momentZone }: {
+   projectName: string;
+   snapshot: SnapshotData;
+   dateLabel: string;
++  /** R4: the zone the check-in moment renders in — the project owner's
++   *  stored zone on the public page; the viewer's when signed in. */
++  momentZone?: string | null;
+ }) {
+   const { computed, status, completion, time, budget, phases, phasesByStatus, milestones, risks, decisions } = snapshot;
+   const phaseTotal = phases.reduce((sum, g) => sum + g.total, 0);
+@@ -52,7 +55,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
+           )}
+           {status && (status.health || status.note) && (
+             <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
+-              Latest check-in: {status.health ? HEALTH_LABEL[status.health] : ""}{status.health && status.note ? " — " : ""}{status.note ?? ""} ({fmtLongDate(status.at)})
++              Latest check-in: {status.health ? HEALTH_LABEL[status.health] : ""}{status.health && status.note ? " — " : ""}{status.note ?? ""} ({fmtMoment(status.at, momentZone, { dayOnly: true, long: true })})
+             </p>
+           )}
+         </section>
+@@ -81,7 +84,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
+               percent={time.percent}
+               tone="brand"
+               value={`${time.percent}%`}
+-              words={`Planned ${fmtLocalDate(time.start)} to ${fmtLocalDate(time.end)}`}
++              words={`Planned ${fmtDay(time.start)} to ${fmtDay(time.end)}`}
+             />
+           </div>
+         ) : (
+@@ -149,7 +152,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
+               <li key={`${m.title}-${m.date}`} className={m.done ? "is-done" : undefined}>
+                 <span className="snapshot-milestone-dot" aria-hidden="true" />
+                 <span className="snapshot-milestone-title">{m.title}</span>
+-                <span className="muted">{m.done ? "Done · " : ""}{fmtLocalDate(m.date)}</span>
++                <span className="muted">{m.done ? "Done · " : ""}{fmtDay(m.date)}</span>
+               </li>
+             ))}
+             </ol>
+@@ -180,7 +183,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
+           </h2>
+           <ul className="snapshot-decisions">
+             {decisions.map((d) => {
+-              const meta = [d.owner, d.deadline ? `needed by ${fmtLocalDate(d.deadline)}` : null]
++              const meta = [d.owner, d.deadline ? `needed by ${fmtDay(d.deadline)}` : null]
+                 .filter(Boolean)
+                 .join(" · ");
+               return (
+diff --git a/src/components/StatusTier.tsx b/src/components/StatusTier.tsx
+index df75268..4fe1b09 100644
+--- a/src/components/StatusTier.tsx
++++ b/src/components/StatusTier.tsx
+@@ -14,7 +14,7 @@
+ import { useEffect, useState, type ReactNode } from "react";
+ import { api, type ProjectStage } from "../lib/api";
+ import { HealthStrip } from "./HealthStrip";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment, todayKeyInZone } from "../lib/format";
+ 
+ type BaselineLike = {
+   baseline: { lockedAt: string; taskCount: number } | null;
+@@ -56,7 +56,7 @@ export function StatusTier({
+       if (t.status === "fulfilled") {
+         const open = t.value.tasks.filter((x) => x.status !== "done");
+         const next =
+-          open.find((x) => x.due_date && x.due_date < new Date().toISOString().slice(0, 10)) ??
++          open.find((x) => x.due_date && x.due_date < todayKeyInZone()) ??
+           open.find((x) => x.due_date) ??
+           open[0];
+         setTaskStats({
+@@ -142,7 +142,7 @@ export function StatusTier({
+       )}
+       {baseline && (
+         <p className="status-note">
+-          Baseline locked {fmtDate(baseline.lockedAt)} · {baseline.taskCount} tasks
++          Baseline locked {fmtMoment(baseline.lockedAt, null, { dayOnly: true })} · {baseline.taskCount} tasks
+           {variance
+             ? baselineMoved
+               ? ` · since then: ${variance.movedTasks.length} moved, ${variance.addedTasks} added, ${variance.removedTasks} removed`
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 59aee9c..ddef1d0 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -1,4 +1,5 @@
+ import type { HealthReason } from "./healthLabels";
++import { detectedZone } from "./format";
+ import type { RaciRole, RaciAssignment } from "./raci";
+ import type { ProjectSize, ProjectApproach } from "./projectView";
+ import type { Charter } from "./charter";
+@@ -430,9 +431,9 @@ export type RaciPerson = { key: string; kind?: "team" | "stakeholder"; name: str
+ export type RaciData = { rows: RaciRow[]; people: RaciPerson[]; assignments: RaciAssignment[] };
+ 
+ export type SharedDocument =
+-  | { kind: "risk-matrix"; project: { name: string }; risks: SharedRisk[] }
+-  | { kind: "raci"; project: { name: string }; rows: RaciRow[]; people: RaciPerson[]; assignments: RaciAssignment[] }
+-  | { kind: "snapshot"; project: { name: string }; snapshot: SnapshotData };
++  | { kind: "risk-matrix"; project: { name: string }; ownerTimezone: string | null; risks: SharedRisk[] }
++  | { kind: "raci"; project: { name: string }; ownerTimezone: string | null; rows: RaciRow[]; people: RaciPerson[]; assignments: RaciAssignment[] }
++  | { kind: "snapshot"; project: { name: string }; ownerTimezone: string | null; snapshot: SnapshotData };
+ 
+ /** The Client Snapshot payload (v168): the sponsor view of one project.
+  *  Built server-side for the public page (netlify/lib/snapshotData.ts)
+@@ -1065,6 +1066,7 @@ export type MyTodayData = {
+     status: Task["status"];
+     owner_name: string | null;
+     due_date: string | null;
++    start_date: string | null;
+     project_id: string;
+     project_name: string;
+     project_stage: string;
+@@ -1189,7 +1191,9 @@ export type NotificationsResponse = { items: NotificationItem[]; whatsNewSeen: s
+ 
+ export const api = {
+   register: (email: string, password: string, ref?: string) =>
+-    request<{ user: User }>("/auth/register", { method: "POST", body: JSON.stringify({ email, password, acceptedTerms: true, ...(ref ? { ref } : {}) }) }),
++    // R4 (plan §3.3 T1): the browser's IANA zone rides along and is
++    // stored at signup — detected, never asked.
++    request<{ user: User }>("/auth/register", { method: "POST", body: JSON.stringify({ email, password, acceptedTerms: true, ...(ref ? { ref } : {}), ...(detectedZone() ? { timezone: detectedZone() } : {}) }) }),
+   verifyEmail: (token: string) =>
+     request<{ ok: true; email: string; founding: boolean }>("/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+   resendVerification: () =>
+@@ -1197,7 +1201,10 @@ export const api = {
+   changeUnverifiedEmail: (email: string) =>
+     request<{ ok: true; email: string; verificationEmailSent: boolean }>("/account", { method: "PATCH", body: JSON.stringify({ action: "change-email", email }) }),
+   login: (email: string, password: string) =>
+-    request<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
++    // R4 (plan §3.3 T2): the detected zone rides along so the server can
++    // fill a still-NULL stored timezone (never overwriting a set one).
++    // `timezoneFilled` in the response says whether that fill happened.
++    request<{ user: User; timezoneFilled?: boolean }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password, ...(detectedZone() ? { timezone: detectedZone() } : {}) }) }),
+   logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
+   me: () => request<{ user: User | null }>("/auth/me"),
+   forgotPassword: (email: string) =>
+@@ -1756,7 +1763,7 @@ export const api = {
+     request<{ webhook_url: string | null }>("/webhook-settings", { method: "PATCH", body: JSON.stringify({ webhook_url: webhookUrl }) }),
+ 
+   getPublicDecision: (token: string) =>
+-    request<{ decision: { title: string; context: string | null; options: string[]; deadline: string | null; status: string; project_name: string }; record: { chosen_option: string; responder_name: string; responded_at: string } | null }>(
++    request<{ decision: { title: string; context: string | null; options: string[]; deadline: string | null; status: string; project_name: string; owner_timezone: string | null }; record: { chosen_option: string; responder_name: string; responded_at: string } | null }>(
+       `/decision-public?token=${token}`
+     ),
+   respondToDecision: (token: string, chosenOption: string, responderName: string) =>
+diff --git a/src/lib/auth-context.tsx b/src/lib/auth-context.tsx
+index 742116e..dd4f6a3 100644
+--- a/src/lib/auth-context.tsx
++++ b/src/lib/auth-context.tsx
+@@ -1,6 +1,7 @@
+ import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+ import { api, type User } from "./api";
+ import { SESSION_EXPIRED_EVENT } from "./sessionEvents";
++import { setViewerTimezone } from "./format";
+ 
+ type AuthContextValue = {
+   user: User | null;
+@@ -23,6 +24,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
+     try {
+       const { user } = await api.me();
+       setUser(user);
++      // R4: the formatters render moments in the viewer's stored zone;
++      // hand it to them whenever the user record (re)loads.
++      setViewerTimezone(user?.timezone);
+       if (user) setSessionExpired(false);
+     } finally {
+       setLoading(false);
+@@ -45,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
+       if (!userRef.current) return;
+       setSessionExpired(true);
+       setUser(null);
++      setViewerTimezone(null);
+     }
+     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+@@ -53,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
+   async function logout() {
+     await api.logout();
+     setUser(null);
++    setViewerTimezone(null);
+   }
+ 
+   return <AuthContext.Provider value={{ user, loading, sessionExpired, refresh, logout }}>{children}</AuthContext.Provider>;
+diff --git a/src/lib/decisionWait.ts b/src/lib/decisionWait.ts
+index a988711..144739e 100644
+--- a/src/lib/decisionWait.ts
++++ b/src/lib/decisionWait.ts
+@@ -1,4 +1,4 @@
+-import { fmtLocalDate } from "./format";
++import { fmtDay } from "./format";
+ 
+ // The decision lead line (v164): the words every surface puts first on an
+ // open decision -- who it is waiting on, how long it has waited, and when
+@@ -19,5 +19,5 @@ export function decisionLeadLine(d: { recipients: string[]; createdAt: string; d
+   const who = d.recipients.length
+     ? `Waiting on ${d.recipients.join(", ")} · ${decisionWaitWords(d.createdAt, now)}`
+     : "Not sent to anyone yet — copy the link to ask.";
+-  return d.deadline ? `${who} · Needed by ${fmtLocalDate(d.deadline)}` : who;
++  return d.deadline ? `${who} · Needed by ${fmtDay(d.deadline)}` : who;
+ }
+diff --git a/src/lib/format.ts b/src/lib/format.ts
+index 7202a18..aafd74e 100644
+--- a/src/lib/format.ts
++++ b/src/lib/format.ts
+@@ -1,53 +1,264 @@
+-// Shared date/time display helpers -- bare toLocaleString()/toLocaleDateString()
+-// calls (no options) render long, inconsistent strings like
+-// "9/15/2026, 4:39:12 PM" for a timestamp or "9/15/2026" for a date. These
+-// give one short, consistent style everywhere instead: "Sep 15, 2026" for
+-// dates, "Sep 15, 4:39 PM" for timestamps (year only shown when it isn't
+-// the current one, so a stale record from last year doesn't read as if it
+-// happened last week).
+-
+-const DATE_OPTS: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
+-
+-/** A real timestamp column (created_at, updated_at, responded_at, ...),
+- * shown as a date only. */
+-export function fmtDate(iso: string | null | undefined): string {
+-  if (!iso) return "--";
+-  return new Date(iso).toLocaleDateString(undefined, DATE_OPTS);
+-}
+-
+-/** A real timestamp column, shown with the time of day. Drops seconds
+- * (the biggest source of the "very long" look) and the year when it's the
+- * current year. */
+-export function fmtDateTime(iso: string | null | undefined): string {
+-  if (!iso) return "--";
+-  const d = new Date(iso);
+-  const sameYear = d.getFullYear() === new Date().getFullYear();
+-  return d.toLocaleString(undefined, {
+-    month: "short",
+-    day: "numeric",
+-    ...(sameYear ? {} : { year: "numeric" }),
+-    hour: "numeric",
+-    minute: "2-digit",
+-  });
+-}
+-
+-/** A bare DATE-only column (due_date, start_date, needed_by, meeting_date,
+- * ...). These come back as either a full ISO timestamp at UTC midnight
+- * ("2026-08-01T00:00:00.000Z") or a plain "2026-08-01" string -- parsing
+- * either directly with `new Date()` and formatting in the local timezone
+- * can roll the date back a day west of UTC. Slicing to the first 10 chars
+- * before re-appending a local midnight time avoids that. */
+-export function fmtLocalDate(d: string | null | undefined): string {
+-  if (!d) return "--";
+-  return new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, DATE_OPTS);
+-}
+-
+-/** Long form for document/print headers ("November 7, 2026"). */
+-export function fmtLongDate(iso: string | null | undefined): string {
+-  if (!iso) return "--";
+-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
++// Dates & time — the two-function contract (Step 1 plan §3.2, shipped in R4).
++//
++// A calendar day and a moment in time are different kinds of thing, and this
++// module is the ONLY place either is turned into text:
++//
++//   fmtDay(value)    — a calendar day (a DATE column: due_date, start_date,
++//                      deadline, meeting_date...). Built from the value's
++//                      year/month/day parts, never through a timestamp, so
++//                      it renders identically on every machine on earth.
++//                      "Nov 24, 2026".
++//   fmtMoment(value) — a real timestamp (created_at, responded_at...),
++//                      always rendered in an explicit zone with the zone
++//                      abbreviation printed: "Nov 24, 2026 · 7:00 PM EST".
++//                      The zone is the viewer's stored timezone when known
++//                      (set by the auth layer via setViewerTimezone), else
++//                      this session's browser-detected zone, else UTC —
++//                      and whichever zone was used is the one named in the
++//                      output, so the fallback is labelled, never silent
++//                      (plan §3.3 T4).
++//
++// The old names (fmtDate, fmtDateTime, fmtLocalDate, fmtLongDate) are
++// deleted, not aliased — aliases are how the old paths survive. A guardrail
++// test (onePathGuardrail.test.ts) fails the build if date formatting shows
++// up outside this module again.
++
++const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
++const MONTHS_LONG = [
++  "January", "February", "March", "April", "May", "June",
++  "July", "August", "September", "October", "November", "December",
++];
++const WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
++
++type DayParts = { y: number; m: number; d: number };
++
++/** The calendar day a value names: the first 10 chars, when they are a
++ *  YYYY-MM-DD day. DATE columns arrive as either "2026-08-01" or
++ *  "2026-08-01T00:00:00.000Z" depending on the path; both name the same day. */
++function parseDay(value: string): DayParts | null {
++  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.slice(0, 10));
++  if (!m) return null;
++  const y = Number(m[1]);
++  const mo = Number(m[2]);
++  const d = Number(m[3]);
++  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
++  return { y, m: mo, d };
++}
++
++const isDayString = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
++
++// --- Days -------------------------------------------------------------------
++
++export type FmtDayOptions = {
++  /** Long month name ("November 24, 2026") — document headers only. */
++  long?: boolean;
++  /** Omit the year ("Nov 24") — only where the year is printed on the same
++   *  visual group (dense register rows, group headings). Default: shown. */
++  year?: boolean;
++};
++
++/** The one renderer of a calendar day. Zone-free by construction. */
++export function fmtDay(value: string | null | undefined, opts?: FmtDayOptions): string {
++  if (!value) return "--";
++  const p = parseDay(value);
++  if (!p) return "--";
++  const month = (opts?.long ? MONTHS_LONG : MONTHS_SHORT)[p.m - 1];
++  return opts?.year === false ? `${month} ${p.d}` : `${month} ${p.d}, ${p.y}`;
++}
++
++/** "Saturday, Nov 28" for a day key — page headers. The weekday is computed
++ *  from the key itself (UTC parts), so it can never disagree with the day. */
++export function fmtDayWithWeekday(key: string): string {
++  const p = parseDay(key);
++  if (!p) return "--";
++  const weekday = WEEKDAYS_LONG[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()];
++  return `${weekday}, ${fmtDay(key, { year: false })}`;
++}
++
++/** "Sep 2026" for a day key — timeline month ticks. */
++export function fmtMonthYear(key: string): string {
++  const p = parseDay(key);
++  if (!p) return "--";
++  return `${MONTHS_SHORT[p.m - 1]} ${p.y}`;
++}
++
++const NBSP = "\u00a0";
++
++/**
++ * Compact range of two day keys, roadmap style: the year (and month) are
++ * repeated only when they differ — "Sep 1 – 30, 2026", "Sep 1 – Oct 25,
++ * 2026". Spaces are non-breaking so a narrow cell wraps at the dash, never
++ * in the middle of a date.
++ */
++export function fmtRange(start: string | null, end: string | null): string {
++  if (!start) return "Undated";
++  const a = parseDay(start);
++  if (!a) return "Undated";
++  const b = end ? parseDay(end) : null;
++  if (!b || (a.y === b.y && a.m === b.m && a.d === b.d)) return fmtDay(start).replace(/ /g, NBSP);
++  if (a.y === b.y && a.m === b.m) {
++    // "Sep 1 – 30, 2026": month and year are stated once, on the outside.
++    return `${MONTHS_SHORT[a.m - 1]} ${a.d} – ${b.d}, ${b.y}`.replace(/ /g, NBSP);
++  }
++  const left = a.y === b.y ? `${MONTHS_SHORT[a.m - 1]} ${a.d}` : fmtDay(start);
++  return `${left} – ${fmtDay(end)}`.replace(/ /g, NBSP);
++}
++
++/**
++ * The task date text (plan §3.4 S2) — exactly three forms, no fourth:
++ * "Dec 8, 2026" (due only, or start = due) · "Dec 5 → Dec 8, 2026" (a
++ * range; the start drops its year when the due date carries the same one)
++ * · "Starts Dec 5, 2026" (start, no due). Null when neither date exists.
++ */
++export function fmtTaskDates(t: { start_date?: string | null; due_date?: string | null }): string | null {
++  const start = t.start_date ? t.start_date.slice(0, 10) : null;
++  const due = t.due_date ? t.due_date.slice(0, 10) : null;
++  if (start && due && start !== due) {
++    const a = parseDay(start);
++    const b = parseDay(due);
++    if (a && b) {
++      const left = a.y === b.y ? fmtDay(start, { year: false }) : fmtDay(start);
++      return `${left} → ${fmtDay(due)}`;
++    }
++    return `${fmtDay(start)} → ${fmtDay(due)}`;
++  }
++  if (due) return fmtDay(due);
++  if (start) return `Starts ${fmtDay(start)}`;
++  return null;
++}
++
++// --- Zones ------------------------------------------------------------------
++
++/** True when `tz` is a zone Intl (and Postgres) can actually use. */
++export function isValidZone(tz: string | null | undefined): tz is string {
++  if (!tz || typeof tz !== "string") return false;
++  try {
++    new Intl.DateTimeFormat("en-US", { timeZone: tz });
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++/** This browser's IANA zone ("America/New_York"), or null when unknown. */
++export function detectedZone(): string | null {
++  try {
++    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
++    return isValidZone(tz) ? tz : null;
++  } catch {
++    return null;
++  }
++}
++
++// The signed-in viewer's stored zone, set by the auth layer whenever the
++// user record loads (and cleared on sign-out). Module state, not React
++// state: formatters are called from plain functions as well as components.
++let viewerZone: string | null = null;
++
++export function setViewerTimezone(tz: string | null | undefined): void {
++  viewerZone = isValidZone(tz) ? tz : null;
++}
++
++/** The viewer's stored zone as currently known, or null. */
++export function getViewerTimezone(): string | null {
++  return viewerZone;
+ }
+ 
++/**
++ * The zone a moment renders in (plan §3.3 T4), resolved in exactly one
++ * place: an explicit zone wins, then the viewer's stored zone, then this
++ * session's browser-detected zone, then UTC. The abbreviation of whichever
++ * zone wins is printed by fmtMoment, so no fallback is ever silent.
++ */
++export function effectiveZone(explicit?: string | null): string {
++  if (isValidZone(explicit)) return explicit;
++  if (viewerZone) return viewerZone;
++  return detectedZone() ?? "UTC";
++}
++
++/** YYYY-MM-DD of a moment in a zone — the one sanctioned bridge between
++ *  the two kinds (plan §3.5). Defaults to the effective zone. */
++export function dayKeyInZone(iso: string, tz?: string | null): string {
++  const zone = effectiveZone(tz);
++  const date = new Date(iso);
++  if (Number.isNaN(date.getTime())) return "";
++  try {
++    const parts = new Intl.DateTimeFormat("en-CA", {
++      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
++    }).formatToParts(date);
++    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
++    const key = `${get("year")}-${get("month")}-${get("day")}`;
++    if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
++  } catch {
++    // Fall through to the UTC day.
++  }
++  return date.toISOString().slice(0, 10);
++}
++
++/** Today as a day key in a zone (the effective zone unless one is named). */
++export function todayKeyInZone(tz?: string | null): string {
++  return dayKeyInZone(new Date().toISOString(), tz);
++}
++
++/** The abbreviation of a zone at a moment ("EST", "EDT", "GMT", "UTC").
++ *  The two 1:30 AMs of fall-back day differ here — which is the point of
++ *  printing it. */
++export function zoneAbbrev(tz: string, at: Date): string {
++  try {
++    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(at);
++    return parts.find((p) => p.type === "timeZoneName")?.value ?? tz;
++  } catch {
++    return tz;
++  }
++}
++
++// --- Moments ----------------------------------------------------------------
++
++export type FmtMomentOptions = {
++  /** Render only the day the moment falls on (in the zone), no time. */
++  dayOnly?: boolean;
++  /** Long month name for the day part — document headers. */
++  long?: boolean;
++};
++
++/**
++ * The one renderer of a timestamp: "Nov 24, 2026 · 7:00 PM EST" — day,
++ * 12-hour time, and the abbreviation of the zone actually used, always.
++ * A bare YYYY-MM-DD string is a day, not a moment, and is rendered by
++ * fmtDay instead of being shifted through a zone.
++ */
++export function fmtMoment(value: string | null | undefined, tz?: string | null, opts?: FmtMomentOptions): string {
++  if (!value) return "--";
++  if (isDayString(value)) return fmtDay(value, { long: opts?.long });
++  const date = new Date(value);
++  if (Number.isNaN(date.getTime())) return "--";
++  const zone = effectiveZone(tz);
++  const day = fmtDay(dayKeyInZone(value, zone), { long: opts?.long });
++  if (opts?.dayOnly) return day;
++  const parts = new Intl.DateTimeFormat("en-US", {
++    timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short",
++  }).formatToParts(date);
++  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
++  return `${day} · ${get("hour")}:${get("minute")} ${get("dayPeriod")} ${get("timeZoneName")}`;
++}
++
++/** Just the time of a moment in a zone ("4:39 PM") — table cells whose day
++ *  is already the group heading (My Activity rows). */
++export function fmtTime(value: string | null | undefined, tz?: string | null): string {
++  if (!value) return "--";
++  const date = new Date(value);
++  if (Number.isNaN(date.getTime())) return "--";
++  const zone = effectiveZone(tz);
++  const parts = new Intl.DateTimeFormat("en-US", {
++    timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true,
++  }).formatToParts(date);
++  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
++  return `${get("hour")}:${get("minute")} ${get("dayPeriod")}`;
++}
++
++// --- Numbers (unchanged by R4; they live here so format.ts stays the one
++// formatting module the guardrail sanctions) -------------------------------
++
+ /** Whole-dollar USD ("$1,250"); "--" for a missing number. */
+ export function fmtMoney(n: number | null | undefined): string {
+   if (n === null || n === undefined || Number.isNaN(n)) return "--";
+diff --git a/src/lib/roadmapDates.ts b/src/lib/roadmapDates.ts
+index 67618be..c105bc9 100644
+--- a/src/lib/roadmapDates.ts
++++ b/src/lib/roadmapDates.ts
+@@ -1,20 +1,4 @@
+-// Compact date ranges for the Roadmap list ("Sep 1 – 30, 2026",
+-// "Sep 1 – Oct 25, 2026"): year and month are only repeated when they differ.
+-// Spaces inside a date are non-breaking, so a narrow cell wraps at the dash,
+-// never in the middle of a date.
+-
+-// DATE columns come back as full ISO timestamps; take the first 10 characters
+-// so both that and a plain "2026-08-01" parse as a local date.
+-function toLocalDate(d: string): Date {
+-  return new Date(`${d.slice(0, 10)}T00:00:00`);
+-}
+-
+-const NBSP = "\u00a0";
+-
+-export function fmtRoadmapRange(start: string | null, end: string | null): string {
+-  if (!start) return "Undated";
+-  const a = toLocalDate(start);
+-  const single = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+-  if (!end || end.slice(0, 10) === start.slice(0, 10)) return single.format(a).replace(/ /g, NBSP);
+-  return single.formatRange(a, toLocalDate(end)).replace(/ /g, NBSP);
+-}
++// R4: the roadmap range is rendered by the one day formatter now
++// (src/lib/format.ts fmtRange — the two-function contract, plan §3.2).
++// This module stays only as the import path its callers already use.
++export { fmtRange as fmtRoadmapRange } from "./format";
+diff --git a/src/lib/syncRecap.ts b/src/lib/syncRecap.ts
+index e87aa05..3476075 100644
+--- a/src/lib/syncRecap.ts
++++ b/src/lib/syncRecap.ts
+@@ -8,7 +8,7 @@
+ import type { WeeklySyncAsk, WeeklySyncData, WeeklySyncProject } from "./api";
+ import { daysBetween } from "./calendarItems";
+ import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, healthReasonsLine } from "./healthLabels";
+-import { localDateKey } from "./today";
++import { dayKeyInZone, fmtDay } from "./format";
+ 
+ type Health = WeeklySyncProject["health"];
+ 
+@@ -20,22 +20,16 @@ const healthPhrase = (h: Health): string => `${HEALTH_LABEL[h]}.`;
+ 
+ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+ 
+-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+-const MONTHS_LONG = [
+-  "January", "February", "March", "April", "May", "June",
+-  "July", "August", "September", "October", "November", "December",
+-];
+-
+-/** "Nov 12, 2026" for a YYYY-MM-DD date key. */
++/** "Nov 12, 2026" for a YYYY-MM-DD date key. R4: delegates to the one
++ *  day renderer (lib/format.ts fmtDay) — this hand-rolled copy was one of
++ *  the six-plus formatting paths the release absorbs. */
+ export function formatDateKey(key: string): string {
+-  const [y, m, d] = key.split("-").map(Number);
+-  return `${MONTHS_SHORT[m - 1]} ${d}, ${y}`;
++  return fmtDay(key);
+ }
+ 
+ /** "November 4, 2026" for a YYYY-MM-DD date key. */
+ export function formatDateKeyLong(key: string): string {
+-  const [y, m, d] = key.split("-").map(Number);
+-  return `${MONTHS_LONG[m - 1]} ${d}, ${y}`;
++  return fmtDay(key, { long: true });
+ }
+ 
+ /**
+@@ -50,7 +44,7 @@ export function formatDateKeyLong(key: string): string {
+ export function statusHeadline(p: WeeklySyncProject): string {
+   const verdict = healthPhrase(p.health);
+   if (p.statedHealth != null && p.statedHealth !== p.health && p.statedAt) {
+-    const date = formatDateKey(localDateKey(new Date(p.statedAt)));
++    const date = formatDateKey(dayKeyInZone(p.statedAt));
+     return `${verdict} You said ${HEALTH_LABEL[p.statedHealth]} · ${date}.`;
+   }
+   return verdict;
+@@ -68,7 +62,7 @@ export function projectStatusLine(p: WeeklySyncProject, todayKey: string): strin
+   const parts = [statusHeadline(p)];
+   const lastSign = [p.lastActivityAt, p.statedAt]
+     .filter((t): t is string => !!t)
+-    .map((t) => localDateKey(new Date(t)))
++    .map((t) => dayKeyInZone(t))
+     .sort()
+     .pop();
+   if (lastSign) {
+@@ -133,7 +127,7 @@ export function buildSyncSections(payload: WeeklySyncData, todayKey: string): Sy
+     if (blockerLine) blockers.push(`${p.name}: ${blockerLine}`);
+     const lastSign = [p.lastActivityAt, p.statedAt]
+       .filter((t): t is string => !!t)
+-      .map((t) => localDateKey(new Date(t)))
++      .map((t) => dayKeyInZone(t))
+       .sort()
+       .pop();
+     if (lastSign) {
+diff --git a/src/lib/timezoneNote.ts b/src/lib/timezoneNote.ts
+new file mode 100644
+index 0000000..1bb3e5f
+--- /dev/null
++++ b/src/lib/timezoneNote.ts
+@@ -0,0 +1,35 @@
++// R4 (plan §3.3 T2): the one provenance line in Account — "We set this
++// from your browser. Change it if that's wrong." — is owed only to a
++// member whose timezone was filled silently at login, and only until
++// they save any value themselves. There is no provenance column (R4 is
++// migration-free by design), so the fill is remembered in this browser,
++// keyed by user id like the other per-user browser settings
++// (firstRun.ts / delight.ts pattern): the login response says a fill
++// happened, this module records it, Account reads it, and saving the
++// profile clears it.
++
++const KEY_PREFIX = "tasketra:tz-filled:";
++
++export function markTimezoneFilled(userId: string): void {
++  try {
++    window.localStorage.setItem(`${KEY_PREFIX}${userId}`, "1");
++  } catch {
++    // Storage unavailable: the line just never shows.
++  }
++}
++
++export function wasTimezoneFilled(userId: string): boolean {
++  try {
++    return window.localStorage.getItem(`${KEY_PREFIX}${userId}`) === "1";
++  } catch {
++    return false;
++  }
++}
++
++export function clearTimezoneFilled(userId: string): void {
++  try {
++    window.localStorage.removeItem(`${KEY_PREFIX}${userId}`);
++  } catch {
++    // ignore
++  }
++}
+diff --git a/src/lib/today.ts b/src/lib/today.ts
+index aa04214..4a0629b 100644
+--- a/src/lib/today.ts
++++ b/src/lib/today.ts
+@@ -8,6 +8,7 @@ export type TodayTask = {
+   status: "not_started" | "in_progress" | "blocked" | "done";
+   owner_name: string | null;
+   due_date: string | null; // YYYY-MM-DD
++  start_date?: string | null; // YYYY-MM-DD (R4: payload parity with due_date)
+   project_id: string;
+   project_name: string;
+   project_stage: string;
+@@ -16,6 +17,7 @@ export type TodayTask = {
+ export type TodayBuckets = {
+   overdue: TodayTask[];
+   today: TodayTask[];
++  starting: TodayTask[];
+   week: TodayTask[];
+   later: TodayTask[];
+   waiting: TodayTask[];
+@@ -51,21 +53,30 @@ export function isMineOrUnassigned(task: Pick<TodayTask, "owner_name">, user: {
+   return first.length > 0 && o === first;
+ }
+ 
+-/** Sort and bucket open tasks against the viewer's local "today" key. */
++/**
++ * Sort and bucket open tasks against the viewer's local "today" key.
++ * R4 (plan §3.4 S5): one task lands in one group, by this precedence —
++ * blocked → overdue → due today → starting today → this week → later.
++ * "Starting today" is a start_date that IS today on a task not already
++ * claimed by an earlier group; overdue is computed from due dates only
++ * (S6) — a passed start date never makes a task overdue. A future-start
++ * task with no due date stays in Later (its row shows "Starts Dec 12").
++ */
+ export function bucketTasks(tasks: TodayTask[], todayKey: string): TodayBuckets {
+   const weekEnd = addDays(todayKey, 7);
+-  const out: TodayBuckets = { overdue: [], today: [], week: [], later: [], waiting: [] };
++  const out: TodayBuckets = { overdue: [], today: [], starting: [], week: [], later: [], waiting: [] };
+   for (const t of tasks) {
+     if (t.status === "done") continue;
+     if (t.status === "blocked") { out.waiting.push(t); continue; }
++    if (t.due_date && t.due_date < todayKey) { out.overdue.push(t); continue; }
++    if (t.due_date && t.due_date === todayKey) { out.today.push(t); continue; }
++    if (t.start_date && t.start_date === todayKey) { out.starting.push(t); continue; }
+     if (!t.due_date) { out.later.push(t); continue; }
+-    if (t.due_date < todayKey) out.overdue.push(t);
+-    else if (t.due_date === todayKey) out.today.push(t);
+-    else if (t.due_date <= weekEnd) out.week.push(t);
++    if (t.due_date <= weekEnd) out.week.push(t);
+     else out.later.push(t);
+   }
+   const byDue = (a: TodayTask, b: TodayTask) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.title.localeCompare(b.title);
+-  out.overdue.sort(byDue); out.today.sort(byDue); out.week.sort(byDue); out.later.sort(byDue); out.waiting.sort(byDue);
++  out.overdue.sort(byDue); out.today.sort(byDue); out.starting.sort(byDue); out.week.sort(byDue); out.later.sort(byDue); out.waiting.sort(byDue);
+   return out;
+ }
+ 
+diff --git a/src/lib/whatsNewData.ts b/src/lib/whatsNewData.ts
+index 3f5d274..800be76 100644
+--- a/src/lib/whatsNewData.ts
++++ b/src/lib/whatsNewData.ts
+@@ -9,6 +9,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body:
+ // about; skip pure bug fixes and internal refactors that don't change what
+ // they can do.
+ export const CHANGES: ChangeEntry[] = [
++  {
++    version: "v179",
++    date: "Nov 28, 2026",
++    title: "Dates and times now follow your timezone, and they read the same way everywhere.",
++    body: "Tasketra now keeps one timezone per person and uses it everywhere. We set it automatically from your browser when you sign up or sign in, so there is nothing to configure; if it is ever wrong, you can change it under Account, and dates and times across Tasketra will use your choice. A few things change with it. A due date is a calendar day, and it now shows as that same day on every screen and for every viewer: no more seeing Dec 7 in one place and Dec 8 in another for the same task. A specific time is shown with its timezone named, like \"Nov 24, 2026 · 7:00 PM EST\", so a time means the same thing to everyone who reads it. Pages you share, like a decision link or a project snapshot, show the project owner's times, labelled, so a stakeholder sees the same record you do. And start dates have joined due dates: a task that starts before it is due reads \"Dec 5 → Dec 8\", one with only a start reads \"Starts Dec 5\", and Today has a new Starting today group for work that begins today.",
++  },
+   {
+     version: "v178",
+     date: "November 2026",
+diff --git a/src/pages/Account.tsx b/src/pages/Account.tsx
+index c629b09..82bc0ba 100644
+--- a/src/pages/Account.tsx
++++ b/src/pages/Account.tsx
+@@ -9,6 +9,7 @@ import { ConnectAiCard } from "../components/ConnectAiCard";
+ import { readStoredTheme, setTheme, type Theme } from "../lib/theme";
+ import { readDensity, writeDensity, type Density } from "../lib/density";
+ import { useDelight } from "../lib/delight";
++import { clearTimezoneFilled, wasTimezoneFilled } from "../lib/timezoneNote";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+ const TIMEZONES: string[] = (() => {
+@@ -79,6 +80,9 @@ export default function Account() {
+     setProfileBusy(true);
+     try {
+       await api.updateProfile({ displayName, jobTitle, timezone });
++      // Saving any value makes the timezone the member's own choice:
++      // the "we set this from your browser" line is done (plan §3.3 T2).
++      if (user?.id) clearTimezoneFilled(user.id);
+       await refresh();
+       setProfileSaved(true);
+     } catch (err) {
+@@ -207,12 +211,18 @@ export default function Account() {
+             <label htmlFor="f-account-172">Job title</label>
+             <input id="f-account-172" type="text" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="e.g. Senior PM" />
+             <label htmlFor="f-account-174">Timezone</label>
+-            <select id="f-account-174" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+-              <option value="">Set timezone…</option>
++            <select id="f-account-174" value={timezone} onChange={(e) => setTimezone(e.target.value)} aria-describedby="f-account-174-help">
++              {/* R4 (plan §3.3 T3): the empty option exists only while the
++                  zone is genuinely unset; once a value exists it is gone. */}
++              {timezone === "" && <option value="">Set timezone…</option>}
+               {TIMEZONES.map((tz) => (
+                 <option key={tz} value={tz}>{tz}</option>
+               ))}
+             </select>
++            <p className="muted" id="f-account-174-help" style={{ fontSize: 13, margin: "4px 0 0" }}>
++              Dates and times across Tasketra use this timezone.
++              {user && wasTimezoneFilled(user.id) && !profileSaved ? " We set this from your browser. Change it if that's wrong." : ""}
++            </p>
+             {profileError && <div className="form-error">{profileError}</div>}
+             {profileSaved && <p className="form-success">Saved.</p>}
+             <button type="submit" className="btn btn-primary" disabled={profileBusy} style={{ marginTop: 8 }}>
+diff --git a/src/pages/AdminBroadcast.tsx b/src/pages/AdminBroadcast.tsx
+index 126300d..c93b195 100644
+--- a/src/pages/AdminBroadcast.tsx
++++ b/src/pages/AdminBroadcast.tsx
+@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
+ import { api, ApiError, type BroadcastProgress } from "../lib/api";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { useConfirm } from "../components/ConfirmDialog";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+ const DEFAULT_SUBJECT = "Thank you for being one of the first 100";
+@@ -145,7 +145,7 @@ export default function AdminBroadcast() {
+             <ul style={{ maxWidth: 720, paddingLeft: 18 }}>
+               {recent.map((b) => (
+                 <li key={b.id} style={{ marginBottom: 8 }}>
+-                  <strong>{b.subject}</strong> ({fmtDate(b.created_at)}): {b.sent} of {b.total} sent
++                  <strong>{b.subject}</strong> ({fmtMoment(b.created_at, null, { dayOnly: true })}): {b.sent} of {b.total} sent
+                   {b.failed > 0 && <> , {b.failed} failed <button type="button" className="btn-link" onClick={() => retry(b.id)} disabled={busy}>Retry failed</button></>}
+                   {b.pending > 0 && <> , {b.pending} not sent yet <button type="button" className="btn-link" onClick={() => retry(b.id)} disabled={busy}>Finish sending</button></>}
+                 </li>
+diff --git a/src/pages/AdminFeedback.tsx b/src/pages/AdminFeedback.tsx
+index dd0ffa4..193b604 100644
+--- a/src/pages/AdminFeedback.tsx
++++ b/src/pages/AdminFeedback.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
+ import { api, type Feedback } from "../lib/api";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { PageHeader, RegisterSummary, RegisterEmpty } from "../components/ui";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+ const STATUS_PILL: Record<Feedback["status"], string> = {
+@@ -86,7 +86,7 @@ export default function AdminFeedback() {
+                   <span className={`pill ${STATUS_PILL[f.status]}`}>{f.status}</span>
+                 </div>
+                 <p className="muted" style={{ fontSize: 13, margin: "8px 0 0" }}>
+-                  {f.submitter_email} {f.page_path ? `-- ${f.page_path}` : ""} -- {fmtDate(f.created_at)}
++                  {f.submitter_email} {f.page_path ? `-- ${f.page_path}` : ""} -- {fmtMoment(f.created_at, null, { dayOnly: true })}
+                 </p>
+ 
+                 <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
+@@ -104,7 +104,7 @@ export default function AdminFeedback() {
+                     style={{ flex: 1, minWidth: 180, marginBottom: 0 }}
+                   />
+                   {f.notified_at ? (
+-                    <span className="muted" style={{ fontSize: 13 }}>Notified {fmtDate(f.notified_at)}</span>
++                    <span className="muted" style={{ fontSize: 13 }}>Notified {fmtMoment(f.notified_at, null, { dayOnly: true })}</span>
+                   ) : (
+                     <button
+                       type="button"
+diff --git a/src/pages/AdminFounderHub.tsx b/src/pages/AdminFounderHub.tsx
+index d81c74b..ae78fe4 100644
+--- a/src/pages/AdminFounderHub.tsx
++++ b/src/pages/AdminFounderHub.tsx
+@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
+ import { api, type FounderHubData } from "../lib/api";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { PageHeader, SoftCard } from "../components/ui";
+-import { fmtDate } from "../lib/format";
++import { fmtDay, fmtMoment } from "../lib/format";
+ import { PRO_MONTHLY_USD, PRO_ANNUAL_USD } from "../lib/pricing";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+@@ -97,7 +97,7 @@ export default function AdminFounderHub() {
+               <p>
+                 Trials running: {data.revenue.trials.count}
+                 {data.revenue.trials.trialEnds.length > 0 && (
+-                  <> · soonest ends {data.revenue.trials.trialEnds.map((d) => fmtDate(d)).join(", ")}</>
++                  <> · soonest ends {data.revenue.trials.trialEnds.map((d) => fmtMoment(d, null, { dayOnly: true })).join(", ")}</>
+                 )}
+               </p>
+               <p>
+@@ -146,7 +146,7 @@ export default function AdminFounderHub() {
+               <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 4 }}>
+                 {data.users.signupsPerWeek.map((w) => (
+                   <li key={w.week} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+-                    <span className="muted">Week of {fmtDate(w.week)}</span>
++                    <span className="muted">Week of {fmtDay(w.week)}</span>
+                     <span>{w.count}</span>
+                   </li>
+                 ))}
+@@ -189,7 +189,7 @@ export default function AdminFounderHub() {
+               </div>
+               {data.friction.feedback.oldestNewAt && (
+                 <p className="muted">
+-                  Oldest new feedback has been waiting {data.friction.feedback.oldestNewAgeDays} days (since {fmtDate(data.friction.feedback.oldestNewAt)}).
++                  Oldest new feedback has been waiting {data.friction.feedback.oldestNewAgeDays} days (since {fmtMoment(data.friction.feedback.oldestNewAt, null, { dayOnly: true })}).
+                 </p>
+               )}
+               <p>
+diff --git a/src/pages/AdminFoundingMembers.tsx b/src/pages/AdminFoundingMembers.tsx
+index 753d172..ccab84d 100644
+--- a/src/pages/AdminFoundingMembers.tsx
++++ b/src/pages/AdminFoundingMembers.tsx
+@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
+ import { api, type AccountRemovalPreview, type AdminAccount, type AdminAccountsSummary } from "../lib/api";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { PageHeader, RegisterRow, RegisterEmpty } from "../components/ui";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ import { Modal } from "../components/Modal";
+ 
+@@ -93,7 +93,7 @@ export default function AdminFoundingMembers() {
+                   </>
+                 }
+                 pill={a.founding_member ? <span className="pill pill-green">Founding</span> : <span className="muted">{a.subscription_status ? `Pro (${a.subscription_status})` : "Free"}</span>}
+-                date={fmtDate(a.created_at)}
++                date={fmtMoment(a.created_at, null, { dayOnly: true })}
+                 dateLabel="Joined"
+                 actions={
+                   <>
+diff --git a/src/pages/AdminProjectView.tsx b/src/pages/AdminProjectView.tsx
+index 36883b3..ee4ab43 100644
+--- a/src/pages/AdminProjectView.tsx
++++ b/src/pages/AdminProjectView.tsx
+@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
+ import { api, type AdminProjectSnapshot, type AdminUserProject } from "../lib/api";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { PageHeader, SoftCard } from "../components/ui";
+-import { fmtDate, fmtBytes } from "../lib/format";
++import { fmtDay, fmtMoment, fmtBytes } from "../lib/format";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+ // Admin support view (v149): read-only look at another user's projects, so
+@@ -67,8 +67,8 @@ export function AdminUserProjects() {
+                   {" · "}{plural(p.task_count, "task")}
+                   {" · "}{plural(p.open_decisions, "open decision")}
+                   {" · "}{plural(p.document_count, "document")}
+-                  {" · created "}{fmtDate(p.created_at)}
+-                  {p.last_activity_at ? ` · last activity ${fmtDate(p.last_activity_at)}` : " · no activity yet"}
++                  {" · created "}{fmtMoment(p.created_at, null, { dayOnly: true })}
++                  {p.last_activity_at ? ` · last activity ${fmtMoment(p.last_activity_at, null, { dayOnly: true })}` : " · no activity yet"}
+                 </span>
+                 {p.description && <div className="muted">{p.description}</div>}
+               </li>
+@@ -128,9 +128,9 @@ export function AdminProjectView() {
+                 {plural(snap.stakeholders.length, "stakeholder")} · {plural(snap.members.length, "invited member")}
+               </p>
+               <p className="muted">
+-                Stage: {label(p.stage)} · Created {fmtDate(p.created_at)} ·{" "}
+-                {p.last_activity_at ? `Last activity ${fmtDate(p.last_activity_at)}` : "No activity recorded"}
+-                {p.archived ? " · Archived" : ""}{p.closed_at ? ` · Closed ${fmtDate(p.closed_at)}` : ""}
++                Stage: {label(p.stage)} · Created {fmtMoment(p.created_at, null, { dayOnly: true })} ·{" "}
++                {p.last_activity_at ? `Last activity ${fmtMoment(p.last_activity_at, null, { dayOnly: true })}` : "No activity recorded"}
++                {p.archived ? " · Archived" : ""}{p.closed_at ? ` · Closed ${fmtMoment(p.closed_at, null, { dayOnly: true })}` : ""}
+               </p>
+               {p.description && <p>{p.description}</p>}
+               {snap.tasks.length === 0 && snap.documents.length === 0 && snap.decisions.length === 0 && (
+@@ -143,7 +143,7 @@ export function AdminProjectView() {
+                 <ul>
+                   {snap.statusUpdates.map((u) => (
+                     <li key={u.id}>
+-                      <span className="muted">{fmtDate(u.created_at)}</span>
++                      <span className="muted">{fmtMoment(u.created_at, null, { dayOnly: true })}</span>
+                       {u.health ? <> · <span className="pill">{label(u.health)}</span></> : null}
+                       {u.body ? <> — {u.body}</> : null}
+                     </li>
+@@ -157,7 +157,7 @@ export function AdminProjectView() {
+                 <ul>
+                   {snap.tasks.map((t) => (
+                     <li key={t.id}>
+-                      {t.title} <span className="muted">· {label(t.status)}{t.owner_name ? ` · ${t.owner_name}` : ""}{t.due_date ? ` · due ${fmtDate(t.due_date)}` : ""}{t.priority ? ` · ${label(t.priority)}` : ""}</span>
++                      {t.title} <span className="muted">· {label(t.status)}{t.owner_name ? ` · ${t.owner_name}` : ""}{t.due_date ? ` · due ${fmtDay(t.due_date)}` : ""}{t.priority ? ` · ${label(t.priority)}` : ""}</span>
+                     </li>
+                   ))}
+                 </ul>
+@@ -179,7 +179,7 @@ export function AdminProjectView() {
+                 <ul>
+                   {snap.roadmapItems.map((r) => (
+                     <li key={r.id}>
+-                      {r.title} <span className="muted">· {label(r.type)} · {label(r.status)}{r.start_date ? ` · ${fmtDate(r.start_date)}` : ""}{r.end_date ? ` – ${fmtDate(r.end_date)}` : ""}{r.task_total ? ` · ${r.task_done}/${r.task_total} tasks done` : ""}</span>
++                      {r.title} <span className="muted">· {label(r.type)} · {label(r.status)}{r.start_date ? ` · ${fmtDay(r.start_date)}` : ""}{r.end_date ? ` – ${fmtDay(r.end_date)}` : ""}{r.task_total ? ` · ${r.task_done}/${r.task_total} tasks done` : ""}</span>
+                     </li>
+                   ))}
+                 </ul>
+@@ -191,7 +191,7 @@ export function AdminProjectView() {
+                 <ul>
+                   {snap.decisions.map((d) => (
+                     <li key={d.id}>
+-                      {d.title} <span className="muted">· {label(d.status)}{d.deadline ? ` · deadline ${fmtDate(d.deadline)}` : ""}</span>
++                      {d.title} <span className="muted">· {label(d.status)}{d.deadline ? ` · deadline ${fmtDay(d.deadline)}` : ""}</span>
+                       {d.chosen_option && <div className="muted">Decided: {d.chosen_option}{d.responder_name ? ` (${d.responder_name})` : ""}</div>}
+                       {d.recipients.length > 0 && <div className="muted">Asked: {d.recipients.map((r) => r.name).join(", ")}</div>}
+                       {d.context && <div className="muted">{d.context}</div>}
+@@ -261,7 +261,7 @@ export function AdminProjectView() {
+                   {snap.documents.map((d) => (
+                     <li key={d.id}>
+                       <a href={api.adminDocumentDownloadUrl(p.id, d.id)} target="_blank" rel="noreferrer">{d.filename}</a>
+-                      <span className="muted"> · {fmtBytes(d.size_bytes)} · uploaded {fmtDate(d.created_at)}{d.uploaded_by_email ? ` by ${d.uploaded_by_email}` : ""}</span>
++                      <span className="muted"> · {fmtBytes(d.size_bytes)} · uploaded {fmtMoment(d.created_at, null, { dayOnly: true })}{d.uploaded_by_email ? ` by ${d.uploaded_by_email}` : ""}</span>
+                     </li>
+                   ))}
+                 </ul>
+@@ -273,7 +273,7 @@ export function AdminProjectView() {
+                 <ul>
+                   {snap.activity.map((a) => (
+                     <li key={a.id}>
+-                      <span className="muted">{fmtDate(a.created_at)}</span> — {a.summary || `${a.action} ${a.entity_title ?? a.entity_type}`}
++                      <span className="muted">{fmtMoment(a.created_at, null, { dayOnly: true })}</span> — {a.summary || `${a.action} ${a.entity_title ?? a.entity_type}`}
+                     </li>
+                   ))}
+                 </ul>
+diff --git a/src/pages/AdminWaitlist.tsx b/src/pages/AdminWaitlist.tsx
+index f645b38..fb0467a 100644
+--- a/src/pages/AdminWaitlist.tsx
++++ b/src/pages/AdminWaitlist.tsx
+@@ -3,7 +3,7 @@ import { api, type WaitlistSignup } from "../lib/api";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { useConfirm } from "../components/ConfirmDialog";
+ import { PageHeader, RegisterRow, RegisterSummary, RegisterEmpty } from "../components/ui";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+ export default function AdminWaitlist() {
+@@ -64,7 +64,7 @@ export default function AdminWaitlist() {
+                 key={s.id}
+                 title={s.email}
+                 pill={<span className={`pill ${s.status === "invited" ? "pill-green" : "pill-gold"}`}>{s.status}</span>}
+-                date={fmtDate(s.created_at)}
++                date={fmtMoment(s.created_at, null, { dayOnly: true })}
+                 dateLabel="Joined"
+                 actions={
+                   <>
+diff --git a/src/pages/Billing.tsx b/src/pages/Billing.tsx
+index 25b420c..3e60690 100644
+--- a/src/pages/Billing.tsx
++++ b/src/pages/Billing.tsx
+@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { useAuth } from "../lib/auth-context";
+ import { api, type BillingStatus } from "../lib/api";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import { PRO_MONTHLY_USD, PRO_ANNUAL_USD, proPriceLabel } from "../lib/pricing";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ import { PageHeader, SoftCard, StatusPill } from "../components/ui";
+@@ -173,7 +173,7 @@ export default function Billing() {
+           {plan === "past_due" && (
+             <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+               Your last payment didn't go through. You still have Pro while we retry
+-              {details?.graceEndsAt ? `, until about ${fmtDate(details.graceEndsAt)}` : ""}. Update your card to keep it.
++              {details?.graceEndsAt ? `, until about ${fmtMoment(details.graceEndsAt, null, { dayOnly: true })}` : ""}. Update your card to keep it.
+               Your projects are safe either way.
+             </div>
+           )}
+@@ -182,7 +182,7 @@ export default function Billing() {
+             <>
+               {plan === "trialing" && details?.trialEnd && (
+                 <p>
+-                  Your free trial ends on <strong>{fmtDate(details.trialEnd)}</strong>.
++                  Your free trial ends on <strong>{fmtMoment(details.trialEnd, null, { dayOnly: true })}</strong>.
+                   {details.cancelAtPeriodEnd
+                     ? " You've canceled, so you won't be charged."
+                     : ` After that your card is charged ${proPriceLabel(details.interval)} until you cancel.`}
+@@ -191,8 +191,8 @@ export default function Billing() {
+               {plan === "active" && details?.currentPeriodEnd && (
+                 <p>
+                   {details.cancelAtPeriodEnd
+-                    ? <>Canceled. Pro stays on until <strong>{fmtDate(details.currentPeriodEnd)}</strong>, then you move to Free and keep all your projects.</>
+-                    : <>Renews on <strong>{fmtDate(details.currentPeriodEnd)}</strong> ({proPriceLabel(details.interval)}).</>}
++                    ? <>Canceled. Pro stays on until <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong>, then you move to Free and keep all your projects.</>
++                    : <>Renews on <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong> ({proPriceLabel(details.interval)}).</>}
+                 </p>
+               )}
+               <p className="muted">
+diff --git a/src/pages/Dashboard.tsx b/src/pages/Dashboard.tsx
+index ab75d0f..ec988ae 100644
+--- a/src/pages/Dashboard.tsx
++++ b/src/pages/Dashboard.tsx
+@@ -19,7 +19,7 @@ import { DashboardCalendar } from "../components/DashboardCalendar";
+ import { monthRange, shiftMonth, daysBetween } from "../lib/calendarItems";
+ import { ResizableTable } from "../components/ResizableTable";
+ import { useAuth } from "../lib/auth-context";
+-import { fmtDate, fmtDateTime, fmtLocalDate } from "../lib/format";
++import { fmtDay, fmtDayWithWeekday, fmtMoment, todayKeyInZone } from "../lib/format";
+ import { shouldShowHubTip, HUB_TIP_STORAGE_KEY } from "../lib/hubTip";
+ import { useDelight } from "../lib/delight";
+ import { FirstRunScreen, type FirstRunChoice } from "../components/FirstRun";
+@@ -431,7 +431,7 @@ function PortfolioOverview({ data, wide, glance, filtersActive, onClearFilters }
+                       <>
+                         <span className={`pill ${HEALTH_PILL[p.health]}`}>{HEALTH_LABEL[p.health]}</span>
+                         {!p.closed_at && (
+-                          <span className="dash-stated muted">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
++                          <span className="dash-stated muted">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}</span>
+                         )}
+                         {p.escalations.length > 0 && (
+                           <span className="pill pill-red escalate-pill" title={p.escalations.join(". ")}>Needs escalation</span>
+@@ -501,7 +501,7 @@ function PortfolioOverview({ data, wide, glance, filtersActive, onClearFilters }
+             <ul className="dash-ms-list">
+               {milestones.map((m) => (
+                 <li key={m.id} className="dash-ms-row">
+-                  <span className="dash-ms-date">{fmtLocalDate(m.date)}</span>
++                  <span className="dash-ms-date">{fmtDay(m.date)}</span>
+                   <span className="dash-ms-title">{m.title}</span>
+                   <Link to={`/app/projects/${m.projectId}`} className="dash-ms-project">{m.projectName}</Link>
+                 </li>
+@@ -952,13 +952,13 @@ export default function Dashboard() {
+         // (`health`); the stated check-in status rides as line 2's
+         // attributed, dated quote — never as the pill, never in the
+         // sort or the filters.
+-        stated: s2 ? statedLine(s2, { isOwner: p.is_owner !== false, formatDate: fmtDate }) : null,
++        stated: s2 ? statedLine(s2, { isOwner: p.is_owner !== false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) }) : null,
+         name: p.name,
+         overdueTasks: s2?.overdueTasks ?? 0,
+         total,
+         done,
+         pct: total > 0 ? Math.round((done / total) * 100) : 0,
+-        reason: p.closed_at ? `Closed ${fmtDate(p.closed_at)}` : s2 ? projectReason(s2, p.open_decisions ?? 0) : "Loading details...",
++        reason: p.closed_at ? `Closed ${fmtMoment(p.closed_at, null, { dayOnly: true })}` : s2 ? projectReason(s2, p.open_decisions ?? 0) : "Loading details...",
+         // v158: when the reason IS the stage checklist's next step, it
+         // links straight to the tab that completes it.
+         reasonTab: (() => {
+@@ -995,7 +995,7 @@ export default function Dashboard() {
+     : projects.length === 0
+     ? "No projects yet"
+     : [
+-        new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }),
++        fmtDayWithWeekday(todayKeyInZone()),
+         // R3 (plan §2.3 C4): no derived status sentences — the morning
+         // line used to claim "all on track" whenever the attention count
+         // was zero, a status claim no engine verdict backed. It now
+@@ -1023,7 +1023,7 @@ export default function Dashboard() {
+             {deletedProjects.map((p) => (
+               <tr key={p.id}>
+                 <td>{p.name}</td>
+-                <td className="muted">{fmtDateTime(p.deleted_at)}</td>
++                <td className="muted">{fmtMoment(p.deleted_at)}</td>
+                 <td className="row-actions">
+                   <button
+                     className="btn-link"
+@@ -1270,10 +1270,10 @@ export default function Dashboard() {
+                       )}
+                       <span className="pw-activity muted">
+                         {r.project.last_activity_at
+-                          ? `Last activity ${fmtDate(r.project.last_activity_at)}`
++                          ? `Last activity ${fmtMoment(r.project.last_activity_at, null, { dayOnly: true })}`
+                           : (r.project.content_count ?? 0) > 0
+-                            ? `Created ${fmtDate(r.project.created_at)}`
+-                            : `Created ${fmtDate(r.project.created_at)} · Nothing added yet`}
++                            ? `Created ${fmtMoment(r.project.created_at, null, { dayOnly: true })}`
++                            : `Created ${fmtMoment(r.project.created_at, null, { dayOnly: true })} · Nothing added yet`}
+                       </span>
+                     </div>
+                     <div className="pw-meta">
+diff --git a/src/pages/DecisionPublic.tsx b/src/pages/DecisionPublic.tsx
+index 9306618..4a44d7b 100644
+--- a/src/pages/DecisionPublic.tsx
++++ b/src/pages/DecisionPublic.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
+ import { useParams } from "react-router-dom";
+ import { api } from "../lib/api";
+ import { Logomark } from "../components/Wordmark";
+-import { fmtDateTime, fmtLocalDate } from "../lib/format";
++import { fmtDay, fmtMoment } from "../lib/format";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ import { track } from "../lib/analytics";
+ 
+@@ -107,7 +107,7 @@ export default function DecisionPublic() {
+       <p className="muted">Regarding project: {decision.project_name}</p>
+       <h1>{decision.title}</h1>
+       {decision.context && <p className="decision-context">{decision.context}</p>}
+-      {decision.deadline && <p className="muted">Needed by: {fmtLocalDate(decision.deadline)}</p>}
++      {decision.deadline && <p className="muted">Needed by: {fmtDay(decision.deadline)}</p>}
+ 
+       {record ? (
+         justSubmitted ? (
+@@ -115,7 +115,7 @@ export default function DecisionPublic() {
+             <p>
+               <strong>{record.chosen_option}</strong> · recorded for <strong>{record.responder_name}</strong>
+             </p>
+-            <p className="muted">{fmtDateTime(record.responded_at)}</p>
++            <p className="muted">{fmtMoment(record.responded_at, decision.owner_timezone)}</p>
+             <p className="muted">Thanks, your response was recorded. The project owner will confirm the final decision.</p>
+           </div>
+         ) : (
+@@ -124,7 +124,7 @@ export default function DecisionPublic() {
+             <p>
+               <strong>{record.chosen_option}</strong> · response by <strong>{record.responder_name}</strong>
+             </p>
+-            <p className="muted">{fmtDateTime(record.responded_at)}</p>
++            <p className="muted">{fmtMoment(record.responded_at, decision.owner_timezone)}</p>
+             <p className="muted">This decision has been decided. You can close this page.</p>
+           </div>
+         )
+diff --git a/src/pages/Founding.tsx b/src/pages/Founding.tsx
+index b35d1a9..bb2dfab 100644
+--- a/src/pages/Founding.tsx
++++ b/src/pages/Founding.tsx
+@@ -3,7 +3,7 @@ import { PageHeader, SoftCard, RegisterRow } from "../components/ui";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { useAuth } from "../lib/auth-context";
+ import { api, type FoundingMe, type FoundingWallMember, type ReferralInfo } from "../lib/api";
+-import { fmtDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+ export default function Founding() {
+@@ -72,7 +72,7 @@ export default function Founding() {
+           </p>
+           <p className="muted" style={{ marginTop: 0 }}>
+             {me?.number ? `One of the first ${me.cap} people on Tasketra. ` : ""}
+-            {me?.since ? `Member since ${fmtDate(me.since)}. ` : ""}
++            {me?.since ? `Member since ${fmtMoment(me.since, null, { dayOnly: true })}. ` : ""}
+             Pro is free for you, forever.
+           </p>
+         </SoftCard>
+diff --git a/src/pages/Login.tsx b/src/pages/Login.tsx
+index 574fc7e..5845b21 100644
+--- a/src/pages/Login.tsx
++++ b/src/pages/Login.tsx
+@@ -5,6 +5,7 @@ import { useAuth } from "../lib/auth-context";
+ import { Wordmark } from "../components/Wordmark";
+ import { track } from "../lib/analytics";
+ import { rememberTrialIntent } from "../lib/trialIntent";
++import { markTimezoneFilled } from "../lib/timezoneNote";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ 
+ /** Which offer brought someone to sign up: the tasketra.com pricing buttons
+@@ -85,7 +86,10 @@ export default function Login() {
+     setBusy(true);
+     try {
+       if (mode === "login") {
+-        await api.login(email, password);
++        const res = await api.login(email, password);
++        // R4: remember a silent timezone fill so Account can show its
++        // one provenance line until the member saves a value.
++        if (res.timezoneFilled && res.user?.id) markTimezoneFilled(res.user.id);
+       } else {
+         await api.register(email, password, refCode);
+         track("signup_completed", source ? { plan, source } : { plan });
+diff --git a/src/pages/MyActivity.tsx b/src/pages/MyActivity.tsx
+index 216c8f0..8904c6d 100644
+--- a/src/pages/MyActivity.tsx
++++ b/src/pages/MyActivity.tsx
+@@ -4,20 +4,24 @@ import { AppSidebar } from "../components/AppSidebar";
+ import { api, type ActivityItem } from "../lib/api";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ import { PageHeader, SoftCard, AlignedList, ListGroupHead, ListRow } from "../components/ui";
+-import { localDateKey } from "../lib/today";
++import { addDays } from "../lib/today";
++import { dayKeyInZone, effectiveZone, fmtDay, fmtTime, todayKeyInZone, zoneAbbrev } from "../lib/format";
+ import { entityLabel } from "../lib/entityLabels";
+ 
+ const VERB: Record<string, string> = { created: "Created", updated: "Updated", deleted: "Deleted", restored: "Restored" };
+ const label = entityLabel;
+-const dayTitle = (iso: string, now: Date) => {
+-  const key = localDateKey(new Date(iso));
+-  if (key === localDateKey(now)) return "Today";
+-  const y = new Date(now); y.setDate(y.getDate() - 1);
+-  if (key === localDateKey(y)) return "Yesterday";
+-  const d = new Date(iso);
+-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
++// R4: the audit trail is grouped and timed in the viewer's STORED zone
++// (the effective zone), never the browser's — travelling no longer
++// re-dates history. The day heading names the zone once ("Oct 6, 2026 ·
++// EST"); "Today"/"Yesterday" stay, as day-key labels in the same zone.
++const dayTitle = (iso: string) => {
++  const key = dayKeyInZone(iso);
++  const today = todayKeyInZone();
++  if (key === today) return "Today";
++  if (key === addDays(today, -1)) return "Yesterday";
++  return `${fmtDay(key)} · ${zoneAbbrev(effectiveZone(), new Date(iso))}`;
+ };
+-const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
++const timeOf = (iso: string) => fmtTime(iso);
+ 
+ export default function MyActivity() {
+   useDocumentTitle("My activity");
+@@ -47,9 +51,8 @@ export default function MyActivity() {
+           <SoftCard className="ui-narrow">
+             <AlignedList label="Your recent activity">
+               {items.map((it, i) => {
+-                const now = new Date();
+-                const day = dayTitle(it.createdAt, now);
+-                const head = i === 0 || dayTitle(items[i - 1].createdAt, now) !== day;
++                const day = dayTitle(it.createdAt);
++                const head = i === 0 || dayTitle(items[i - 1].createdAt) !== day;
+                 return (
+                   <Fragment key={it.id}>
+                     {head && <ListGroupHead title={day} />}
+diff --git a/src/pages/PortfolioDecisions.tsx b/src/pages/PortfolioDecisions.tsx
+index 81c0983..11e5b61 100644
+--- a/src/pages/PortfolioDecisions.tsx
++++ b/src/pages/PortfolioDecisions.tsx
+@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
+ import { api, type PortfolioData, type PortfolioDecision } from "../lib/api";
+ import { AppSidebar } from "../components/AppSidebar";
+ import { useDocumentTitle } from "../lib/documentTitle";
+-import { fmtLocalDate } from "../lib/format";
++import { fmtDay } from "../lib/format";
+ import { decisionWaitWords } from "../lib/decisionWait";
+ 
+ // Decisions across every project (v164, Portfolio Command): the
+@@ -45,7 +45,7 @@ export default function PortfolioDecisions() {
+     const names = d.recipients.join(", ");
+     const waited = decisionWaitWords(d.createdAt);
+     const waitPart = waited === "asked today" ? "sent today" : waited;
+-    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtLocalDate(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
++    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtDay(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
+     navigator.clipboard.writeText(text).then(() => {
+       setNudgedId(d.id);
+       setTimeout(() => setNudgedId((cur) => (cur === d.id ? null : cur)), 2000);
+@@ -94,7 +94,7 @@ export default function PortfolioDecisions() {
+                 ) : (
+                   "Not sent to anyone yet — copy the link to ask."
+                 )}
+-                {d.deadline && <> · Needed by {fmtLocalDate(d.deadline)}</>}
++                {d.deadline && <> · Needed by {fmtDay(d.deadline)}</>}
+               </p>
+               <p className="muted" style={{ margin: "2px 0 0" }}>
+                 in <Link to={`/app/projects/${d.projectId}`}>{d.projectName}</Link>
+diff --git a/src/pages/ProjectHome.tsx b/src/pages/ProjectHome.tsx
+index 168250e..b034162 100644
+--- a/src/pages/ProjectHome.tsx
++++ b/src/pages/ProjectHome.tsx
+@@ -17,7 +17,8 @@ import { RaciTab } from "../components/RaciTab";
+ import { RiskMatrix } from "../components/RiskMatrix";
+ import { Drawer } from "../components/ItemDrawer";
+ import { tasksToICS, downloadICS } from "../lib/ics";
+-import { fmtDate, fmtDateTime, fmtLocalDate, fmtMoney, fmtPct, fmtRatio, fmtBytes } from "../lib/format";
++import { fmtDay, fmtMoment, fmtTaskDates, fmtMoney, fmtPct, fmtRatio, fmtBytes, todayKeyInZone } from "../lib/format";
++import { localDateKey } from "../lib/today";
+ import { capacityLevel, CAPACITY_LABEL, CAPACITY_PILL, type CapacityLevel } from "../lib/capacity";
+ import { useAuth } from "../lib/auth-context";
+ import { AppSidebar } from "../components/AppSidebar";
+@@ -368,7 +369,7 @@ export default function ProjectHome() {
+ 
+         {project && project.content_count === 0 && !project.last_activity_at && !onCalmHome && (
+           <div className="callout" role="note">
+-            <strong>Nothing here yet.</strong> This project was created {fmtDate(project.created_at)} and
++            <strong>Nothing here yet.</strong> This project was created {fmtMoment(project.created_at, null, { dayOnly: true })} and
+             nothing has been added to it — it hasn&apos;t been deleted or emptied. When you add tasks,
+             risks, issues, decisions, or documents, they&apos;ll show up here. If you were expecting to
+             find work in this project, it was most likely never saved here; check your other projects
+@@ -760,7 +761,7 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
+             <li key={i} className={`feed-item feed-${item.type}`}>
+               <div className="feed-item-head">
+                 <span className="feed-type">{feedLabel(item, user?.id)}</span>
+-                <span className="feed-ts">{fmtDateTime(item.ts)}</span>
++                <span className="feed-ts">{fmtMoment(item.ts)}</span>
+               </div>
+               {item.title && <div className="feed-title">{item.title}</div>}
+               <div className="feed-body">
+@@ -1222,7 +1223,7 @@ function TrashTab({ projectId }: { projectId: string }) {
+               key={`${item.entity_type}-${item.id}`}
+               title={item.title || "(untitled)"}
+               pill={<span className="pill pill-navy">{entityLabel(item.entity_type)}</span>}
+-              date={fmtLocalDate(item.deleted_at)}
++              date={fmtMoment(item.deleted_at, null, { dayOnly: true })}
+               dateLabel="Deleted"
+               actions={
+                 <button
+@@ -1695,7 +1696,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
+                           meta={<>{t.priority ? `${t.priority === "high" ? "High" : t.priority === "medium" ? "Medium" : "Low"} priority \u00b7 ` : ""}{taskOwnerLabel(t) || "No owner"}{parent ? ` \u00b7 Sub-task of ${parent.title}` : ""}{t.depends_on_count ? ` \u00b7 Waits on ${t.depends_on_count}` : ""}{t.blocks_count ? ` \u00b7 Blocks ${t.blocks_count}` : ""}</>}
+                           pill={phase ? <span className="pill pill-navy task-phase-pill" title={`Roadmap phase: ${phase.title}`}>{phase.title}</span> : null}
+                           flag={lateFlag(t.due_date, t.status !== "done")}
+-                          date={t.due_date ? fmtLocalDate(t.due_date) : null}
++                          date={fmtTaskDates(t)}
+                           dateLabel="Due"
+                           control={
+                             <select aria-label="Status"
+@@ -1784,7 +1785,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
+                   >
+                     {parent && <div className="kanban-parent muted">&#8627; {parent.title}</div>}
+                     <div>{t.title}</div>
+-                    <div className="muted">{taskOwnerLabel(t) || "unassigned"}{t.due_date ? ` · ${fmtLocalDate(t.due_date)}` : ""}</div>
++                    <div className="muted">{taskOwnerLabel(t) || "unassigned"}{fmtTaskDates(t) ? ` · ${fmtTaskDates(t)}` : ""}</div>
+                   </div>
+                 );
+               })}
+@@ -2003,13 +2004,13 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
+     return Math.round((toLocalDate(dateStr).getTime() - minDate.getTime()) / 86400000);
+   }
+ 
+-  const todayStr = new Date().toISOString().slice(0, 10);
++  const todayStr = todayKeyInZone();
+   const todayOffset = dayOffset(todayStr);
+ 
+   const weekTicks: { offset: number; label: string }[] = [];
+   for (let d = 0; d <= totalDays; d += 7) {
+     const tickDate = new Date(minDate.getTime() + d * 86400000);
+-    weekTicks.push({ offset: d, label: tickDate.toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
++    weekTicks.push({ offset: d, label: fmtDay(localDateKey(tickDate), { year: false }) });
+   }
+ 
+   return (
+@@ -2052,7 +2053,7 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
+                   <div
+                     className={`gantt-bar gantt-bar-${t.status}`}
+                     style={{ left, width }}
+-                    title={`${t.title}: ${fmtLocalDate(t.start_date || t.due_date)} → ${fmtLocalDate(t.due_date)}`}
++                    title={`${t.title}: ${fmtDay(t.start_date || t.due_date)} → ${fmtDay(t.due_date)}`}
+                   />
+                 </div>
+               );
+@@ -2329,7 +2330,7 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
+                 meta={<>{i.owner_name || "No owner"}{i.status === "resolved" && i.resolution ? ` \u00b7 Resolved: ${i.resolution}` : ""}</>}
+                 pill={<span className={`pill ${SEVERITY_PILL[i.severity]}`}>{SEVERITY_LABEL[i.severity]}</span>}
+                 flag={blocks > 0 ? { text: `Blocks ${blocks} ${blocks === 1 ? "task" : "tasks"}`, bad: i.status !== "resolved" } : null}
+-                date={fmtLocalDate(i.created_at)}
++                date={fmtMoment(i.created_at, null, { dayOnly: true })}
+                 dateLabel="Logged"
+                 control={
+                   <select aria-label="Status"
+@@ -2877,7 +2878,7 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
+                   </span>
+                 </>
+               }
+-              date={fmtLocalDate(r.created_at)}
++              date={fmtMoment(r.created_at, null, { dayOnly: true })}
+               dateLabel="Logged"
+               control={
+                 <select aria-label="Status"
+@@ -3191,7 +3192,7 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
+                 >
+                   <div>{a.statement}</div>
+                   <div className="muted">
+-                    {a.owner_name || "unassigned"}{a.check_by ? ` -- ${fmtLocalDate(a.check_by)}` : ""}
++                    {a.owner_name || "unassigned"}{a.check_by ? ` -- ${fmtDay(a.check_by)}` : ""}
+                   </div>
+                 </div>
+               ))}
+@@ -3233,7 +3234,7 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
+                 title={a.statement}
+                 meta={<>{a.owner_name || "No owner"}{a.notes ? ` \u00b7 ${a.notes}` : ""}</>}
+                 flag={lateFlag(a.check_by, a.status === "unconfirmed")}
+-                date={a.check_by ? fmtLocalDate(a.check_by) : null}
++                date={a.check_by ? fmtDay(a.check_by) : null}
+                 dateLabel="Check by"
+                 control={
+                   <select aria-label="Status"
+@@ -3453,7 +3454,7 @@ function DependenciesTab({ projectId }: { projectId: string }) {
+                   </span>
+                   <div>{d.title}</div>
+                   <div className="muted">
+-                    {d.owner_name || "unassigned"}{d.needed_by ? ` -- ${fmtLocalDate(d.needed_by)}` : ""}
++                    {d.owner_name || "unassigned"}{d.needed_by ? ` -- ${fmtDay(d.needed_by)}` : ""}
+                   </div>
+                 </div>
+               ))}
+@@ -3501,7 +3502,7 @@ function DependenciesTab({ projectId }: { projectId: string }) {
+                 meta={<>{d.owner_name || "No owner"}{d.description ? ` \u00b7 ${d.description}` : ""}</>}
+                 pill={<span className="pill pill-navy">{DEPENDENCY_DIRECTION_LABEL[d.direction]}</span>}
+                 flag={lateFlag(d.needed_by, d.status !== "resolved")}
+-                date={d.needed_by ? fmtLocalDate(d.needed_by) : null}
++                date={d.needed_by ? fmtDay(d.needed_by) : null}
+                 dateLabel="Needed by"
+                 control={
+                   <select aria-label="Status"
+@@ -3798,7 +3799,7 @@ function OkrsTab({ projectId }: { projectId: string }) {
+                     {o.description && <div className="muted" style={{ marginTop: 2 }}>{o.description}</div>}
+                     <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+                       {o.owner_name || "Unassigned"}
+-                      {o.target_date && <> &middot; Target {fmtLocalDate(o.target_date)}</>}
++                      {o.target_date && <> &middot; Target {fmtDay(o.target_date)}</>}
+                     </div>
+                   </div>
+                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+@@ -4409,14 +4410,14 @@ function ProcurementTab({ projectId }: { projectId: string }) {
+                       p.role,
+                       [p.vendor_category, p.vendor_subcategory].filter(Boolean).join(" \u203a ") || null,
+                       p.owner_name || "No owner",
+-                      p.start_date ? `From ${fmtLocalDate(p.start_date)}` : null,
++                      p.start_date ? `From ${fmtDay(p.start_date)}` : null,
+                       p.description,
+                     ].filter(Boolean).join(" \u00b7 ")}
+                   </>
+                 }
+                 pill={<span className="pill pill-navy">{PROCUREMENT_CATEGORY_LABEL[p.category]}</span>}
+                 flag={expiryFlag(p.end_date, p.status === "active" || p.status === "in_progress")}
+-                date={p.end_date ? fmtLocalDate(p.end_date) : null}
++                date={p.end_date ? fmtDay(p.end_date) : null}
+                 dateLabel="Ends"
+                 control={
+                   <select aria-label="Status"
+@@ -4496,7 +4497,11 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
+     e.preventDefault();
+     const value = Number(amount);
+     if (!desc.trim() || Number.isNaN(value) || value <= 0) return;
+-    await api.addCostEntry(projectId, desc.trim(), value, incurredDate || undefined);
++    // R4: no date picked means "today" in the MEMBER's zone, sent
++    // explicitly — the server's fallback day is UTC, which for an
++    // evening entry is already tomorrow (the costs DEFAULT CURRENT_DATE
++    // class). An explicit pick goes as picked.
++    await api.addCostEntry(projectId, desc.trim(), value, incurredDate || localDateKey(new Date()));
+     setDesc("");
+     setAmount("");
+     setIncurredDate("");
+@@ -4563,7 +4568,7 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
+ 
+       {baseline?.baseline && baseline.variance && (
+         <p className="baseline-note">
+-          Baseline locked {fmtDate(baseline.baseline.lockedAt)}: budget {fmtMoney(baseline.baseline.budget)}
++          Baseline locked {fmtMoment(baseline.baseline.lockedAt, null, { dayOnly: true })}: budget {fmtMoney(baseline.baseline.budget)}
+           {baseline.variance.budget.delta ? ` (now ${fmtMoney(baseline.variance.budget.current)}, ${baseline.variance.budget.delta > 0 ? "+" : "-"}${fmtMoney(Math.abs(baseline.variance.budget.delta))})` : ", unchanged"}.{" "}
+           <button type="button" className="view-banner-link" onClick={() => onOpenTab("roadmap")}>See what moved</button>
+         </p>
+@@ -4714,7 +4719,7 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
+               key={c.id}
+               title={c.description}
+               pill={<strong className="rg-amount">{fmtMoney(Number(c.amount))}</strong>}
+-              date={fmtLocalDate(c.incurred_date)}
++              date={fmtDay(c.incurred_date)}
+               dateLabel="Incurred"
+             />
+           ))}
+@@ -5361,7 +5366,7 @@ function MeetingsTab({ projectId }: { projectId: string }) {
+                   meta={m.action_items?.length ? `${m.action_items.filter((it) => it.done).length}/${m.action_items.length} action items done` : "No action items"}
+                   pill={<span className="pill pill-navy">{MEETING_TYPE_LABEL[m.meeting_type]}</span>}
+                   flag={open > 0 ? { text: `${open} open ${open === 1 ? "action" : "actions"}`, bad: true } : null}
+-                  date={fmtLocalDate(m.meeting_date)}
++                  date={fmtDay(m.meeting_date)}
+                   dateLabel="Held"
+                   actions={
+                     <>
+@@ -5574,7 +5579,7 @@ function DocumentsTab({ projectId }: { projectId: string }) {
+                 }
+                 meta={`${fmtBytes(doc.size_bytes)} \u00b7 ${doc.uploaded_by_email || "Unknown uploader"}`}
+                 pill={<span className="pill pill-navy">{ext}</span>}
+-                date={fmtDate(doc.created_at)}
++                date={fmtMoment(doc.created_at, null, { dayOnly: true })}
+                 dateLabel="Uploaded"
+                 actions={
+                   <>
+@@ -5967,7 +5972,7 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+     const names = (d.recipients ?? []).map((r) => r.name).join(", ");
+     const waited = daysAgo(d.created_at);
+     const waitPart = waited <= 0 ? "sent today" : `waiting ${waited} day${waited === 1 ? "" : "s"}`;
+-    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtLocalDate(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
++    const text = `Hi ${names}, a quick nudge on "${d.title}" (${waitPart}${d.deadline ? `, needed by ${fmtDay(d.deadline)}` : ""}). You can answer here, no account needed: ${url}`;
+     navigator.clipboard.writeText(text).then(() => {
+       setNudgedId(d.id);
+       setTimeout(() => setNudgedId((cur) => (cur === d.id ? null : cur)), 2000);
+@@ -6095,7 +6100,7 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+                 {d.recipients?.length
+                   ? <>Waiting on <strong>{d.recipients.map((r) => r.name).join(", ")}</strong> · {waitWords(d.created_at)}</>
+                   : "Not sent to anyone yet — copy the link to ask."}
+-                {d.deadline && <> · Needed by {fmtLocalDate(d.deadline)}</>}
++                {d.deadline && <> · Needed by {fmtDay(d.deadline)}</>}
+               </p>
+             )}
+             {d.context && <p className="muted">{d.context}</p>}
+@@ -6191,13 +6196,13 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+                   <>
+                     <strong>Decided:</strong> {d.chosen_option} · response by <strong>{d.responder_name}</strong>
+                     <br />
+-                    <span className="muted">Confirmed {fmtDateTime(d.outcome_confirmed_at)}</span>
++                    <span className="muted">Confirmed {fmtMoment(d.outcome_confirmed_at)}</span>
+                   </>
+                 ) : (
+                   <>
+                     <strong>Decided:</strong> {d.chosen_option} · decided by <strong>{d.responder_name}</strong>
+                     <br />
+-                    <span className="muted">{d.responded_at && fmtDateTime(d.responded_at)}</span>
++                    <span className="muted">{d.responded_at && fmtMoment(d.responded_at)}</span>
+                   </>
+                 )}
+               </div>
+@@ -6615,7 +6620,7 @@ type WorkloadRow = {
+ };
+ 
+ function computeWorkload(tasks: Task[]): WorkloadRow[] {
+-  const todayStr = new Date().toISOString().slice(0, 10);
++  const todayStr = todayKeyInZone();
+   const byOwner = new Map<string, Omit<WorkloadRow, "capacity">>();
+   let unassigned: Omit<WorkloadRow, "capacity"> | null = null;
+ 
+@@ -7138,7 +7143,7 @@ function ClosureTab({ projectId }: { projectId: string }) {
+           <div className="settings-card" style={{ borderColor: "var(--success)" }}>
+             <p className="settings-card-label">Closed</p>
+             <p style={{ marginBottom: 12 }}>
+-              This project was marked closed on {fmtDate(project.closed_at)}. Every tab, tool, and
++              This project was marked closed on {fmtMoment(project.closed_at, null, { dayOnly: true })}. Every tab, tool, and
+               record stays exactly as it was -- closing is just a status, not an archive or a lock.
+             </p>
+             {/* v163, Egg 9: closed with the full checklist done. The
+@@ -7302,7 +7307,7 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
+       <div className="export-header">
+         <div>
+           <h2>{projectName} · Weekly Status Report</h2>
+-          <p className="muted">Last 7 days, generated {fmtDateTime(report.generatedAt)}</p>
++          <p className="muted">Last 7 days, generated {fmtMoment(report.generatedAt)}</p>
+         </div>
+         <button className="btn btn-ghost no-print" onClick={() => window.print()} type="button">Print / Save as PDF</button>
+       </div>
+@@ -7354,7 +7359,7 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
+           <ul className="today-list">
+             {recentMeetings.map((m) => (
+               <li key={m.id}>
+-                {m.title} <span className="muted">· {MEETING_TYPE_LABEL[m.meeting_type]}{m.meeting_date ? ` · ${fmtLocalDate(m.meeting_date)}` : " · no date set"}</span>
++                {m.title} <span className="muted">· {MEETING_TYPE_LABEL[m.meeting_type]}{m.meeting_date ? ` · ${fmtDay(m.meeting_date)}` : " · no date set"}</span>
+               </li>
+             ))}
+             {recentMeetings.length === 0 && <li className="muted">No meetings logged this week.</li>}
+@@ -7376,7 +7381,7 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
+       <div className="today-section">
+         <h4>Tasks added this week ({tasksAdded.length})</h4>
+         <ul className="today-list">
+-          {tasksAdded.map((t) => <li key={t.id}>{t.title} <span className="muted">· {STATUS_LABEL[t.status as Task["status"]]}{t.due_date ? ` · due ${fmtLocalDate(t.due_date)}` : ""}{t.deleted_at ? " · since moved to Trash" : ""}</span></li>)}
++          {tasksAdded.map((t) => <li key={t.id}>{t.title} <span className="muted">· {STATUS_LABEL[t.status as Task["status"]]}{t.due_date ? ` · due ${fmtDay(t.due_date)}` : ""}{t.deleted_at ? " · since moved to Trash" : ""}</span></li>)}
+           {tasksAdded.length === 0 && <li className="muted">No new tasks this week.</li>}
+         </ul>
+       </div>
+@@ -7790,7 +7795,7 @@ function ExportTab({ projectId, projectName }: { projectId: string; projectName:
+           <h4>{d.title}</h4>
+           {d.context && <p>{d.context}</p>}
+           <p><strong>Decided:</strong> {d.chosen_option} · decided by <strong>{d.responder_name}</strong></p>
+-          <p className="muted">{d.responded_at && fmtDateTime(d.responded_at)}</p>
++          <p className="muted">{d.responded_at && fmtMoment(d.responded_at)}</p>
+         </div>
+       ))}
+       {decisions.length === 0 && <p className="muted">No decisions decided yet.</p>}
+diff --git a/src/pages/RaciPrint.tsx b/src/pages/RaciPrint.tsx
+index caee976..5dfb480 100644
+--- a/src/pages/RaciPrint.tsx
++++ b/src/pages/RaciPrint.tsx
+@@ -5,7 +5,7 @@ import { Wordmark } from "../components/Wordmark";
+ import { RaciDocument } from "../components/RaciDocument";
+ import { ShareBox } from "../components/ShareBox";
+ import { useDocumentTitle } from "../lib/documentTitle";
+-import { fmtLongDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ 
+ // Signed-in printable RACI page. Anyone with project access can print it;
+ // only the owner sees the share-link controls.
+@@ -48,7 +48,7 @@ export default function RaciPrint() {
+         rows={data.rows}
+         people={data.people}
+         assignments={data.assignments}
+-        dateLabel={fmtLongDate(new Date().toISOString())}
++        dateLabel={fmtMoment(new Date().toISOString(), null, { dayOnly: true, long: true })}
+       />
+     </main>
+   );
+diff --git a/src/pages/RiskPrint.tsx b/src/pages/RiskPrint.tsx
+index bcbdf09..83700ab 100644
+--- a/src/pages/RiskPrint.tsx
++++ b/src/pages/RiskPrint.tsx
+@@ -5,7 +5,7 @@ import { Wordmark } from "../components/Wordmark";
+ import { RiskDocument } from "../components/RiskDocument";
+ import { ShareBox } from "../components/ShareBox";
+ import { useDocumentTitle } from "../lib/documentTitle";
+-import { fmtLongDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ 
+ // Signed-in printable risk page. Anyone with project access can print it;
+ // only the owner sees the share-link controls.
+@@ -52,7 +52,7 @@ export default function RiskPrint() {
+       <RiskDocument
+         projectName={project.name}
+         risks={shown}
+-        dateLabel={fmtLongDate(new Date().toISOString())}
++        dateLabel={fmtMoment(new Date().toISOString(), null, { dayOnly: true, long: true })}
+       />
+     </main>
+   );
+diff --git a/src/pages/SharePublic.tsx b/src/pages/SharePublic.tsx
+index 27646b4..20ef507 100644
+--- a/src/pages/SharePublic.tsx
++++ b/src/pages/SharePublic.tsx
+@@ -7,7 +7,7 @@ import { RiskDocument } from "../components/RiskDocument";
+ import { SnapshotDocument } from "../components/SnapshotDocument";
+ import { RaciDocument } from "../components/RaciDocument";
+ import { useDocumentTitle } from "../lib/documentTitle";
+-import { fmtLongDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ 
+ // Public, read-only view of a shared document. Works for any signed-out
+ // visitor; the server only returns it while the owner's link is active.
+@@ -31,7 +31,10 @@ export default function SharePublic() {
+     api.getSharedDocument(token).then(setData).catch((e) => setError(e.message));
+   }, [token]);
+ 
+-  const dateLabel = `As of ${fmtLongDate(new Date().toISOString())}`;
++  // R4: the shared page reads in the project OWNER's stored timezone,
++  // labelled — a stakeholder in another zone sees the owner's day, not
++  // their own browser's, so the page matches the owner's record.
++  const dateLabel = `As of ${fmtMoment(new Date().toISOString(), data?.ownerTimezone, { dayOnly: true, long: true })}`;
+ 
+   return (
+     <main className="public-roadmap share-public">
+@@ -50,7 +53,7 @@ export default function SharePublic() {
+       ) : (
+         <>
+           {data.kind === "snapshot" ? (
+-            <SnapshotDocument projectName={data.project.name} snapshot={data.snapshot} dateLabel={dateLabel} />
++            <SnapshotDocument projectName={data.project.name} snapshot={data.snapshot} dateLabel={dateLabel} momentZone={data.ownerTimezone} />
+           ) : data.kind === "raci" ? (
+             <RaciDocument projectName={data.project.name} rows={data.rows} people={data.people} assignments={data.assignments} dateLabel={dateLabel} />
+           ) : (
+diff --git a/src/pages/SnapshotPrint.tsx b/src/pages/SnapshotPrint.tsx
+index 3c38b2c..3513c7b 100644
+--- a/src/pages/SnapshotPrint.tsx
++++ b/src/pages/SnapshotPrint.tsx
+@@ -5,7 +5,7 @@ import { Wordmark } from "../components/Wordmark";
+ import { ShareBox } from "../components/ShareBox";
+ import { SnapshotDocument } from "../components/SnapshotDocument";
+ import { useDocumentTitle } from "../lib/documentTitle";
+-import { fmtLongDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ import { workGroups, plannedWindow } from "../lib/workGroups";
+ import { sortRisks } from "../lib/riskExposure";
+ import { daysBetween } from "../lib/calendarItems";
+@@ -141,7 +141,7 @@ export default function SnapshotPrint() {
+       <SnapshotDocument
+         projectName={project.name}
+         snapshot={snapshot}
+-        dateLabel={`As of ${fmtLongDate(new Date().toISOString())}`}
++        dateLabel={`As of ${fmtMoment(new Date().toISOString(), null, { dayOnly: true, long: true })}`}
+       />
+     </main>
+   );
+diff --git a/src/pages/StakeholderPrint.tsx b/src/pages/StakeholderPrint.tsx
+index 2a0d4f7..114f10e 100644
+--- a/src/pages/StakeholderPrint.tsx
++++ b/src/pages/StakeholderPrint.tsx
+@@ -4,7 +4,7 @@ import { api, type Project, type Stakeholder } from "../lib/api";
+ import { Wordmark } from "../components/Wordmark";
+ import { StakeholderGrid } from "../components/StakeholderGrid";
+ import { useDocumentTitle } from "../lib/documentTitle";
+-import { fmtLongDate } from "../lib/format";
++import { fmtMoment } from "../lib/format";
+ 
+ // Signed-in printable Power / Interest grid. There is deliberately no public
+ // share link: it lists people by name, and a stakeholder register is often
+@@ -38,7 +38,7 @@ export default function StakeholderPrint() {
+         <header className="risk-doc-head">
+           <p className="muted risk-doc-kicker">Stakeholder power / interest grid</p>
+           <h1>{project.name}</h1>
+-          <p className="muted">{fmtLongDate(new Date().toISOString())}</p>
++          <p className="muted">{fmtMoment(new Date().toISOString(), null, { dayOnly: true, long: true })}</p>
+         </header>
+         <StakeholderGrid stakeholders={people} />
+       </article>
+diff --git a/src/pages/Today.tsx b/src/pages/Today.tsx
+index 209a190..232a85d 100644
+--- a/src/pages/Today.tsx
++++ b/src/pages/Today.tsx
+@@ -8,7 +8,7 @@ import { api, type MyTodayData, type PortfolioData, type PortfolioProjectSummary
+ import { useAuth } from "../lib/auth-context";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ import { announce } from "../lib/announce";
+-import { fmtDate, fmtLocalDate } from "../lib/format";
++import { fmtDay, fmtDayWithWeekday, fmtMoment, todayKeyInZone } from "../lib/format";
+ import {
+   addDays,
+   bucketTasks,
+@@ -17,7 +17,6 @@ import {
+   greeting,
+   isAfterHours,
+   isMineOrUnassigned,
+-  localDateKey,
+   pickJumpProject,
+   startHere,
+   weekendMode,
+@@ -33,8 +32,6 @@ const HEALTH_PILL: Record<PortfolioProjectSummary["health"], string> = {
+   off_track: "pill-red",
+ };
+ 
+-const WEEKDAY_FMT: Intl.DateTimeFormatOptions = { weekday: "long", month: "short", day: "numeric" };
+-
+ export default function Today() {
+   useDocumentTitle("Today");
+   const { user } = useAuth();
+@@ -52,7 +49,9 @@ export default function Today() {
+   const [copied, setCopied] = useState(false);
+ 
+   const now = new Date();
+-  const todayKey = localDateKey(now);
++  // R4: Today buckets against the viewer's stored-zone day (the
++  // effective zone), so the page and the engine share one "today".
++  const todayKey = todayKeyInZone();
+   const tomorrowKey = addDays(todayKey, 1);
+ 
+   const load = useCallback(() => {
+@@ -143,7 +142,7 @@ export default function Today() {
+       const project = projectsForAdd.find((p) => p.id === newProject);
+       setTasks((ts) => [{
+         id: task.id, title: task.title, status: task.status, owner_name: task.owner_name,
+-        due_date: task.due_date ?? todayKey, project_id: newProject, project_name: project?.name ?? "",
++        due_date: task.due_date ?? todayKey, start_date: task.start_date ?? null, project_id: newProject, project_name: project?.name ?? "",
+         project_stage: portfolio?.projects.find((p) => p.id === newProject)?.stage ?? "",
+       }, ...ts]);
+       setNewTitle("");
+@@ -193,7 +192,7 @@ export default function Today() {
+   const jumpProject = useMemo(() => pickJumpProject(projectList), [projectList]);
+ 
+   const firstName = (user?.display_name ?? "").trim().split(/\s+/)[0];
+-  const openCount = buckets.overdue.length + buckets.today.length + buckets.week.length;
++  const openCount = buckets.overdue.length + buckets.today.length + buckets.starting.length + buckets.week.length;
+   const loaded = data !== null;
+   // v159 (F-06): when every open task has no owner, the header says so in
+   // words and points at the assign path, instead of a bare count of work
+@@ -226,6 +225,7 @@ export default function Today() {
+             {t.project_name}
+             {t.status === "blocked" && " · Blocked"}
+             {mine ? "" : t.owner_name ? ` · ${t.owner_name}` : ""}
++            {!t.due_date && t.start_date ? ` · Starts ${fmtDay(t.start_date)}` : ""}
+           </span>
+         </div>
+         <label className={`tw-date${late ? " late" : ""}${t.due_date ? "" : " nodate"}`}>
+@@ -269,11 +269,11 @@ export default function Today() {
+                 : loaded
+                 ? allUnassigned
+                   ? <>
+-                      {`${tasks.length} open ${tasks.length === 1 ? "task" : "tasks"}, none assigned yet · ${buckets.overdue.length} overdue · ${now.toLocaleDateString(undefined, WEEKDAY_FMT)} `}
++                      {`${tasks.length} open ${tasks.length === 1 ? "task" : "tasks"}, none assigned yet · ${buckets.overdue.length} overdue · ${fmtDayWithWeekday(todayKey)} `}
+                       <Link to="/app/projects">Assign owners in each project's Tasks tab</Link>
+                       {weekend ? " · Weekend mode: nothing due until Monday." : ""}
+                     </>
+-                  : `${openCount} open for you · ${buckets.overdue.length} overdue · ${now.toLocaleDateString(undefined, WEEKDAY_FMT)}${weekend ? " · Weekend mode: nothing due until Monday." : ""}`
++                  : `${openCount} open for you · ${buckets.overdue.length} overdue · ${fmtDayWithWeekday(todayKey)}${weekend ? " · Weekend mode: nothing due until Monday." : ""}`
+                 : "Loading your tasks..."}
+             </p>
+           </div>
+@@ -334,12 +334,16 @@ export default function Today() {
+                     )}
+                   </div>
+                 </section>
+-              ) : (
++              ) : buckets.starting.length === 0 ? (
++                // R4 (plan §3.4 S5): "Your day is clear" may only be
++                // asserted when overdue, due-today, starting-today AND
++                // waiting are all empty — focus being null already covers
++                // overdue/due-today/waiting, so starting is the last gate.
+                 <section className="tw-clear" aria-label="Your day is clear">
+                   <h2>Your day is clear</h2>
+                   <p className="muted">Nothing is overdue or due today. {buckets.week.length > 0 ? "Plan ahead from This week below, or add a task." : "Add a task below, or open a project to plan ahead."}</p>
+                 </section>
+-              )}
++              ) : null}
+ 
+               {projectsForAdd.length > 0 && (
+                 <form className="tw-add" onSubmit={addTask}>
+@@ -389,8 +393,9 @@ export default function Today() {
+               <div className="tw-card">
+                 {renderGroup("Overdue", buckets.overdue, "oldest first")}
+                 {renderGroup("Due today", buckets.today)}
++                {renderGroup("Starting today", buckets.starting)}
+                 {renderGroup("This week", buckets.week)}
+-                {openCount === 0 && buckets.later.length === 0 && buckets.waiting.length === 0 && (
++                {openCount === 0 && buckets.starting.length === 0 && buckets.later.length === 0 && buckets.waiting.length === 0 && (
+                   <p className="muted">No open tasks here.</p>
+                 )}
+                 {buckets.later.length > 0 && (
+@@ -452,7 +457,7 @@ export default function Today() {
+                       {portfolio.upcomingMilestones.slice(0, 4).map((m) => (
+                         <li key={m.id} className="tw-rail-row">
+                           <Link to={`/app/projects/${m.projectId}?tab=roadmap`}>{m.title}</Link>
+-                          <span className="muted tw-row-meta">{m.projectName} &middot; <span className="tw-nowrap">{fmtLocalDate(m.date)}</span></span>
++                          <span className="muted tw-row-meta">{m.projectName} &middot; <span className="tw-nowrap">{fmtDay(m.date)}</span></span>
+                         </li>
+                       ))}
+                     </ul>
+@@ -473,7 +478,7 @@ export default function Today() {
+                           <span className="tw-rail-name">
+                             <Link to={`/app/projects/${p.id}`}>{p.name}</Link>
+                             {!p.closed_at && (
+-                              <span className="muted tw-row-meta">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
++                              <span className="muted tw-row-meta">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}</span>
+                             )}
+                           </span>
+                           {p.closed_at ? (
+diff --git a/src/pages/project/ComplianceTab.tsx b/src/pages/project/ComplianceTab.tsx
+index 2626657..a2f587a 100644
+--- a/src/pages/project/ComplianceTab.tsx
++++ b/src/pages/project/ComplianceTab.tsx
+@@ -9,7 +9,7 @@ import { useConfirm } from "../../components/ConfirmDialog";
+ import { RegisterRow } from "../../components/ui";
+ import { StatCards, StatCard, HowItWorks, TeachEmpty } from "../../components/Layered";
+ import { announce } from "../../lib/announce";
+-import { fmtLocalDate } from "../../lib/format";
++import { fmtDay } from "../../lib/format";
+ import { expiryFlag } from "../../lib/rowFlags";
+ 
+ const COMPLIANCE_CATEGORY_LABEL: Record<ComplianceItem["category"], string> = {
+@@ -203,7 +203,7 @@ export function ComplianceTab({ projectId }: { projectId: string }) {
+                     {COMPLIANCE_CATEGORY_LABEL[c.category]}
+                   </span>
+                   <div>{c.title}</div>
+-                  <div className="muted">{c.owner_name || "unassigned"}{c.due_date ? ` -- due ${fmtLocalDate(c.due_date)}` : ""}</div>
++                  <div className="muted">{c.owner_name || "unassigned"}{c.due_date ? ` -- due ${fmtDay(c.due_date)}` : ""}</div>
+                 </div>
+               ))}
+               {items.filter((c) => c.status === status).length === 0 && (
+@@ -250,7 +250,7 @@ export function ComplianceTab({ projectId }: { projectId: string }) {
+                 meta={<>{c.owner_name || "No owner"}{c.description ? ` \u00b7 ${c.description}` : ""}</>}
+                 pill={<span className="pill pill-navy">{COMPLIANCE_CATEGORY_LABEL[c.category]}</span>}
+                 flag={expiryFlag(c.due_date, c.status !== "compliant")}
+-                date={c.due_date ? fmtLocalDate(c.due_date) : null}
++                date={c.due_date ? fmtDay(c.due_date) : null}
+                 dateLabel="Due"
+                 control={
+                   <select aria-label="Status"

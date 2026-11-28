@@ -19,7 +19,7 @@ import { DashboardCalendar } from "../components/DashboardCalendar";
 import { monthRange, shiftMonth, daysBetween } from "../lib/calendarItems";
 import { ResizableTable } from "../components/ResizableTable";
 import { useAuth } from "../lib/auth-context";
-import { fmtDate, fmtDateTime, fmtLocalDate } from "../lib/format";
+import { fmtDay, fmtDayWithWeekday, fmtMoment, todayKeyInZone } from "../lib/format";
 import { shouldShowHubTip, HUB_TIP_STORAGE_KEY } from "../lib/hubTip";
 import { useDelight } from "../lib/delight";
 import { FirstRunScreen, type FirstRunChoice } from "../components/FirstRun";
@@ -431,7 +431,7 @@ function PortfolioOverview({ data, wide, glance, filtersActive, onClearFilters }
                       <>
                         <span className={`pill ${HEALTH_PILL[p.health]}`}>{HEALTH_LABEL[p.health]}</span>
                         {!p.closed_at && (
-                          <span className="dash-stated muted">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
+                          <span className="dash-stated muted">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}</span>
                         )}
                         {p.escalations.length > 0 && (
                           <span className="pill pill-red escalate-pill" title={p.escalations.join(". ")}>Needs escalation</span>
@@ -501,7 +501,7 @@ function PortfolioOverview({ data, wide, glance, filtersActive, onClearFilters }
             <ul className="dash-ms-list">
               {milestones.map((m) => (
                 <li key={m.id} className="dash-ms-row">
-                  <span className="dash-ms-date">{fmtLocalDate(m.date)}</span>
+                  <span className="dash-ms-date">{fmtDay(m.date)}</span>
                   <span className="dash-ms-title">{m.title}</span>
                   <Link to={`/app/projects/${m.projectId}`} className="dash-ms-project">{m.projectName}</Link>
                 </li>
@@ -952,13 +952,13 @@ export default function Dashboard() {
         // (`health`); the stated check-in status rides as line 2's
         // attributed, dated quote — never as the pill, never in the
         // sort or the filters.
-        stated: s2 ? statedLine(s2, { isOwner: p.is_owner !== false, formatDate: fmtDate }) : null,
+        stated: s2 ? statedLine(s2, { isOwner: p.is_owner !== false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) }) : null,
         name: p.name,
         overdueTasks: s2?.overdueTasks ?? 0,
         total,
         done,
         pct: total > 0 ? Math.round((done / total) * 100) : 0,
-        reason: p.closed_at ? `Closed ${fmtDate(p.closed_at)}` : s2 ? projectReason(s2, p.open_decisions ?? 0) : "Loading details...",
+        reason: p.closed_at ? `Closed ${fmtMoment(p.closed_at, null, { dayOnly: true })}` : s2 ? projectReason(s2, p.open_decisions ?? 0) : "Loading details...",
         // v158: when the reason IS the stage checklist's next step, it
         // links straight to the tab that completes it.
         reasonTab: (() => {
@@ -995,7 +995,7 @@ export default function Dashboard() {
     : projects.length === 0
     ? "No projects yet"
     : [
-        new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }),
+        fmtDayWithWeekday(todayKeyInZone()),
         // R3 (plan §2.3 C4): no derived status sentences — the morning
         // line used to claim "all on track" whenever the attention count
         // was zero, a status claim no engine verdict backed. It now
@@ -1023,7 +1023,7 @@ export default function Dashboard() {
             {deletedProjects.map((p) => (
               <tr key={p.id}>
                 <td>{p.name}</td>
-                <td className="muted">{fmtDateTime(p.deleted_at)}</td>
+                <td className="muted">{fmtMoment(p.deleted_at)}</td>
                 <td className="row-actions">
                   <button
                     className="btn-link"
@@ -1270,10 +1270,10 @@ export default function Dashboard() {
                       )}
                       <span className="pw-activity muted">
                         {r.project.last_activity_at
-                          ? `Last activity ${fmtDate(r.project.last_activity_at)}`
+                          ? `Last activity ${fmtMoment(r.project.last_activity_at, null, { dayOnly: true })}`
                           : (r.project.content_count ?? 0) > 0
-                            ? `Created ${fmtDate(r.project.created_at)}`
-                            : `Created ${fmtDate(r.project.created_at)} · Nothing added yet`}
+                            ? `Created ${fmtMoment(r.project.created_at, null, { dayOnly: true })}`
+                            : `Created ${fmtMoment(r.project.created_at, null, { dayOnly: true })} · Nothing added yet`}
                       </span>
                     </div>
                     <div className="pw-meta">

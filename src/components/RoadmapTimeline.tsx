@@ -2,7 +2,8 @@ import { useRef } from "react";
 import type { RoadmapItem } from "../lib/api";
 import { useIsScrollable } from "../lib/scrollRegion";
 import { phaseProgress } from "../lib/phaseProgress";
-import { fmtLocalDate } from "../lib/format";
+import { fmtDay, fmtMonthYear, todayKeyInZone } from "../lib/format";
+import { localDateKey } from "../lib/today";
 
 // Shared between the owner-facing Roadmap tab (ProjectHome.tsx) and the
 // public read-only share page (RoadmapPublic.tsx) so the two views can never
@@ -35,7 +36,7 @@ function toLocalDate(d: string): Date {
 
 export function fmtRoadmapDate(d: string | null): string {
   if (!d) return "--";
-  return fmtLocalDate(d);
+  return fmtDay(d);
 }
 
 // A marker (no end date, e.g. most milestones) now draws a visible label,
@@ -148,13 +149,13 @@ export function RoadmapTimeline({
     return Math.round((toLocalDate(dateStr).getTime() - minDate.getTime()) / 86400000);
   }
 
-  const todayOffset = dayOffset(new Date().toISOString().slice(0, 10));
+  const todayOffset = dayOffset(todayKeyInZone());
 
   const monthTicks: { offset: number; label: string }[] = [];
   const cursor = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
   while (cursor.getTime() <= maxDate.getTime()) {
     const offset = Math.round((cursor.getTime() - minDate.getTime()) / 86400000);
-    monthTicks.push({ offset, label: cursor.toLocaleDateString(undefined, { month: "short", year: "numeric" }) });
+    monthTicks.push({ offset, label: fmtMonthYear(localDateKey(cursor)) });
     cursor.setMonth(cursor.getMonth() + 1);
   }
 

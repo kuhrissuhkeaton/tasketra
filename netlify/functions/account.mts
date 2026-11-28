@@ -9,6 +9,7 @@ import { checkNewEmail } from "../lib/signupEmail.ts";
 import { checkRateLimit } from "../lib/rate-limit.ts";
 import { isEmailVerified, issueVerificationEmail } from "../lib/emailVerification.ts";
 import { pgErrorCode } from "../lib/pgError.ts";
+import { isValidTimeZone } from "../lib/format.ts";
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
@@ -88,7 +89,19 @@ export default withSentry(async (req: Request) => {
     // column untouched.
     const displayName = typeof body?.displayName === "string" ? body.displayName.trim().slice(0, 100) : null;
     const jobTitle = typeof body?.jobTitle === "string" ? body.jobTitle.trim().slice(0, 100) : null;
-    const timezone = typeof body?.timezone === "string" ? body.timezone.trim().slice(0, 100) : null;
+    // R4 (plan §3.3 T6): a timezone write must be a real IANA zone. An
+    // invalid one is rejected outright and the stored value is kept —
+    // before R4 any string up to 100 chars was stored, and every date
+    // rule downstream silently fell back to UTC for that member. An
+    // empty string means "no change" (the Account select only sends it
+    // while the zone is genuinely unset), never a stored empty value.
+    const rawTimezone = typeof body?.timezone === "string" ? body.timezone.trim() : null;
+    if (rawTimezone) {
+      if (!isValidTimeZone(rawTimezone)) {
+        return json({ error: "That timezone isn't one we recognize. Pick from the list and try again." }, { status: 400 });
+      }
+    }
+    const timezone = rawTimezone || null;
 
     const [user] = await database.sql`
       UPDATE users SET

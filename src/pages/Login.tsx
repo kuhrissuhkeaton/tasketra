@@ -5,6 +5,7 @@ import { useAuth } from "../lib/auth-context";
 import { Wordmark } from "../components/Wordmark";
 import { track } from "../lib/analytics";
 import { rememberTrialIntent } from "../lib/trialIntent";
+import { markTimezoneFilled } from "../lib/timezoneNote";
 import { useDocumentTitle } from "../lib/documentTitle";
 
 /** Which offer brought someone to sign up: the tasketra.com pricing buttons
@@ -85,7 +86,10 @@ export default function Login() {
     setBusy(true);
     try {
       if (mode === "login") {
-        await api.login(email, password);
+        const res = await api.login(email, password);
+        // R4: remember a silent timezone fill so Account can show its
+        // one provenance line until the member saves a value.
+        if (res.timezoneFilled && res.user?.id) markTimezoneFilled(res.user.id);
       } else {
         await api.register(email, password, refCode);
         track("signup_completed", source ? { plan, source } : { plan });

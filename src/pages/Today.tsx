@@ -8,7 +8,7 @@ import { api, type MyTodayData, type PortfolioData, type PortfolioProjectSummary
 import { useAuth } from "../lib/auth-context";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { announce } from "../lib/announce";
-import { fmtDate, fmtLocalDate } from "../lib/format";
+import { fmtDay, fmtDayWithWeekday, fmtMoment, todayKeyInZone } from "../lib/format";
 import {
   addDays,
   bucketTasks,
@@ -17,7 +17,6 @@ import {
   greeting,
   isAfterHours,
   isMineOrUnassigned,
-  localDateKey,
   pickJumpProject,
   startHere,
   weekendMode,
@@ -32,8 +31,6 @@ const HEALTH_PILL: Record<PortfolioProjectSummary["health"], string> = {
   at_risk: "pill-gold",
   off_track: "pill-red",
 };
-
-const WEEKDAY_FMT: Intl.DateTimeFormatOptions = { weekday: "long", month: "short", day: "numeric" };
 
 export default function Today() {
   useDocumentTitle("Today");
@@ -52,7 +49,9 @@ export default function Today() {
   const [copied, setCopied] = useState(false);
 
   const now = new Date();
-  const todayKey = localDateKey(now);
+  // R4: Today buckets against the viewer's stored-zone day (the
+  // effective zone), so the page and the engine share one "today".
+  const todayKey = todayKeyInZone();
   const tomorrowKey = addDays(todayKey, 1);
 
   const load = useCallback(() => {
@@ -143,7 +142,7 @@ export default function Today() {
       const project = projectsForAdd.find((p) => p.id === newProject);
       setTasks((ts) => [{
         id: task.id, title: task.title, status: task.status, owner_name: task.owner_name,
-        due_date: task.due_date ?? todayKey, project_id: newProject, project_name: project?.name ?? "",
+        due_date: task.due_date ?? todayKey, start_date: task.start_date ?? null, project_id: newProject, project_name: project?.name ?? "",
         project_stage: portfolio?.projects.find((p) => p.id === newProject)?.stage ?? "",
       }, ...ts]);
       setNewTitle("");
@@ -193,7 +192,7 @@ export default function Today() {
   const jumpProject = useMemo(() => pickJumpProject(projectList), [projectList]);
 
   const firstName = (user?.display_name ?? "").trim().split(/\s+/)[0];
-  const openCount = buckets.overdue.length + buckets.today.length + buckets.week.length;
+  const openCount = buckets.overdue.length + buckets.today.length + buckets.starting.length + buckets.week.length;
   const loaded = data !== null;
   // v159 (F-06): when every open task has no owner, the header says so in
   // words and points at the assign path, instead of a bare count of work
@@ -226,6 +225,7 @@ export default function Today() {
             {t.project_name}
             {t.status === "blocked" && " · Blocked"}
             {mine ? "" : t.owner_name ? ` · ${t.owner_name}` : ""}
+            {!t.due_date && t.start_date ? ` · Starts ${fmtDay(t.start_date)}` : ""}
           </span>
         </div>
         <label className={`tw-date${late ? " late" : ""}${t.due_date ? "" : " nodate"}`}>
@@ -269,11 +269,11 @@ export default function Today() {
                 : loaded
                 ? allUnassigned
                   ? <>
-                      {`${tasks.length} open ${tasks.length === 1 ? "task" : "tasks"}, none assigned yet · ${buckets.overdue.length} overdue · ${now.toLocaleDateString(undefined, WEEKDAY_FMT)} `}
+                      {`${tasks.length} open ${tasks.length === 1 ? "task" : "tasks"}, none assigned yet · ${buckets.overdue.length} overdue · ${fmtDayWithWeekday(todayKey)} `}
                       <Link to="/app/projects">Assign owners in each project's Tasks tab</Link>
                       {weekend ? " · Weekend mode: nothing due until Monday." : ""}
                     </>
-                  : `${openCount} open for you · ${buckets.overdue.length} overdue · ${now.toLocaleDateString(undefined, WEEKDAY_FMT)}${weekend ? " · Weekend mode: nothing due until Monday." : ""}`
+                  : `${openCount} open for you · ${buckets.overdue.length} overdue · ${fmtDayWithWeekday(todayKey)}${weekend ? " · Weekend mode: nothing due until Monday." : ""}`
                 : "Loading your tasks..."}
             </p>
           </div>
@@ -334,12 +334,16 @@ export default function Today() {
                     )}
                   </div>
                 </section>
-              ) : (
+              ) : buckets.starting.length === 0 ? (
+                // R4 (plan §3.4 S5): "Your day is clear" may only be
+                // asserted when overdue, due-today, starting-today AND
+                // waiting are all empty — focus being null already covers
+                // overdue/due-today/waiting, so starting is the last gate.
                 <section className="tw-clear" aria-label="Your day is clear">
                   <h2>Your day is clear</h2>
                   <p className="muted">Nothing is overdue or due today. {buckets.week.length > 0 ? "Plan ahead from This week below, or add a task." : "Add a task below, or open a project to plan ahead."}</p>
                 </section>
-              )}
+              ) : null}
 
               {projectsForAdd.length > 0 && (
                 <form className="tw-add" onSubmit={addTask}>
@@ -389,8 +393,9 @@ export default function Today() {
               <div className="tw-card">
                 {renderGroup("Overdue", buckets.overdue, "oldest first")}
                 {renderGroup("Due today", buckets.today)}
+                {renderGroup("Starting today", buckets.starting)}
                 {renderGroup("This week", buckets.week)}
-                {openCount === 0 && buckets.later.length === 0 && buckets.waiting.length === 0 && (
+                {openCount === 0 && buckets.starting.length === 0 && buckets.later.length === 0 && buckets.waiting.length === 0 && (
                   <p className="muted">No open tasks here.</p>
                 )}
                 {buckets.later.length > 0 && (
@@ -452,7 +457,7 @@ export default function Today() {
                       {portfolio.upcomingMilestones.slice(0, 4).map((m) => (
                         <li key={m.id} className="tw-rail-row">
                           <Link to={`/app/projects/${m.projectId}?tab=roadmap`}>{m.title}</Link>
-                          <span className="muted tw-row-meta">{m.projectName} &middot; <span className="tw-nowrap">{fmtLocalDate(m.date)}</span></span>
+                          <span className="muted tw-row-meta">{m.projectName} &middot; <span className="tw-nowrap">{fmtDay(m.date)}</span></span>
                         </li>
                       ))}
                     </ul>
@@ -473,7 +478,7 @@ export default function Today() {
                           <span className="tw-rail-name">
                             <Link to={`/app/projects/${p.id}`}>{p.name}</Link>
                             {!p.closed_at && (
-                              <span className="muted tw-row-meta">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
+                              <span className="muted tw-row-meta">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}</span>
                             )}
                           </span>
                           {p.closed_at ? (
