@@ -1,13 +1,27 @@
-// One plain-language line saying why a project is (or isn't) healthy, built only
-// from signals the portfolio rollup already returns. No new scoring: it reads the
-// same fields buildNeedsAttention and projectHealth already use. The Projects list
-// uses it today; the in-project health strip can reuse it later.
+// One plain-language line saying why a project is (or isn't) healthy.
+// R3 (plan §2.3 C3): the health parts are built ONLY from the engine's
+// reason codes on the payload (p.healthReasons, phrased by
+// healthLabels.healthReasonPhrase) — never re-derived from raw counts
+// here, so this line can never disagree with the pill it sits beside.
+// The non-health parts (an escalation flag, decisions waiting) are
+// attention signals from the same payload, kept as before.
 
 import type { PortfolioProjectSummary } from "./api";
+import { healthReasonPhrase, type HealthReasonCode } from "./healthLabels";
 
 type Health = PortfolioProjectSummary["health"];
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** Where each engine reason is fixed, for surfaces that link reason
+ *  parts to tabs. Objectives have no single tab (they live on Home), so
+ *  objective reasons render as plain text. */
+const REASON_TAB: Partial<Record<HealthReasonCode, string>> = {
+  overdue_tasks: "tasks",
+  high_issues: "issues",
+  high_risks: "risks",
+  budget_behind: "budget",
+};
 
 export type ReasonPart = { text: string; tab?: string; nextUp?: boolean };
 
@@ -25,9 +39,10 @@ const STAGE_LABEL: Record<PortfolioProjectSummary["stage"], string> = {
 export function projectReasonParts(p: PortfolioProjectSummary, openDecisions = 0): ReasonPart[] {
   const parts: ReasonPart[] = [];
   if (p.escalations.length > 0) parts.push({ text: "Needs escalation", tab: "team" });
-  if (p.overdueTasks > 0) parts.push({ text: `${p.overdueTasks} ${plural(p.overdueTasks, "task", "tasks")} overdue`, tab: "tasks" });
-  if (p.highIssues > 0) parts.push({ text: `${p.highIssues} high or critical ${plural(p.highIssues, "issue", "issues")}`, tab: "issues" });
-  if (p.highRisks > 0) parts.push({ text: `${p.highRisks} high ${plural(p.highRisks, "risk", "risks")}`, tab: "risks" });
+  for (const reason of p.healthReasons ?? []) {
+    const tab = REASON_TAB[reason.code];
+    parts.push({ text: healthReasonPhrase(reason), ...(tab ? { tab } : {}) });
+  }
   if (openDecisions > 0) parts.push({ text: `${openDecisions} ${plural(openDecisions, "decision", "decisions")} waiting`, tab: "decisions" });
   if (parts.length > 0) return parts.slice(0, 2);
   if (p.health === "off_track") return [{ text: "Off track: a critical issue, an off-track objective, or a badly overrun score" }];

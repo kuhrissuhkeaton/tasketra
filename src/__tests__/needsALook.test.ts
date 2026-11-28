@@ -28,9 +28,18 @@ describe("buildNeedsALook", () => {
     expect(texts(out)).toEqual(["Atlas: needs escalation. Critical issue open"]);
   });
 
-  it("says a project is off track, with the health explanation when nothing more specific is flagged", () => {
+  it("says a project is off track, explained by the engine's first reason phrase", () => {
+    // R3: the explanation is the first of the payload's engine reason
+    // codes, phrased — not a borrowed fallback sentence.
+    expect(texts(buildNeedsALook([P({
+      id: "a", name: "Atlas", health: "off_track",
+      healthReasons: [{ code: "high_issues", count: 1 }],
+    })], {}))).toEqual([
+      "Atlas is off track: 1 high issue.",
+    ]);
+    // No reasons on the payload: the plain sentence, nothing invented.
     expect(texts(buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track" })], {}))).toEqual([
-      "Atlas is off track: a critical issue, an off-track objective, or a badly overrun score.",
+      "Atlas is off track.",
     ]);
     // With overdue tasks also flagged, the explanation gives way to the plainer sentence.
     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track", overdueTasks: 2 })], {});
@@ -100,22 +109,23 @@ describe("buildNeedsALook", () => {
     expect(out.every((s) => s.key === "escalation")).toBe(true);
   });
 
-  it("flags a stated status that is rosier than the evidence, and stands the plain sentence down", () => {
+  it("flags a stated status that is rosier than the verdict, and stands the plain sentence down", () => {
     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "at_risk", statedHealth: "on_track" })], {});
-    expect(texts(out)).toEqual(["Atlas: stated on track, but evidence suggests at risk."]);
+    // R3 grammar: the verdict leads; the stated status is quoted after.
+    expect(texts(out)).toEqual(["Atlas is at risk. The last check-in said on track."]);
     expect(out[0].key).toBe("divergence");
     expect(texts(out)).not.toContain("Atlas is at risk.");
   });
 
   it("flags a stated status that is gloomier than the numbers", () => {
     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "on_track", statedHealth: "off_track" })], {});
-    expect(texts(out)).toEqual(["Atlas: stated off track, though the numbers suggest on track."]);
+    expect(texts(out)).toEqual(["Atlas is on track. The last check-in said off track."]);
     expect(out[0].key).toBe("divergence");
   });
 
   it("suppresses the plain off track sentence when the stated status diverges", () => {
     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track", statedHealth: "at_risk" })], {});
-    expect(texts(out)).toEqual(["Atlas: stated at risk, but evidence suggests off track."]);
+    expect(texts(out)).toEqual(["Atlas is off track. The last check-in said at risk."]);
   });
 
   it("ranks a two-step divergence above a one-step one", () => {
@@ -130,8 +140,11 @@ describe("buildNeedsALook", () => {
   });
 
   it("keeps the plain health sentences when the stated status matches the computed health", () => {
-    expect(texts(buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track", statedHealth: "off_track" })], {}))).toEqual([
-      "Atlas is off track: a critical issue, an off-track objective, or a badly overrun score.",
+    expect(texts(buildNeedsALook([P({
+      id: "a", name: "Atlas", health: "off_track", statedHealth: "off_track",
+      healthReasons: [{ code: "high_issues", count: 1 }],
+    })], {}))).toEqual([
+      "Atlas is off track: 1 high issue.",
     ]);
     expect(texts(buildNeedsALook([P({ id: "a", name: "Atlas", health: "at_risk", statedHealth: "at_risk" })], {}))).toEqual([
       "Atlas is at risk.",

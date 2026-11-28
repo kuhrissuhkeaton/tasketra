@@ -11,14 +11,20 @@
 //     workGroups() over every live task, like the cockpit's donut.
 //   - Time used is elapsed share of the planned window (roadmap dates).
 //   - Budget used is logged costs against the budget at completion.
-//   - Status is the PM's own latest check-in (stated health + note),
-//     never a computed verdict: the snapshot shows what the PM stated.
+//   - Status carries BOTH readings, labelled (R3, plan §2.3 C6): the
+//     headline is the computed engine verdict with its reasons; beneath
+//     it, the PM's own latest check-in (stated health + note) is quoted
+//     as "Latest check-in: …". Before R3 the snapshot printed the stated
+//     status alone as the headline — the v156 precedence, reversed.
 //   - Decisions are only the open ones a stakeholder owns (v162), the
 //     asks a sponsor can actually act on, with their needed-by dates.
 
 import { workGroups, plannedWindow, daysBetween } from "../../src/lib/workGroups.ts";
+import { gatherHealthInputs } from "./healthInputs.ts";
+import type { ProjectHealthReason } from "./portfolioHealth.ts";
 
 export type SnapshotPayload = {
+  computed: { health: string; reasons: ProjectHealthReason[] };
   status: { health: string | null; note: string | null; at: string } | null;
   completion: { done: number; total: number; percent: number } | null;
   time: { percent: number; start: string; end: string } | null;
@@ -131,7 +137,11 @@ export async function buildSnapshot(database: any, projectId: string): Promise<S
     .filter((m) => m.date)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
+  const gathered = await gatherHealthInputs(database, [projectId]);
+  const verdict = gathered.get(projectId);
+
   return {
+    computed: { health: verdict?.health ?? "on_track", reasons: verdict?.reasons ?? [] },
     status: latestStatus
       ? { health: latestStatus.health ?? null, note: latestStatus.body ?? null, at: new Date(latestStatus.created_at).toISOString() }
       : null,

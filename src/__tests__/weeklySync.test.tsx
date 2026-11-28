@@ -24,10 +24,14 @@ const DATA = {
     {
       id: "p1", name: "Website Relaunch", health: "at_risk", statedHealth: "on_track",
       statedAt: "2026-11-01T09:00:00Z", lastActivityAt: null, overdueTasks: 2, openDecisions: 1,
+      // R3: the engine's reason codes ride the payload; the page's
+      // Wins/Blockers pre-fill is built from them.
+      healthReasons: [{ code: "overdue_tasks", count: 2 }],
     },
     {
       id: "p2", name: "Office Move", health: "off_track", statedHealth: null,
       statedAt: null, lastActivityAt: null, overdueTasks: 0, openDecisions: 0,
+      healthReasons: [{ code: "high_issues", count: 1 }],
     },
   ],
   asks: [
@@ -72,7 +76,8 @@ describe("Weekly sync", () => {
     // single-string version fail on the calendar rather than on behavior
     // (it was already red at the v155 base for exactly that reason; the
     // quiet claim itself is pinned deterministically in syncRecap.test.ts).
-    expect(container.textContent).toContain("Stated on track, evidence suggests at risk.");
+    // R3: the line leads with the verdict and quotes the stated status.
+    expect(container.textContent).toContain("At risk. You said On track · Nov 1, 2026.");
     expect(container.textContent).toContain("2 tasks past due. 1 decision waiting.");
     expect(container.textContent).toContain("Off track.");
     expect(container.querySelector('a[href="/app/projects/p1"]')?.textContent).toContain("Website Relaunch");
@@ -99,10 +104,10 @@ describe("Weekly sync", () => {
     await renderPage();
     const card = container.querySelector(".sync-recap-card");
     expect(card?.textContent).toContain("Weekly sync recap");
-    // The Checked-in prose groups by headline health -- Website Relaunch
-    // stated on track, so it reads as on track, not at risk (the same
-    // grouping the copied recap counts by, v156).
-    expect(card?.textContent).toContain("Website Relaunch is on track.");
+    // The Checked-in prose groups by ENGINE VERDICT — Website Relaunch
+    // stated on track but computes at risk, so it reads as at risk (the
+    // same grouping the copied recap counts by; R3, reversing v156).
+    expect(card?.textContent).toContain("Website Relaunch is at risk.");
     expect(card?.textContent).toContain("Office Move is off track.");
     expect(card?.textContent).toContain("Pick a vendor");
     expect(card?.textContent).toContain("(Website Relaunch)");
@@ -121,9 +126,10 @@ describe("Weekly sync", () => {
       ]),
     );
     expect(stats.get("Asks waiting")).toBe("2");
-    // Pre-fill: one win (Website Relaunch's headline is on track), two
-    // blockers (Office Move off track, Website Relaunch's past-due tasks).
-    expect(stats.get("Wins logged")).toBe("1");
+    // Pre-fill (R3): NO wins — neither project is engine-on-track
+    // (Website Relaunch's stated on-track no longer counts), and two
+    // blockers, one per project's engine reasons.
+    expect(stats.get("Wins logged")).toBe("0");
     expect(stats.get("Blockers open")).toBe("2");
     expect(stats.has("Projects checked in")).toBe(true);
     expect(stats.has("Oldest ask, in days")).toBe(true);
@@ -153,42 +159,46 @@ describe("Weekly sync", () => {
       );
     const wins = editorFor("Wins");
     const blockers = editorFor("Blockers");
-    expect(wins?.textContent).toContain("Website Relaunch is on track");
-    expect(blockers?.textContent).toContain("Office Move: off track");
-    expect(blockers?.textContent).toContain("Website Relaunch: 2 tasks past due");
-    // Edit the wins line the way a user does: click it, retype, Enter.
-    const line = Array.from(wins!.querySelectorAll<HTMLButtonElement>(".sync-bullet-text")).find(
-      (b) => b.textContent === "Website Relaunch is on track",
+    // R3 pre-fill: Wins starts EMPTY for this payload (no project is
+    // engine-on-track — the stated on-track does not make a win), and
+    // Blockers carries each project's engine reasons.
+    expect(wins?.textContent).toContain("Nothing here yet");
+    expect(blockers?.textContent).toContain("Office Move: 1 high issue");
+    expect(blockers?.textContent).toContain("Website Relaunch: 2 tasks overdue");
+    // Edit a blockers line the way a user does: click it, retype, Enter.
+    const line = Array.from(blockers!.querySelectorAll<HTMLButtonElement>(".sync-bullet-text")).find(
+      (b) => b.textContent === "Office Move: 1 high issue",
     );
     await act(async () => { line!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-    const input = wins!.querySelector<HTMLInputElement>(".sync-bullet-input");
-    expect(input?.value).toBe("Website Relaunch is on track");
+    const input = blockers!.querySelector<HTMLInputElement>(".sync-bullet-input");
+    expect(input?.value).toBe("Office Move: 1 high issue");
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
     await act(async () => {
-      setter.call(input, "Shipped the beta");
+      setter.call(input, "Vendor signed");
       input!.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => {
       input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(wins!.textContent).toContain("Shipped the beta");
-    expect(container.querySelector(".sync-recap-card")?.textContent).toContain("Shipped the beta");
+    expect(blockers!.textContent).toContain("Vendor signed");
+    expect(container.querySelector(".sync-recap-card")?.textContent).toContain("Vendor signed");
     // Remove a blockers line with its × button.
     const doomed = Array.from(blockers!.querySelectorAll(".sync-bullet")).find(
-      (li) => li.textContent?.includes("Office Move: off track"),
+      (li) => li.textContent?.includes("Website Relaunch: 2 tasks overdue"),
     );
     const removeBtn = doomed!.querySelector<HTMLButtonElement>(".sync-bullet-remove");
     await act(async () => { removeBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-    expect(blockers!.textContent).not.toContain("Office Move: off track");
-    // The copied recap carries the edit and the removal.
+    expect(blockers!.textContent).not.toContain("Website Relaunch: 2 tasks overdue");
+    // The copied recap carries the edit and the removal, and no Wins
+    // section at all (it is empty).
     const button = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Copy recap");
     await act(async () => { button!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     const copied = String(writeText.mock.calls[0][0]);
-    expect(copied).toContain("Wins:");
-    expect(copied).toContain("- Shipped the beta");
     expect(copied).toContain("Blockers:");
+    expect(copied).toContain("- Vendor signed");
+    expect(copied).not.toContain("Wins:");
     expect(copied).not.toContain("Website Relaunch is on track");
-    expect(copied).not.toContain("- Office Move: off track");
+    expect(copied).not.toContain("- Website Relaunch: 2 tasks overdue");
   });
 
   it("explains the empty states when there are no projects and no asks", async () => {

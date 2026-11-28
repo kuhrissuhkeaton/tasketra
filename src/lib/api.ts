@@ -1,3 +1,4 @@
+import type { HealthReason } from "./healthLabels";
 import type { RaciRole, RaciAssignment } from "./raci";
 import type { ProjectSize, ProjectApproach } from "./projectView";
 import type { Charter } from "./charter";
@@ -436,9 +437,13 @@ export type SharedDocument =
 /** The Client Snapshot payload (v168): the sponsor view of one project.
  *  Built server-side for the public page (netlify/lib/snapshotData.ts)
  *  and assembled from the regular APIs by the signed-in preview page.
- *  Only what the snapshot prints — stated status, never a computed
- *  verdict; no ids, emails or internal registers. */
+ *  Only what the snapshot prints; no ids, emails or internal registers.
+ *  R3 (plan §2.3 C6): the snapshot carries BOTH statuses, labelled —
+ *  `computed` is the headline (engine verdict + its reason codes) and
+ *  `status` is the PM's latest check-in, quoted beneath it. Before R3
+ *  the snapshot printed the stated status alone, as the headline. */
 export type SnapshotData = {
+  computed?: { health: "on_track" | "at_risk" | "off_track"; reasons: HealthReason[] } | null;
   status: { health: "on_track" | "at_risk" | "off_track" | null; note: string | null; at: string } | null;
   completion: { done: number; total: number; percent: number } | null;
   time: { percent: number; start: string; end: string } | null;
@@ -928,6 +933,9 @@ export type PortfolioProjectSummary = {
   id: string;
   name: string;
   stage: ProjectStage;
+  /** R3: whether the viewer owns the project (drives the stated line's
+   *  attribution). Absent on older payloads/fixtures. */
+  isOwner?: boolean;
   /** When the project was marked closed; null/absent while it is open. */
   closed_at?: string | null;
   nextUp: string | null;
@@ -956,7 +964,15 @@ export type PortfolioProjectSummary = {
   plannedEnd?: string | null;
   objectivesCount: number;
   avgObjectiveProgress: number | null;
+  /** The engine verdict (R3): the one status every surface headlines.
+   *  A stated check-in status never outranks it — see statedHealth. */
   health: "on_track" | "at_risk" | "off_track";
+  /** R3: the engine's score behind the verdict (payload only — never
+   *  displayed) and the reason codes the verdict was computed from,
+   *  the single source for every surface's reason phrases. Optional:
+   *  fixtures built before R3 do not carry them. */
+  healthScore?: number;
+  healthReasons?: HealthReason[];
   /** The human-stated status (v143): health of the project's most recent
    *  status update that carried one, and when it was stated. Null when
    *  nobody has stated one yet. Absent on older payloads. */
@@ -1086,6 +1102,10 @@ export type WeeklySyncProject = {
   name: string;
   /** Computed health, identical to the portfolio's verdict for the project. */
   health: "on_track" | "at_risk" | "off_track";
+  /** R3: the engine's score (payload only) and reason codes, as on the
+   *  portfolio payload. Optional on pre-R3 fixtures. */
+  healthScore?: number;
+  healthReasons?: HealthReason[];
   /** The human-stated status (v143): health of the project's most recent
    *  status update that carried one, and when it was stated. Null when
    *  nobody has stated one yet. */

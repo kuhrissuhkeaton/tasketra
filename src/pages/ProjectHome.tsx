@@ -26,7 +26,8 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { RegisterRow, RegisterSummary, RegisterEmpty } from "../components/ui";
 import { StatCards, StatCard, LayerGroup, HowItWorks, TeachEmpty } from "../components/Layered";
 import { daysUntil, lateFlag, expiryFlag } from "../lib/rowFlags";
-import { statusEvidence, STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type StatedHealth, type StatusEvidenceInput } from "../lib/statusEvidence";
+import { STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type StatedHealth } from "../lib/statusEvidence";
+import { healthReasonsLine, type HealthReason } from "../lib/healthLabels";
 import { groupTasks, groupOfTask, isTaskSort, TASK_SORT_LABEL, TASK_GROUPS_OPEN_BY_DEFAULT, type TaskSort, type TaskGroupId } from "../lib/taskGroups";
 import { computeNextStep } from "../lib/nextStep";
 import { avatarColor, initials } from "../lib/avatar";
@@ -377,7 +378,7 @@ export default function ProjectHome() {
 
         {/* v172: on the standard/full home the strip renders inside the
             StatusTier instead (HomeTab); everywhere else it stands alone. */}
-        {id && !onCalmHome && tab !== "home" && <HealthStrip projectId={id} refreshKey={`${tab}:${healthNonce}`} onOpenTab={(t) => setParams({ tab: t })} />}
+        {id && !onCalmHome && tab !== "home" && <HealthStrip projectId={id} refreshKey={`${tab}:${healthNonce}`} onOpenTab={(t) => setParams({ tab: t })} isOwner={project?.is_owner ?? false} />}
 
         {/* v172: project navigation moved into the sidebar
             (ProjectSidebarNav); the two stacked tab bars that used to
@@ -626,7 +627,12 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
   const [selected, setSelected] = useState<StatedHealth | null>(null);
   const pickedRef = useRef(false);
   const composerRef = useRef<HTMLInputElement>(null);
-  const [evidenceInput, setEvidenceInput] = useState<StatusEvidenceInput | null>(null);
+  // R3 (plan §2.3 C3): the composer's evidence phrases come from the
+  // engine's reason codes on the portfolio payload — the same codes
+  // every summary surface phrases. The composer's old client-side
+  // re-derivation (blocked-task and quiet-day counts, which are NOT
+  // engine inputs, counted against a UTC "today") is removed.
+  const [healthReasons, setHealthReasons] = useState<HealthReason[]>([]);
   // v161, Egg 1: on a project with no check-in yet, the composer's button
   // briefly reads "First word in." before settling to "Post" -- a small
   // nod that the first check-in is a moment. Once any status update exists
@@ -664,57 +670,17 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
     api.getPortfolio(projectId)
       .then((d) => {
         if (!live) return;
-        const health = d?.projects?.find((x) => x.id === projectId)?.health ?? null;
+        const summary = d?.projects?.find((x) => x.id === projectId);
+        const health = summary?.health ?? null;
         setSuggested(health);
+        setHealthReasons(summary?.healthReasons ?? []);
         if (health && !pickedRef.current) setSelected(health);
       })
       .catch(() => {});
     return () => { live = false; };
   }, [projectId]);
 
-  // Evidence counts from the project's own lists. Each list that fails to
-  // load leaves its count unknown (null) rather than claiming zero, and the
-  // days-since count comes from the newest status update in the feed.
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      const [tasksR, linksR, issuesR, risksR] = await Promise.all([
-        api.listTasks(projectId).catch(() => null),
-        api.listTaskDependencies(projectId).catch(() => null),
-        api.listIssues(projectId).catch(() => null),
-        api.listRisks(projectId).catch(() => null),
-      ]);
-      if (!live) return;
-      const todayStr = new Date().toISOString().slice(0, 10);
-      let overdueTasks: number | null = null;
-      let blockedTasks: number | null = null;
-      if (tasksR) {
-        const open = tasksR.tasks.filter((t) => t.status !== "done");
-        overdueTasks = open.filter((t) => t.due_date && t.due_date.slice(0, 10) < todayStr).length;
-        if (linksR) {
-          const doneIds = new Set(tasksR.tasks.filter((t) => t.status === "done").map((t) => t.id));
-          const waitingOn = new Set(
-            linksR.links.filter((l) => !doneIds.has(l.depends_on_task_id)).map((l) => l.task_id),
-          );
-          blockedTasks = open.filter((t) => waitingOn.has(t.id)).length;
-        }
-      }
-      const openHighIssues = issuesR
-        ? issuesR.issues.filter((i) => i.status !== "resolved" && (i.severity === "high" || i.severity === "critical")).length
-        : null;
-      const openHighRisks = risksR
-        ? risksR.risks.filter((r) => isHighExposureRisk(r)).length
-        : null;
-      const lastUpdate = feed.find((i) => i.type === "status_update");
-      const daysSinceLastUpdate = lastUpdate
-        ? Math.max(0, Math.floor((Date.now() - new Date(lastUpdate.ts).getTime()) / 86400000))
-        : null;
-      setEvidenceInput({ overdueTasks, blockedTasks, openHighIssues, openHighRisks, daysSinceLastUpdate });
-    })();
-    return () => { live = false; };
-  }, [projectId, feed]);
-
-  const evidence = evidenceInput ? statusEvidence(evidenceInput) : [];
+  const evidence = healthReasonsLine(healthReasons);
 
   function pickPill(h: StatedHealth) {
     pickedRef.current = true;
@@ -773,9 +739,9 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
             </button>
           ))}
         </div>
-        {suggested && evidence.length > 0 && (
+        {suggested && evidence && (
           <p className="status-evidence evidence-note">
-            <span className={`evidence-dot evidence-${suggested}`} aria-hidden="true" />Evidence suggests {STATED_HEALTH_LABEL[suggested]}: {evidence.join(" · ")}
+            <span className={`evidence-dot evidence-${suggested}`} aria-hidden="true" />Evidence suggests {STATED_HEALTH_LABEL[suggested]}: {evidence}
           </p>
         )}
         <div className="inline-form feed-composer-form">
@@ -5421,10 +5387,16 @@ function MeetingsTab({ projectId }: { projectId: string }) {
                       <div className="checkbox-list">
                         {(m.action_items || []).map((item) => (
                           <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <input aria-label={`Mark done: ${item.text}`} type="checkbox" checked={item.done} onChange={() => toggleActionItem(m, item.id)} />
-                            <span style={{ flex: 1, textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--slate)" : "inherit" }}>
-                              {item.text}
-                            </span>
+                            {/* R3 D-1: the checkbox and its text form ONE
+                                label, so the whole row is the hit area
+                                (44px, .action-check in index.css) — the
+                                drawn box stays 16px, the target does not. */}
+                            <label className="action-check">
+                              <input aria-label={`Mark done: ${item.text}`} type="checkbox" checked={item.done} onChange={() => toggleActionItem(m, item.id)} />
+                              <span style={{ textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--slate)" : "inherit" }}>
+                                {item.text}
+                              </span>
+                            </label>
                             {item.taskId ? (
                               <span className="pill pill-green">Sent to Tasks</span>
                             ) : (

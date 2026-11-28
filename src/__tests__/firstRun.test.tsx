@@ -305,6 +305,14 @@ describe("Dashboard command center", () => {
     base.projects[1].name = "Beta";
     base.kpis.overdueTasks = extra.overdue ?? 0;
     if (extra.overdue && !extra.keepHealth) { base.kpis.atRiskProjects = 1; base.projects[0].health = "at_risk"; base.kpis.highIssues = 2; base.projects[0].highRisks = 1; }
+    // R3: the payload carries the engine's reason codes for those same
+    // counts, and the row's reason line is phrased from them.
+    if (extra.overdue) {
+      base.projects[0].healthReasons = [
+        { code: "overdue_tasks", count: extra.overdue },
+        ...(extra.keepHealth ? [] : [{ code: "high_risks", count: 1 }]),
+      ];
+    }
     base.upcomingMilestones = Array.from({ length: extra.ms ?? 0 }, (_, i) => ({ id: `m${i}`, title: `Milestone ${i}`, date: "2026-11-01", status: "planned", projectId: "p1", projectName: "Alpha" }));
     calls.getPortfolio.mockResolvedValue(base);
     await act(async () => {
@@ -394,7 +402,9 @@ describe("Dashboard command center", () => {
     await render(true, {});
     expect(container.querySelector(".kp-tile")).toBeNull();
     expect(band()).toContain("2 projects");
-    expect(band()).toContain("all on track");
+    // R3 (plan C4): the band no longer derives a status claim ("all on
+    // track") from the attention count; it reports the count itself.
+    expect(band()).toContain("nothing needs attention");
     // Weekday-proof: on a Monday with nothing overdue the band says
     // "Clean sheet Monday." (Egg 8) instead of the zero.
     expect(band()).toMatch(/0 overdue|Clean sheet Monday/);

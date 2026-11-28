@@ -8,7 +8,7 @@ import { api, type MyTodayData, type PortfolioData, type PortfolioProjectSummary
 import { useAuth } from "../lib/auth-context";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { announce } from "../lib/announce";
-import { fmtLocalDate } from "../lib/format";
+import { fmtDate, fmtLocalDate } from "../lib/format";
 import {
   addDays,
   bucketTasks,
@@ -25,7 +25,7 @@ import {
   type TodayTask,
 } from "../lib/today";
 import { useDelight } from "../lib/delight";
-import { HEALTH_LABEL, evidenceChallenge, headlineHealth } from "../lib/healthLabels";
+import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
 
 const HEALTH_PILL: Record<PortfolioProjectSummary["health"], string> = {
   on_track: "pill-green",
@@ -257,7 +257,7 @@ export default function Today() {
   }
 
   return (
-    <div className="project-shell">
+    <div className="project-shell r3-today">
       <AppSidebar />
       <main id="main-content" className="project-main tw-main">
         <div className="page-head">
@@ -461,25 +461,25 @@ export default function Today() {
                 <div className="tw-card">
                   <h3>Projects at a glance</h3>
                   {/* v159 (F-03): the first time a stated status meets a
-                      disagreeing evidence line here, explain the model in
-                      one dismissible line. */}
-                  {portfolio.projects.some((p) => evidenceChallenge(p)) && <StatusExplainer />}
+                      disagreeing verdict here, explain the model in one
+                      dismissible line. (R3: the disagreement test is now
+                      stated-vs-verdict directly — the v156 challenge
+                      helper is gone.) */}
+                  {portfolio.projects.some((p) => p.statedHealth && p.statedHealth !== p.health) && <StatusExplainer />}
                   <ul className="tw-list">
                     {portfolio.projects.map((p) => {
-                      const headline = headlineHealth(p);
-                      const challenge = evidenceChallenge(p);
                       return (
                         <li key={p.id} className="tw-rail-row tw-rail-project tw-rail-checkin-host">
                           <span className="tw-rail-name">
                             <Link to={`/app/projects/${p.id}`}>{p.name}</Link>
-                            {challenge && !p.closed_at && (
-                              <span className="muted tw-row-meta">Evidence suggests {HEALTH_LABEL[challenge]}</span>
+                            {!p.closed_at && (
+                              <span className="muted tw-row-meta">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
                             )}
                           </span>
                           {p.closed_at ? (
                             <span className="pill pill-neutral">Closed</span>
                           ) : (
-                            <span className={`pill ${HEALTH_PILL[headline]}`}>{HEALTH_LABEL[headline]}</span>
+                            <span className={`pill ${HEALTH_PILL[p.health]}`}>{HEALTH_LABEL[p.health]}</span>
                           )}
                           {/* v159 (F-15): post the weekly check-in from
                               right here, per project. */}

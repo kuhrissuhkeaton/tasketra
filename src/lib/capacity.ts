@@ -2,11 +2,16 @@
 // hour-based estimation, just a read on open/blocked/overdue task counts.
 // Kept as its own module (rather than inline in ProjectHome.tsx) so the
 // threshold math is unit-testable without a database or a rendered page.
+//
+// The labels describe a PERSON's load, never a project's health (Step 1
+// plan §2.5): the lightest level used to read "On track", which members
+// kept reading as a project status. Renamed in R3 (A2-8) to
+// "Has room / Busy / Overloaded" — load words, not status words.
 
 export type CapacityLevel = "ok" | "busy" | "overloaded";
 
 export const CAPACITY_LABEL: Record<CapacityLevel, string> = {
-  ok: "On track",
+  ok: "Has room",
   busy: "Busy",
   overloaded: "Overloaded",
 };

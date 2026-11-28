@@ -9,8 +9,13 @@ import { STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type Sta
  * one link per project in the "Projects at a glance" rail; expanding it
  * offers the same composer contract as the project Feed -- the evidence
  * health pre-selected as the suggestion, a line of text, Post -- through
- * the same /api/status-updates call. Posting refreshes the rail so the
- * project's pill immediately wears the status just stated.
+ * the same /api/status-updates call. Posting refreshes the rail.
+ *
+ * R3 call-out (plan §2.6): the v159-era sentence that used to end this
+ * comment claimed the rail's pill "immediately wears the status just
+ * stated". That was the v156 precedence, and it is reversed: after a
+ * post, the pill still wears the engine verdict, and the status just
+ * stated appears as the rail's quoted line 2 ("You said … · today").
  */
 export function TodayCheckIn({ project, onPosted }: { project: PortfolioProjectSummary; onPosted: () => void }) {
   const [open, setOpen] = useState(false);

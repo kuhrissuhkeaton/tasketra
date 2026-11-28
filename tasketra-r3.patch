@@ -1,0 +1,3410 @@
+diff --git a/netlify/functions/portfolio.mts b/netlify/functions/portfolio.mts
+index 94732e1..4ba7eff 100644
+--- a/netlify/functions/portfolio.mts
++++ b/netlify/functions/portfolio.mts
+@@ -3,9 +3,8 @@ import { db } from "../lib/db.ts";
+ import { getUserIdFromRequest } from "../lib/auth.ts";
+ import { hasProjectAccess } from "../lib/ownership.ts";
+ import { json } from "../lib/http.ts";
+-import { computeEvmMetrics } from "../lib/evm.ts";
+ import { objectiveProgress } from "../lib/okr.ts";
+-import { projectHealth } from "../lib/portfolioHealth.ts";
++import { gatherHealthInputs } from "../lib/healthInputs.ts";
+ import { withSentry } from "../lib/sentry.ts";
+ import { evaluateTolerances, sanitizeTolerances } from "../lib/tolerances.ts";
+ import { isStage, stageChecklist } from "../lib/stageChecklist.ts";
+@@ -86,10 +85,6 @@ export default withSentry(async (req: Request) => {
+     projects,
+     taskStatusRows,
+     issueSeverityRows,
+-    perProjectTaskRows,
+-    perProjectBudgetRows,
+-    perProjectRiskRows,
+-    perProjectIssueRows,
+     objectiveRows,
+     milestoneRows,
+     undatedMilestoneRows,
+@@ -100,7 +95,8 @@ export default withSentry(async (req: Request) => {
+     openIssueRows,
+   ] = await Promise.all([
+     database.sql`
+-      SELECT p.id, p.name, p.created_at, p.stage, p.tolerances, p.closed_at
++      SELECT p.id, p.name, p.created_at, p.stage, p.tolerances, p.closed_at,
++        (p.owner_id = ${userId}) AS is_owner
+       FROM projects p
+       WHERE p.archived = false
+         AND (p.owner_id = ${userId}
+@@ -136,68 +132,6 @@ export default withSentry(async (req: Request) => {
+         )
+       GROUP BY i.severity
+     `,
+-    database.sql`
+-      SELECT t.project_id,
+-        count(*)::int AS total_tasks,
+-        count(*) FILTER (WHERE t.status = 'done')::int AS done_tasks,
+-        count(*) FILTER (WHERE t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < now()::date)::int AS overdue_tasks,
+-        count(*) FILTER (
+-          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
+-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_due_tasks,
+-        count(*) FILTER (
+-          WHERE t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_total_tasks,
+-        count(*) FILTER (
+-          WHERE t.status = 'done'
+-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_done_tasks
+-      FROM tasks t
+-      WHERE t.deleted_at IS NULL
+-        AND t.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-            AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
+-        )
+-      GROUP BY t.project_id
+-    `,
+-    database.sql`
+-      SELECT p.id AS project_id, p.budget_at_completion,
+-        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
+-      FROM projects p
+-      WHERE p.archived = false
+-        AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
+-    `,
+-    database.sql`
+-      SELECT r.project_id,
+-        count(*) FILTER (WHERE r.status = 'open')::int AS open_count,
+-        count(*) FILTER (WHERE r.status != 'resolved' AND (CASE WHEN r.probability_score IS NOT NULL AND r.impact_score IS NOT NULL THEN r.probability_score * r.impact_score >= 12 OR r.impact_score = 5 ELSE r.probability = 'high' AND r.impact = 'high' END))::int AS high_count
+-      FROM risks r
+-      WHERE r.deleted_at IS NULL
+-        AND r.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-            AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
+-        )
+-      GROUP BY r.project_id
+-    `,
+-    database.sql`
+-      SELECT i.project_id,
+-        count(*) FILTER (WHERE i.status != 'resolved')::int AS open_count,
+-        count(*) FILTER (WHERE i.status != 'resolved' AND i.severity IN ('high', 'critical'))::int AS high_count
+-      FROM issues i
+-      WHERE i.deleted_at IS NULL
+-        AND i.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-            AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
+-        )
+-      GROUP BY i.project_id
+-    `,
+     database.sql`
+       SELECT o.id, o.project_id, o.title, o.status,
+         COALESCE(
+@@ -343,10 +277,11 @@ export default withSentry(async (req: Request) => {
+ 
+   const statedById = new Map((statedRows as any[]).map((r) => [r.project_id, r]));
+   const windowById = new Map((roadmapWindowRows as any[]).map((r) => [r.project_id, r]));
+-  const taskById = new Map(perProjectTaskRows.map((r: any) => [r.project_id, r]));
+-  const budgetById = new Map(perProjectBudgetRows.map((r: any) => [r.project_id, r]));
+-  const riskById = new Map(perProjectRiskRows.map((r: any) => [r.project_id, r]));
+-  const issueById = new Map(perProjectIssueRows.map((r: any) => [r.project_id, r]));
++
++  // Status verdicts from the one shared input assembly
++  // (netlify/lib/healthInputs.ts) — the counts the summaries display
++  // below are the very counts the verdict was computed from.
++  const gathered = await gatherHealthInputs(database, (projects as any[]).map((p) => p.id));
+ 
+   const objectivesByProject = new Map<string, any[]>();
+   for (const o of objectiveRows as any[]) {
+@@ -374,67 +309,53 @@ export default withSentry(async (req: Request) => {
+   }));
+ 
+   const projectSummaries = (projects as any[]).map((p) => {
+-    const taskRow = taskById.get(p.id) || { total_tasks: 0, done_tasks: 0, overdue_tasks: 0, leaf_total_tasks: 0, leaf_done_tasks: 0, leaf_due_tasks: 0 };
+-    const budgetRow = budgetById.get(p.id);
+-    const riskRow = riskById.get(p.id) || { open_count: 0, high_count: 0 };
+-    const issueRow = issueById.get(p.id) || { open_count: 0, high_count: 0 };
++    const g = gathered.get(p.id)!;
++    const c = g.counts;
+     const objectives = objectivesByProject.get(p.id) || [];
+ 
+-    const bac = budgetRow?.budget_at_completion !== null && budgetRow?.budget_at_completion !== undefined ? Number(budgetRow.budget_at_completion) : null;
+-    const ac = budgetRow ? Number(budgetRow.ac) : 0;
+-    const evm = computeEvmMetrics({
+-      bac, ac,
+-      totalTasks: Number(taskRow.leaf_total_tasks) || 0,
+-      doneTasks: Number(taskRow.leaf_done_tasks) || 0,
+-      dueTasks: Number(taskRow.leaf_due_tasks) || 0,
+-    });
+-
+-    const offTrackObjectives = objectives.filter((o) => o.status === "off_track").length;
+-    const atRiskObjectives = objectives.filter((o) => o.status === "at_risk").length;
+     const avgObjectiveProgress = objectives.length > 0
+       ? Math.round((objectives.reduce((sum, o) => sum + (o.progress ?? 0), 0) / objectives.length) * 10) / 10
+       : null;
+ 
+-    const health = projectHealth({
+-      overdueTasks: Number(taskRow.overdue_tasks) || 0,
+-      highRisks: riskRow.high_count,
+-      highIssues: issueRow.high_count,
+-      cpi: evm.cpi,
+-      spi: evm.spi,
+-      offTrackObjectives,
+-      atRiskObjectives,
+-    });
+-
+     return {
+       id: p.id,
+       name: p.name,
+       stage: p.stage,
++      // R3: whether the viewer owns this project — line 2's attribution
++      // ("You said" vs "Stated by the project owner") depends on it.
++      isOwner: Boolean(p.is_owner),
+       closed_at: p.closed_at ?? null,
+       nextUp: nextUpByProject.get(p.id)?.title ?? null,
+       nextUpTab: nextUpByProject.get(p.id)?.tab ?? null,
+       escalations: evaluateTolerances(sanitizeTolerances(p.tolerances), {
+-        cpi: evm.cpi, spi: evm.spi, overdueTasks: Number(taskRow.overdue_tasks) || 0, highRisks: riskRow.high_count,
++        cpi: c.cpi, spi: c.spi, overdueTasks: c.overdueTasks, highRisks: c.highRisks,
+       }),
+-      totalTasks: Number(taskRow.total_tasks) || 0,
+-      doneTasks: Number(taskRow.done_tasks) || 0,
+-      overdueTasks: Number(taskRow.overdue_tasks) || 0,
+-      openRisks: riskRow.open_count,
+-      highRisks: riskRow.high_count,
+-      openIssues: issueRow.open_count,
+-      highIssues: issueRow.high_count,
+-      cpi: evm.cpi,
+-      spi: evm.spi,
++      totalTasks: c.totalTasks,
++      doneTasks: c.doneTasks,
++      overdueTasks: c.overdueTasks,
++      openRisks: c.openRisks,
++      highRisks: c.highRisks,
++      openIssues: c.openIssues,
++      highIssues: c.highIssues,
++      cpi: c.cpi,
++      spi: c.spi,
+       // v164: the raw budget figures behind the EVM ratios, and the
+       // roadmap window, for the Dashboard's variance bars and Time Used
+       // gauge. bac is null when no budget was set; plannedStart/End are
+       // null when the roadmap carries no dates.
+-      bac,
+-      ac,
++      bac: c.bac,
++      ac: c.ac,
+       plannedStart: windowById.get(p.id)?.planned_start ?? null,
+       plannedEnd: windowById.get(p.id)?.planned_end ?? null,
+       objectivesCount: objectives.length,
+       avgObjectiveProgress,
+-      health,
++      // The engine verdict leads every surface now (plan §2.3 C1): the
++      // verdict, its score, and the reason codes it was computed from.
++      // The member's stated check-in status rides alongside, labelled,
++      // in statedHealth/statedAt — it never outranks the verdict.
++      health: g.health,
++      healthScore: g.score,
++      healthReasons: g.reasons,
+       statedHealth: statedById.get(p.id)?.stated_health ?? null,
+       statedAt: statedById.get(p.id)?.stated_at ?? null,
+     };
+diff --git a/netlify/functions/weekly-sync.mts b/netlify/functions/weekly-sync.mts
+index 0ae39b6..ba0a3d2 100644
+--- a/netlify/functions/weekly-sync.mts
++++ b/netlify/functions/weekly-sync.mts
+@@ -2,18 +2,16 @@ import type { Config } from "@netlify/functions";
+ import { db } from "../lib/db.ts";
+ import { getUserIdFromRequest } from "../lib/auth.ts";
+ import { json } from "../lib/http.ts";
+-import { computeEvmMetrics } from "../lib/evm.ts";
+-import { objectiveProgress } from "../lib/okr.ts";
+-import { projectHealth } from "../lib/portfolioHealth.ts";
++import { gatherHealthInputs } from "../lib/healthInputs.ts";
+ import { withSentry } from "../lib/sentry.ts";
+ 
+ // Read-only. The one call the Weekly sync page needs: a cross-project rollup
+ // over every project the signed-in user can see (owned or an active member
+ // of -- the same access rule /api/portfolio and /api/my-calendar use), with
+ // archived and closed projects out, as in /api/my-calendar. Per project it
+-// returns the computed health (the exact portfolio inputs run through the
+-// same projectHealth(), so the sync page can never disagree with the
+-// Dashboard about a project's health), the stated status from v143, the
++// returns the computed health (from the one shared input assembly,
++// netlify/lib/healthInputs.ts, so the sync page can never disagree with
++// the Dashboard about a project's health), the stated status from v143, the
+ // last-activity timestamp the projects list already derives, and two counts:
+ // open LEAF tasks past due (the tasks a person can actually act on -- a
+ // parent task's own due date is a rollup, not a deadline) and open decision
+@@ -37,11 +35,6 @@ export default withSentry(async (req: Request) => {
+ 
+   const [
+     projects,
+-    perProjectTaskRows,
+-    perProjectBudgetRows,
+-    perProjectRiskRows,
+-    perProjectIssueRows,
+-    objectiveRows,
+     statedRows,
+     openDecisionRows,
+     askRows,
+@@ -56,92 +49,6 @@ export default withSentry(async (req: Request) => {
+           OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+       ORDER BY p.created_at DESC
+     `,
+-    // The portfolio's own per-project task rollup (its overdue count feeds
+-    // projectHealth unchanged), plus the leaf-only overdue count the sync
+-    // lines quote: open leaf tasks whose due date has passed. NOTE (v151):
+-    // these leaf counts are health inputs, deliberately narrower than the
+-    // shared "open task" display definition (status != 'done', not deleted,
+-    // every row counts -- see today.mts). Nothing here is labeled "open
+-    // tasks" to a user, so the two never appear side by side as if equal.
+-    database.sql`
+-      SELECT t.project_id,
+-        count(*) FILTER (WHERE t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < now()::date)::int AS overdue_tasks,
+-        count(*) FILTER (
+-          WHERE t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < now()::date
+-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_overdue_tasks,
+-        count(*) FILTER (
+-          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
+-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_due_tasks,
+-        count(*) FILTER (
+-          WHERE t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_total_tasks,
+-        count(*) FILTER (
+-          WHERE t.status = 'done'
+-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_done_tasks
+-      FROM tasks t
+-      WHERE t.deleted_at IS NULL
+-        AND t.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY t.project_id
+-    `,
+-    database.sql`
+-      SELECT p.id AS project_id, p.budget_at_completion,
+-        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
+-      FROM projects p
+-      WHERE p.archived = false
+-        AND p.closed_at IS NULL
+-        AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-    `,
+-    database.sql`
+-      SELECT r.project_id,
+-        count(*) FILTER (WHERE r.status = 'open')::int AS open_count,
+-        count(*) FILTER (WHERE r.status != 'resolved' AND (CASE WHEN r.probability_score IS NOT NULL AND r.impact_score IS NOT NULL THEN r.probability_score * r.impact_score >= 12 OR r.impact_score = 5 ELSE r.probability = 'high' AND r.impact = 'high' END))::int AS high_count
+-      FROM risks r
+-      WHERE r.deleted_at IS NULL
+-        AND r.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY r.project_id
+-    `,
+-    database.sql`
+-      SELECT i.project_id,
+-        count(*) FILTER (WHERE i.status != 'resolved')::int AS open_count,
+-        count(*) FILTER (WHERE i.status != 'resolved' AND i.severity IN ('high', 'critical'))::int AS high_count
+-      FROM issues i
+-      WHERE i.deleted_at IS NULL
+-        AND i.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY i.project_id
+-    `,
+-    database.sql`
+-      SELECT o.id, o.project_id, o.title, o.status,
+-        COALESCE(
+-          json_agg(
+-            json_build_object('metric_type', kr.metric_type, 'start_value', kr.start_value, 'current_value', kr.current_value, 'target_value', kr.target_value)
+-          ) FILTER (WHERE kr.id IS NOT NULL),
+-          '[]'::json
+-        ) AS key_results
+-      FROM objectives o
+-      LEFT JOIN key_results kr ON kr.objective_id = o.id AND kr.deleted_at IS NULL
+-      WHERE o.deleted_at IS NULL
+-        AND o.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY o.id
+-    `,
+     // The stated status (v143), exactly as portfolio.mts derives it: each
+     // project's most recent status update that carries a health.
+     database.sql`
+@@ -196,55 +103,27 @@ export default withSentry(async (req: Request) => {
+   ]);
+ 
+   const statedById = new Map((statedRows as any[]).map((r) => [r.project_id, r]));
+-  const taskById = new Map((perProjectTaskRows as any[]).map((r) => [r.project_id, r]));
+-  const budgetById = new Map((perProjectBudgetRows as any[]).map((r) => [r.project_id, r]));
+-  const riskById = new Map((perProjectRiskRows as any[]).map((r) => [r.project_id, r]));
+-  const issueById = new Map((perProjectIssueRows as any[]).map((r) => [r.project_id, r]));
+   const decisionsById = new Map((openDecisionRows as any[]).map((r) => [r.project_id, r.open_decisions]));
+ 
+-  const objectivesByProject = new Map<string, any[]>();
+-  for (const o of objectiveRows as any[]) {
+-    const list = objectivesByProject.get(o.project_id) || [];
+-    list.push({ ...o, progress: objectiveProgress(o.key_results || []) });
+-    objectivesByProject.set(o.project_id, list);
+-  }
++  // Health from the one shared input assembly (see the header). The
++  // overdue count the sync lines quote is the assembly's LEAF overdue
++  // count — the tasks a person can actually act on (a parent task's own
++  // due date is a rollup, not a deadline), counted against the same
++  // owner-zone day as the verdict itself.
++  const gathered = await gatherHealthInputs(database, (projects as any[]).map((p) => p.id));
+ 
+   const projectSummaries = (projects as any[]).map((p) => {
+-    const taskRow = taskById.get(p.id) || { overdue_tasks: 0, leaf_overdue_tasks: 0, leaf_total_tasks: 0, leaf_done_tasks: 0, leaf_due_tasks: 0 };
+-    const budgetRow = budgetById.get(p.id);
+-    const riskRow = riskById.get(p.id) || { open_count: 0, high_count: 0 };
+-    const issueRow = issueById.get(p.id) || { open_count: 0, high_count: 0 };
+-    const objectives = objectivesByProject.get(p.id) || [];
+-
+-    // Health inputs identical to portfolio.mts, so the verdict matches the
+-    // Dashboard's for the same project.
+-    const bac = budgetRow?.budget_at_completion !== null && budgetRow?.budget_at_completion !== undefined ? Number(budgetRow.budget_at_completion) : null;
+-    const ac = budgetRow ? Number(budgetRow.ac) : 0;
+-    const evm = computeEvmMetrics({
+-      bac, ac,
+-      totalTasks: Number(taskRow.leaf_total_tasks) || 0,
+-      doneTasks: Number(taskRow.leaf_done_tasks) || 0,
+-      dueTasks: Number(taskRow.leaf_due_tasks) || 0,
+-    });
+-
+-    const health = projectHealth({
+-      overdueTasks: Number(taskRow.overdue_tasks) || 0,
+-      highRisks: riskRow.high_count,
+-      highIssues: issueRow.high_count,
+-      cpi: evm.cpi,
+-      spi: evm.spi,
+-      offTrackObjectives: objectives.filter((o) => o.status === "off_track").length,
+-      atRiskObjectives: objectives.filter((o) => o.status === "at_risk").length,
+-    });
+-
++    const g = gathered.get(p.id)!;
+     return {
+       id: p.id,
+       name: p.name,
+-      health,
++      health: g.health,
++      healthScore: g.score,
++      healthReasons: g.reasons,
+       statedHealth: statedById.get(p.id)?.stated_health ?? null,
+       statedAt: statedById.get(p.id)?.stated_at ?? null,
+       lastActivityAt: p.last_activity_at ?? null,
+-      overdueTasks: Number(taskRow.leaf_overdue_tasks) || 0,
++      overdueTasks: g.counts.leafOverdueTasks,
+       openDecisions: decisionsById.get(p.id) ?? 0,
+     };
+   });
+diff --git a/netlify/functions/workload.mts b/netlify/functions/workload.mts
+index 980847a..a0fbc8e 100644
+--- a/netlify/functions/workload.mts
++++ b/netlify/functions/workload.mts
+@@ -2,9 +2,7 @@ import type { Config } from "@netlify/functions";
+ import { db } from "../lib/db.ts";
+ import { getUserIdFromRequest } from "../lib/auth.ts";
+ import { json } from "../lib/http.ts";
+-import { computeEvmMetrics } from "../lib/evm.ts";
+-import { objectiveProgress } from "../lib/okr.ts";
+-import { projectHealth } from "../lib/portfolioHealth.ts";
++import { gatherHealthInputs } from "../lib/healthInputs.ts";
+ import { withSentry } from "../lib/sentry.ts";
+ 
+ // Read-only. The one call the Workload page needs: every open leaf task on
+@@ -30,9 +28,9 @@ import { withSentry } from "../lib/sentry.ts";
+ //   week -- accepted for now, the counts themselves stay honest.
+ //
+ // Each project's computed health rides along on its tasks (the page flags
+-// owners whose work sits on at-risk projects): the exact portfolio inputs
+-// run through the same projectHealth(), so the verdict matches the
+-// Dashboard's. Dates are formatted with to_char in SQL: some drivers hand
++// owners whose work sits on at-risk projects): verdicts come from the
++// one shared input assembly (netlify/lib/healthInputs.ts), so the
++// verdict matches the Dashboard's by construction. Dates are formatted with to_char in SQL: some drivers hand
+ // DATE columns back as Date objects, and the string form of one of those
+ // is not a date key (the my-calendar lesson). Nothing is written and no
+ // state lives here. Capped so a large account can't return an unbounded
+@@ -68,11 +66,6 @@ export default withSentry(async (req: Request) => {
+ 
+   const [
+     projects,
+-    perProjectTaskRows,
+-    perProjectBudgetRows,
+-    perProjectRiskRows,
+-    perProjectIssueRows,
+-    objectiveRows,
+     taskRows,
+     milestoneRows,
+   ] = await Promise.all([
+@@ -84,83 +77,6 @@ export default withSentry(async (req: Request) => {
+         AND (p.owner_id = ${userId}
+           OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+     `,
+-    // The portfolio's own per-project task rollup (its counts feed
+-    // projectHealth unchanged, exactly as weekly-sync.mts derives them).
+-    database.sql`
+-      SELECT t.project_id,
+-        count(*) FILTER (WHERE t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < now()::date)::int AS overdue_tasks,
+-        count(*) FILTER (
+-          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
+-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_due_tasks,
+-        count(*) FILTER (
+-          WHERE t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_total_tasks,
+-        count(*) FILTER (
+-          WHERE t.status = 'done'
+-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+-        )::int AS leaf_done_tasks
+-      FROM tasks t
+-      WHERE t.deleted_at IS NULL
+-        AND t.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY t.project_id
+-    `,
+-    database.sql`
+-      SELECT p.id AS project_id, p.budget_at_completion,
+-        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
+-      FROM projects p
+-      WHERE p.archived = false
+-        AND p.closed_at IS NULL
+-        AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-    `,
+-    database.sql`
+-      SELECT r.project_id,
+-        count(*) FILTER (WHERE r.status = 'open')::int AS open_count,
+-        count(*) FILTER (WHERE r.status != 'resolved' AND (CASE WHEN r.probability_score IS NOT NULL AND r.impact_score IS NOT NULL THEN r.probability_score * r.impact_score >= 12 OR r.impact_score = 5 ELSE r.probability = 'high' AND r.impact = 'high' END))::int AS high_count
+-      FROM risks r
+-      WHERE r.deleted_at IS NULL
+-        AND r.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY r.project_id
+-    `,
+-    database.sql`
+-      SELECT i.project_id,
+-        count(*) FILTER (WHERE i.status != 'resolved')::int AS open_count,
+-        count(*) FILTER (WHERE i.status != 'resolved' AND i.severity IN ('high', 'critical'))::int AS high_count
+-      FROM issues i
+-      WHERE i.deleted_at IS NULL
+-        AND i.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY i.project_id
+-    `,
+-    database.sql`
+-      SELECT o.id, o.project_id, o.title, o.status,
+-        COALESCE(
+-          json_agg(
+-            json_build_object('metric_type', kr.metric_type, 'start_value', kr.start_value, 'current_value', kr.current_value, 'target_value', kr.target_value)
+-          ) FILTER (WHERE kr.id IS NOT NULL),
+-          '[]'::json
+-        ) AS key_results
+-      FROM objectives o
+-      LEFT JOIN key_results kr ON kr.objective_id = o.id AND kr.deleted_at IS NULL
+-      WHERE o.deleted_at IS NULL
+-        AND o.project_id IN (
+-          SELECT p.id FROM projects p
+-          WHERE p.archived = false AND p.closed_at IS NULL
+-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+-        )
+-      GROUP BY o.id
+-    `,
+     // The grid's raw material: open leaf tasks only (a parent task's due
+     // date is a rollup, not a deadline -- the my-calendar leaf rule). The
+     // owner fallback is resolved in SQL so the client never has to know
+@@ -204,46 +120,13 @@ export default withSentry(async (req: Request) => {
+     `,
+   ]);
+ 
+-  const taskById = new Map((perProjectTaskRows as any[]).map((r) => [r.project_id, r]));
+-  const budgetById = new Map((perProjectBudgetRows as any[]).map((r) => [r.project_id, r]));
+-  const riskById = new Map((perProjectRiskRows as any[]).map((r) => [r.project_id, r]));
+-  const issueById = new Map((perProjectIssueRows as any[]).map((r) => [r.project_id, r]));
+-
+-  const objectivesByProject = new Map<string, any[]>();
+-  for (const o of objectiveRows as any[]) {
+-    const list = objectivesByProject.get(o.project_id) || [];
+-    list.push({ ...o, progress: objectiveProgress(o.key_results || []) });
+-    objectivesByProject.set(o.project_id, list);
+-  }
+-
+-  // Health inputs identical to portfolio.mts / weekly-sync.mts, so the
+-  // verdict matches the Dashboard's for the same project.
+-  const healthById = new Map<string, ReturnType<typeof projectHealth>>();
++  // Health per project, from the one shared input assembly
++  // (netlify/lib/healthInputs.ts), so the verdict matches the
++  // Dashboard's for the same project by construction.
++  const gathered = await gatherHealthInputs(database, (projects as any[]).map((p) => p.id));
++  const healthById = new Map<string, string>();
+   for (const p of projects as any[]) {
+-    const taskRow = taskById.get(p.id) || { overdue_tasks: 0, leaf_total_tasks: 0, leaf_done_tasks: 0, leaf_due_tasks: 0 };
+-    const budgetRow = budgetById.get(p.id);
+-    const riskRow = riskById.get(p.id) || { open_count: 0, high_count: 0 };
+-    const issueRow = issueById.get(p.id) || { open_count: 0, high_count: 0 };
+-    const objectives = objectivesByProject.get(p.id) || [];
+-
+-    const bac = budgetRow?.budget_at_completion !== null && budgetRow?.budget_at_completion !== undefined ? Number(budgetRow.budget_at_completion) : null;
+-    const ac = budgetRow ? Number(budgetRow.ac) : 0;
+-    const evm = computeEvmMetrics({
+-      bac, ac,
+-      totalTasks: Number(taskRow.leaf_total_tasks) || 0,
+-      doneTasks: Number(taskRow.leaf_done_tasks) || 0,
+-      dueTasks: Number(taskRow.leaf_due_tasks) || 0,
+-    });
+-
+-    healthById.set(p.id, projectHealth({
+-      overdueTasks: Number(taskRow.overdue_tasks) || 0,
+-      highRisks: riskRow.high_count,
+-      highIssues: issueRow.high_count,
+-      cpi: evm.cpi,
+-      spi: evm.spi,
+-      offTrackObjectives: objectives.filter((o) => o.status === "off_track").length,
+-      atRiskObjectives: objectives.filter((o) => o.status === "at_risk").length,
+-    }));
++    healthById.set(p.id, gathered.get(p.id)?.health ?? "on_track");
+   }
+ 
+   const tasks = (taskRows as any[]).map((t) => ({
+diff --git a/netlify/lib/__tests__/healthInputs.test.ts b/netlify/lib/__tests__/healthInputs.test.ts
+new file mode 100644
+index 0000000..77a692b
+--- /dev/null
++++ b/netlify/lib/__tests__/healthInputs.test.ts
+@@ -0,0 +1,149 @@
++// gatherHealthInputs (R3, plan §2.3 C2): the one input assembly every
++// status consumer shares. These tests pin (a) the verdict/reasons/counts
++// it returns for known data, and (b) the WS3 day-key seam: overdue is
++// counted against the project OWNER's stored-zone day, with a UTC
++// fallback when no zone is stored (Kk's R3 decision, 2026-11-28).
++import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
++import { setupTestDb, teardownTestDb, resetTestDb } from "./testDb.ts";
++import { createTestUser, createTestProject } from "../../functions/__tests__/fixtures.ts";
++import { db } from "../db.ts";
++import { gatherHealthInputs } from "../healthInputs.ts";
++import { projectHealth } from "../portfolioHealth.ts";
++import { localDateKeyInZone } from "../delight.ts";
++
++async function insertTask(projectId: string, opts: { status?: string; dueDate?: string } = {}) {
++  const database = db();
++  await database.sql`
++    INSERT INTO tasks (project_id, title, status, due_date)
++    VALUES (${projectId}, 'Seed task', ${opts.status ?? "not_started"}, ${opts.dueDate ?? null})
++  `;
++}
++
++async function insertRisk(projectId: string, opts: { probability?: string; impact?: string } = {}) {
++  const database = db();
++  await database.sql`
++    INSERT INTO risks (project_id, title, probability, impact, status)
++    VALUES (${projectId}, 'Seed risk', ${opts.probability ?? "high"}, ${opts.impact ?? "high"}, 'open')
++  `;
++}
++
++async function insertIssue(projectId: string, severity = "high") {
++  const database = db();
++  await database.sql`
++    INSERT INTO issues (project_id, title, severity, status)
++    VALUES (${projectId}, 'Seed issue', ${severity}, 'open')
++  `;
++}
++
++async function setTimezone(userId: string, timezone: string | null) {
++  const database = db();
++  await database.sql`UPDATE users SET timezone = ${timezone} WHERE id = ${userId}`;
++}
++
++/** Shift a YYYY-MM-DD key by whole days (UTC arithmetic on the key). */
++function shiftKey(key: string, days: number): string {
++  const d = new Date(`${key}T00:00:00Z`);
++  d.setUTCDate(d.getUTCDate() + days);
++  return d.toISOString().slice(0, 10);
++}
++
++describe("gatherHealthInputs", () => {
++  beforeAll(async () => {
++    await setupTestDb();
++  }, 30000);
++  afterAll(async () => {
++    await teardownTestDb();
++  });
++  beforeEach(async () => {
++    await resetTestDb();
++  });
++
++  it("returns an empty map for no projects, and a clean verdict for an empty project", async () => {
++    const database = db();
++    expect((await gatherHealthInputs(database, [])).size).toBe(0);
++    const owner = await createTestUser("hi-empty@example.com");
++    const p = await createTestProject(owner.id, "Empty");
++    const got = await gatherHealthInputs(database, [p.id]);
++    const g = got.get(p.id)!;
++    expect(g.health).toBe("on_track");
++    expect(g.score).toBe(0);
++    expect(g.reasons).toEqual([]);
++    expect(g.counts.overdueTasks).toBe(0);
++  });
++
++  it("assembles the same verdict the engine gives the same counts, with reasons attached", async () => {
++    const database = db();
++    const owner = await createTestUser("hi-verdict@example.com");
++    const p = await createTestProject(owner.id, "Troubled");
++    const yesterdayUtc = shiftKey(new Date().toISOString().slice(0, 10), -1);
++    await insertTask(p.id, { dueDate: yesterdayUtc });
++    await insertTask(p.id, { dueDate: yesterdayUtc });
++    await insertRisk(p.id);
++    await insertIssue(p.id);
++
++    const g = (await gatherHealthInputs(database, [p.id])).get(p.id)!;
++    // 2 overdue (owner has no stored zone → UTC day) + 1 high risk + 1
++    // high issue (which forces off_track on its own).
++    expect(g.input).toEqual({
++      overdueTasks: 2, highRisks: 1, highIssues: 1,
++      cpi: null, spi: null, offTrackObjectives: 0, atRiskObjectives: 0,
++    });
++    expect(g.health).toBe(projectHealth(g.input).health);
++    expect(g.health).toBe("off_track");
++    expect(g.reasons).toEqual([
++      { code: "overdue_tasks", count: 2 },
++      { code: "high_issues", count: 1 },
++      { code: "high_risks", count: 1 },
++    ]);
++    expect(g.counts.openRisks).toBe(1);
++    expect(g.counts.openIssues).toBe(1);
++    expect(g.counts.leafOverdueTasks).toBe(2);
++  });
++
++  it("counts overdue against the owner's stored-zone day, not the server's UTC day", async () => {
++    const database = db();
++    const now = new Date();
++    const utcToday = now.toISOString().slice(0, 10);
++    // At any hour, at least one of these zones is a day ahead of UTC or a
++    // day behind it; pick whichever currently differs so the case is
++    // deterministic whenever the suite runs.
++    const ahead = "Pacific/Kiritimati"; // UTC+14
++    const behind = "Pacific/Midway"; // UTC-11 (no DST since 2009... Samoa time)
++    const aheadKey = localDateKeyInZone(now, ahead);
++    const behindKey = localDateKeyInZone(now, behind);
++
++    if (aheadKey !== utcToday) {
++      // Owner's local today is UTC tomorrow: a task due on the UTC day is
++      // already past due where the owner lives, though the old UTC rule
++      // would not count it yet.
++      const owner = await createTestUser("hi-ahead@example.com");
++      await setTimezone(owner.id, ahead);
++      const p = await createTestProject(owner.id, "Ahead");
++      await insertTask(p.id, { dueDate: utcToday });
++      const g = (await gatherHealthInputs(database, [p.id])).get(p.id)!;
++      expect(g.counts.overdueTasks).toBe(1);
++    } else {
++      // Owner's local today is UTC yesterday: a task due on the UTC-yesterday
++      // day is due TODAY where the owner lives — not yet overdue — though
++      // the old UTC rule would already count it.
++      expect(behindKey).not.toBe(utcToday);
++      const owner = await createTestUser("hi-behind@example.com");
++      await setTimezone(owner.id, behind);
++      const p = await createTestProject(owner.id, "Behind");
++      await insertTask(p.id, { dueDate: shiftKey(utcToday, -1) });
++      const g = (await gatherHealthInputs(database, [p.id])).get(p.id)!;
++      expect(g.counts.overdueTasks).toBe(0);
++    }
++  });
++
++  it("an unrecognized stored zone falls back to the UTC day instead of failing", async () => {
++    const database = db();
++    const owner = await createTestUser("hi-badzone@example.com");
++    await setTimezone(owner.id, "Not/ARealZone");
++    const p = await createTestProject(owner.id, "Bad zone");
++    const yesterdayUtc = shiftKey(new Date().toISOString().slice(0, 10), -1);
++    await insertTask(p.id, { dueDate: yesterdayUtc });
++    const g = (await gatherHealthInputs(database, [p.id])).get(p.id)!;
++    expect(g.counts.overdueTasks).toBe(1);
++  });
++});
+diff --git a/netlify/lib/__tests__/portfolioHealth.characterisation.test.ts b/netlify/lib/__tests__/portfolioHealth.characterisation.test.ts
+new file mode 100644
+index 0000000..71ff264
+--- /dev/null
++++ b/netlify/lib/__tests__/portfolioHealth.characterisation.test.ts
+@@ -0,0 +1,128 @@
++// R3 characterisation tests — written BEFORE the status-engine refactor
++// (Step 1 Foundation Plan §2.7: "engine unit tests pinning current weights
++// and forcing rules so the {health, score, reasons} refactor is proven
++// behaviour-preserving"). Every verdict below was derived by hand from the
++// shipped formula in netlify/lib/portfolioHealth.ts at e20215d:
++//
++//   score = overdue*2 + highIssues*3 + highRisks*1.5 + offTrackObj*3
++//         + atRiskObj*1 + (CPI or SPI < 0.9 ? 3 : 0)
++//   off_track if score >= 8 OR highIssues >= 1 OR offTrackObjectives >= 1
++//   at_risk   if score >= 2
++//   on_track  otherwise
++//
++// The refactor changes the RETURN SHAPE only (verdict + score + reason
++// codes). If any expectation in this file has to change during R3, the
++// refactor moved a verdict — that is a release-blocking finding, not a
++// test to update.
++import { describe, it, expect } from "vitest";
++import { projectHealth, type ProjectHealthInput } from "../portfolioHealth.ts";
++
++const BASE: ProjectHealthInput = {
++  overdueTasks: 0, highRisks: 0, highIssues: 0,
++  cpi: null, spi: null, offTrackObjectives: 0, atRiskObjectives: 0,
++};
++const inp = (over: Partial<ProjectHealthInput>): ProjectHealthInput => ({ ...BASE, ...over });
++
++// The verdict as a plain level, whatever shape the engine returns: this
++// file was written when projectHealth returned the level directly, and
++// the accessor keeps the pinned verdicts readable across the refactor.
++const verdict = (input: ProjectHealthInput): string => {
++  const r: any = projectHealth(input as any);
++  return typeof r === "string" ? r : r.health;
++};
++
++describe("projectHealth — characterisation (verdicts pinned at e20215d)", () => {
++  it("empty project: on_track", () => {
++    expect(verdict(inp({}))).toBe("on_track");
++  });
++
++  it("1 overdue task: score 2 → at_risk (the >= 2 threshold itself)", () => {
++    expect(verdict(inp({ overdueTasks: 1 }))).toBe("at_risk");
++  });
++
++  it("2 overdue tasks: score 4 → at_risk", () => {
++    expect(verdict(inp({ overdueTasks: 2 }))).toBe("at_risk");
++  });
++
++  it("3 overdue tasks: score 6 → at_risk (just under the off-track threshold)", () => {
++    expect(verdict(inp({ overdueTasks: 3 }))).toBe("at_risk");
++  });
++
++  it("4 overdue tasks: score 8 → off_track (the >= 8 threshold itself)", () => {
++    expect(verdict(inp({ overdueTasks: 4 }))).toBe("off_track");
++  });
++
++  it("1 high risk: score 1.5 → on_track (a lone high risk does not tip the verdict)", () => {
++    expect(verdict(inp({ highRisks: 1 }))).toBe("on_track");
++  });
++
++  it("2 high risks: score 3 → at_risk", () => {
++    expect(verdict(inp({ highRisks: 2 }))).toBe("at_risk");
++  });
++
++  it("1 high issue: forced off_track despite score 3", () => {
++    expect(verdict(inp({ highIssues: 1 }))).toBe("off_track");
++  });
++
++  it("1 off-track objective: forced off_track despite score 3", () => {
++    expect(verdict(inp({ offTrackObjectives: 1 }))).toBe("off_track");
++  });
++
++  it("1 at-risk objective: score 1 → on_track", () => {
++    expect(verdict(inp({ atRiskObjectives: 1 }))).toBe("on_track");
++  });
++
++  it("2 at-risk objectives: score 2 → at_risk", () => {
++    expect(verdict(inp({ atRiskObjectives: 2 }))).toBe("at_risk");
++  });
++
++  it("CPI 0.89 alone: +3 → at_risk", () => {
++    expect(verdict(inp({ cpi: 0.89 }))).toBe("at_risk");
++  });
++
++  it("SPI 0.89 alone: +3 → at_risk", () => {
++    expect(verdict(inp({ spi: 0.89 }))).toBe("at_risk");
++  });
++
++  it("CPI exactly 0.9: no contribution → on_track (the < 0.9 boundary)", () => {
++    expect(verdict(inp({ cpi: 0.9, spi: 0.9 }))).toBe("on_track");
++  });
++
++  it("CPI and SPI both behind: still a single +3, not +6 → at_risk", () => {
++    expect(verdict(inp({ cpi: 0.7, spi: 0.8 }))).toBe("at_risk");
++  });
++
++  it("no budget baseline (null CPI/SPI): contributes nothing → on_track", () => {
++    expect(verdict(inp({ cpi: null, spi: null }))).toBe("on_track");
++  });
++
++  it("mixed pile: 3 overdue + 2 high risks + 2 at-risk objectives = 11 → off_track", () => {
++    expect(verdict(inp({ overdueTasks: 3, highRisks: 2, atRiskObjectives: 2 }))).toBe("off_track");
++  });
++
++  it("mixed pile at the boundary: 2 overdue + 2 high risks + 1 at-risk objective = 8 → off_track", () => {
++    expect(verdict(inp({ overdueTasks: 2, highRisks: 2, atRiskObjectives: 1 }))).toBe("off_track");
++  });
++
++  it("mixed pile just under: 2 overdue + 2 high risks = 7 → at_risk", () => {
++    expect(verdict(inp({ overdueTasks: 2, highRisks: 2 }))).toBe("at_risk");
++  });
++
++  // The teardown's beta-shaped disagreement inputs (findings-walk-returning
++  // -user.md, 2026-11-27): the account's three projects all stated on_track
++  // while the evidence verdicts were Off track / Off track / At risk. The
++  // walk records verdicts, not raw input counts, so these fixtures are
++  // constructed to the walk's verdicts (package R-6: the pairing follows
++  // the walk's listing order) and pin the CLASSES of input behind them.
++  it("beta-shaped: a project with a high issue reads off_track whatever it states", () => {
++    expect(verdict(inp({ highIssues: 1, overdueTasks: 2 }))).toBe("off_track");
++  });
++
++  it("beta-shaped: a project buried in overdue work reads off_track", () => {
++    expect(verdict(inp({ overdueTasks: 5, highRisks: 3 }))).toBe("off_track");
++  });
++
++  it("beta-shaped: a project slipping on dates alone reads at_risk", () => {
++    expect(verdict(inp({ overdueTasks: 1, highRisks: 1 }))).toBe("at_risk");
++  });
++});
+diff --git a/netlify/lib/__tests__/portfolioHealth.test.ts b/netlify/lib/__tests__/portfolioHealth.test.ts
+index e9f89e2..5c7e899 100644
+--- a/netlify/lib/__tests__/portfolioHealth.test.ts
++++ b/netlify/lib/__tests__/portfolioHealth.test.ts
+@@ -5,30 +5,54 @@ const BASE = { overdueTasks: 0, highRisks: 0, highIssues: 0, cpi: null, spi: nul
+ 
+ describe("projectHealth", () => {
+   it("is on_track when nothing is alarming", () => {
+-    expect(projectHealth(BASE)).toBe("on_track");
++    expect(projectHealth(BASE).health).toBe("on_track");
+   });
+ 
+   it("a single critical/high issue always forces off_track on its own", () => {
+-    expect(projectHealth({ ...BASE, highIssues: 1 })).toBe("off_track");
++    expect(projectHealth({ ...BASE, highIssues: 1 }).health).toBe("off_track");
+   });
+ 
+   it("an off-track objective always forces off_track on its own", () => {
+-    expect(projectHealth({ ...BASE, offTrackObjectives: 1 })).toBe("off_track");
++    expect(projectHealth({ ...BASE, offTrackObjectives: 1 }).health).toBe("off_track");
+   });
+ 
+   it("a couple of overdue tasks alone is at_risk, not off_track", () => {
+-    expect(projectHealth({ ...BASE, overdueTasks: 2 })).toBe("at_risk");
++    expect(projectHealth({ ...BASE, overdueTasks: 2 }).health).toBe("at_risk");
+   });
+ 
+   it("running behind on both cost and schedule (CPI and SPI below 0.9) reads as at_risk", () => {
+-    expect(projectHealth({ ...BASE, cpi: 0.7, spi: 0.8 })).toBe("at_risk");
++    expect(projectHealth({ ...BASE, cpi: 0.7, spi: 0.8 }).health).toBe("at_risk");
+   });
+ 
+   it("a pile of smaller warning signs together escalates to off_track", () => {
+-    expect(projectHealth({ ...BASE, overdueTasks: 3, highRisks: 2, atRiskObjectives: 2 })).toBe("off_track");
++    expect(projectHealth({ ...BASE, overdueTasks: 3, highRisks: 2, atRiskObjectives: 2 }).health).toBe("off_track");
+   });
+ 
+   it("a healthy CPI/SPI at or above 0.9 doesn't count against a project", () => {
+-    expect(projectHealth({ ...BASE, cpi: 0.95, spi: 1.1 })).toBe("on_track");
++    expect(projectHealth({ ...BASE, cpi: 0.95, spi: 1.1 }).health).toBe("on_track");
++  });
++
++  // R3 (plan §2.3 C1): the engine returns its score and its reasons with
++  // the verdict, so a pill and its phrase line can never disagree.
++  it("returns the score and one reason per contributing input, in closed-list order", () => {
++    const r = projectHealth({ ...BASE, overdueTasks: 3, highIssues: 1, highRisks: 2, cpi: 0.8 });
++    expect(r.score).toBe(3 * 2 + 1 * 3 + 2 * 1.5 + 3);
++    expect(r.reasons).toEqual([
++      { code: "overdue_tasks", count: 3 },
++      { code: "high_issues", count: 1 },
++      { code: "high_risks", count: 2 },
++      { code: "budget_behind", count: 1 },
++    ]);
++  });
++
++  it("an on-track project with a lone high risk still reports that reason (score 1.5)", () => {
++    const r = projectHealth({ ...BASE, highRisks: 1 });
++    expect(r.health).toBe("on_track");
++    expect(r.score).toBe(1.5);
++    expect(r.reasons).toEqual([{ code: "high_risks", count: 1 }]);
++  });
++
++  it("a clean project has an empty reason list", () => {
++    expect(projectHealth(BASE).reasons).toEqual([]);
+   });
+ });
+diff --git a/netlify/lib/healthInputs.ts b/netlify/lib/healthInputs.ts
+new file mode 100644
+index 0000000..15d9eb2
+--- /dev/null
++++ b/netlify/lib/healthInputs.ts
+@@ -0,0 +1,203 @@
++// The ONE assembly of status-engine inputs (Step 1 plan §2.3 C2).
++//
++// Before R3, three endpoints (portfolio, weekly-sync, workload) each
++// hand-built the identical input object for projectHealth() — three
++// copies kept in sync by comments ("Health inputs identical to
++// portfolio.mts, so the verdict matches"), which is a drift risk
++// comments cannot hold. Every consumer now calls this helper with the
++// project ids it has already access-checked, and reads back the verdict,
++// the score, the reason codes, and the raw counts its payload needs.
++//
++// The day "overdue" is counted against (plan §2.7 / WS3 dependency): the
++// PROJECT OWNER's stored-zone day key — a task due yesterday where the
++// owner lives is overdue even when the database server's UTC day has
++// not rolled over yet, and vice versa. Owners with no stored zone (the
++// column is usually NULL until R4's timezone lifecycle fills it) fall
++// back to the UTC day — exactly the pre-R3 behaviour, so nothing
++// regresses for them; the fallback is named here, never silent. A
++// stored zone Postgres does not recognize also falls back to UTC
++// (guarded via pg_timezone_names) rather than failing the query.
++import type { DatabaseConnection } from "@netlify/database";
++import { computeEvmMetrics } from "./evm.ts";
++import { projectHealth, type ProjectHealthInput, type ProjectHealthResult } from "./portfolioHealth.ts";
++
++export type GatheredHealth = ProjectHealthResult & {
++  /** The exact closed-list inputs the verdict was computed from. */
++  input: ProjectHealthInput;
++  /** The raw counts payloads display alongside the verdict. */
++  counts: {
++    overdueTasks: number;
++    /** Open LEAF tasks past due (the weekly-sync lines quote this one). */
++    leafOverdueTasks: number;
++    openRisks: number;
++    highRisks: number;
++    openIssues: number;
++    highIssues: number;
++    cpi: number | null;
++    spi: number | null;
++    bac: number | null;
++    ac: number;
++    totalTasks: number;
++    doneTasks: number;
++    leafTotalTasks: number;
++    leafDoneTasks: number;
++  };
++};
++
++const EMPTY: GatheredHealth = {
++  health: "on_track",
++  score: 0,
++  reasons: [],
++  input: { overdueTasks: 0, highRisks: 0, highIssues: 0, cpi: null, spi: null, offTrackObjectives: 0, atRiskObjectives: 0 },
++  counts: {
++    overdueTasks: 0, leafOverdueTasks: 0, openRisks: 0, highRisks: 0,
++    openIssues: 0, highIssues: 0, cpi: null, spi: null, bac: null, ac: 0,
++    totalTasks: 0, doneTasks: 0, leafTotalTasks: 0, leafDoneTasks: 0,
++  },
++};
++
++/**
++ * Verdicts for the given projects. Ids the caller has not access-checked
++ * must never be passed — this helper deliberately knows nothing about
++ * access rules; each endpoint keeps its own accessible-projects clause
++ * for its project list and passes exactly those ids.
++ */
++export async function gatherHealthInputs(
++  database: DatabaseConnection,
++  projectIds: string[],
++): Promise<Map<string, GatheredHealth>> {
++  const out = new Map<string, GatheredHealth>();
++  if (projectIds.length === 0) return out;
++  for (const id of projectIds) out.set(id, EMPTY);
++
++  const [taskRows, budgetRows, riskRows, issueRows, objectiveRows] = await Promise.all([
++    // The overdue day is the project owner's stored-zone day (see the
++    // header): `(now() AT TIME ZONE zone)::date` is that zone's today.
++    database.sql`
++      SELECT t.project_id,
++        count(*)::int AS total_tasks,
++        count(*) FILTER (WHERE t.status = 'done')::int AS done_tasks,
++        count(*) FILTER (
++          WHERE t.status != 'done' AND t.due_date IS NOT NULL
++            AND t.due_date < (now() AT TIME ZONE (
++              CASE WHEN u.timezone IN (SELECT name FROM pg_timezone_names) THEN u.timezone ELSE 'UTC' END
++            ))::date
++        )::int AS overdue_tasks,
++        count(*) FILTER (
++          WHERE t.status != 'done' AND t.due_date IS NOT NULL
++            AND t.due_date < (now() AT TIME ZONE (
++              CASE WHEN u.timezone IN (SELECT name FROM pg_timezone_names) THEN u.timezone ELSE 'UTC' END
++            ))::date
++            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
++        )::int AS leaf_overdue_tasks,
++        count(*) FILTER (
++          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
++            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
++        )::int AS leaf_due_tasks,
++        count(*) FILTER (
++          WHERE t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
++        )::int AS leaf_total_tasks,
++        count(*) FILTER (
++          WHERE t.status = 'done'
++            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
++        )::int AS leaf_done_tasks
++      FROM tasks t
++      JOIN projects p ON p.id = t.project_id
++      JOIN users u ON u.id = p.owner_id
++      WHERE t.deleted_at IS NULL
++        AND t.project_id = ANY(${projectIds}::uuid[])
++      GROUP BY t.project_id
++    `,
++    database.sql`
++      SELECT p.id AS project_id, p.budget_at_completion,
++        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
++      FROM projects p
++      WHERE p.id = ANY(${projectIds}::uuid[])
++    `,
++    database.sql`
++      SELECT r.project_id,
++        count(*) FILTER (WHERE r.status = 'open')::int AS open_count,
++        count(*) FILTER (WHERE r.status != 'resolved' AND (CASE WHEN r.probability_score IS NOT NULL AND r.impact_score IS NOT NULL THEN r.probability_score * r.impact_score >= 12 OR r.impact_score = 5 ELSE r.probability = 'high' AND r.impact = 'high' END))::int AS high_count
++      FROM risks r
++      WHERE r.deleted_at IS NULL
++        AND r.project_id = ANY(${projectIds}::uuid[])
++      GROUP BY r.project_id
++    `,
++    database.sql`
++      SELECT i.project_id,
++        count(*) FILTER (WHERE i.status != 'resolved')::int AS open_count,
++        count(*) FILTER (WHERE i.status != 'resolved' AND i.severity IN ('high', 'critical'))::int AS high_count
++      FROM issues i
++      WHERE i.deleted_at IS NULL
++        AND i.project_id = ANY(${projectIds}::uuid[])
++      GROUP BY i.project_id
++    `,
++    database.sql`
++      SELECT o.project_id,
++        count(*) FILTER (WHERE o.status = 'off_track')::int AS off_track_count,
++        count(*) FILTER (WHERE o.status = 'at_risk')::int AS at_risk_count
++      FROM objectives o
++      WHERE o.deleted_at IS NULL
++        AND o.project_id = ANY(${projectIds}::uuid[])
++      GROUP BY o.project_id
++    `,
++  ]);
++
++  const taskById = new Map((taskRows as any[]).map((r) => [r.project_id, r]));
++  const budgetById = new Map((budgetRows as any[]).map((r) => [r.project_id, r]));
++  const riskById = new Map((riskRows as any[]).map((r) => [r.project_id, r]));
++  const issueById = new Map((issueRows as any[]).map((r) => [r.project_id, r]));
++  const objectiveById = new Map((objectiveRows as any[]).map((r) => [r.project_id, r]));
++
++  for (const id of projectIds) {
++    const taskRow = taskById.get(id);
++    const budgetRow = budgetById.get(id);
++    const riskRow = riskById.get(id) || { open_count: 0, high_count: 0 };
++    const issueRow = issueById.get(id) || { open_count: 0, high_count: 0 };
++    const objectiveRow = objectiveById.get(id) || { off_track_count: 0, at_risk_count: 0 };
++
++    const bac = budgetRow?.budget_at_completion !== null && budgetRow?.budget_at_completion !== undefined
++      ? Number(budgetRow.budget_at_completion)
++      : null;
++    const ac = budgetRow ? Number(budgetRow.ac) : 0;
++    const evm = computeEvmMetrics({
++      bac, ac,
++      totalTasks: Number(taskRow?.leaf_total_tasks) || 0,
++      doneTasks: Number(taskRow?.leaf_done_tasks) || 0,
++      dueTasks: Number(taskRow?.leaf_due_tasks) || 0,
++    });
++
++    const input: ProjectHealthInput = {
++      overdueTasks: Number(taskRow?.overdue_tasks) || 0,
++      highRisks: riskRow.high_count,
++      highIssues: issueRow.high_count,
++      cpi: evm.cpi,
++      spi: evm.spi,
++      offTrackObjectives: objectiveRow.off_track_count,
++      atRiskObjectives: objectiveRow.at_risk_count,
++    };
++
++    out.set(id, {
++      ...projectHealth(input),
++      input,
++      counts: {
++        overdueTasks: input.overdueTasks,
++        leafOverdueTasks: Number(taskRow?.leaf_overdue_tasks) || 0,
++        openRisks: riskRow.open_count,
++        highRisks: riskRow.high_count,
++        openIssues: issueRow.open_count,
++        highIssues: issueRow.high_count,
++        cpi: evm.cpi,
++        spi: evm.spi,
++        bac,
++        ac,
++        totalTasks: Number(taskRow?.total_tasks) || 0,
++        doneTasks: Number(taskRow?.done_tasks) || 0,
++        leafTotalTasks: Number(taskRow?.leaf_total_tasks) || 0,
++        leafDoneTasks: Number(taskRow?.leaf_done_tasks) || 0,
++      },
++    });
++  }
++
++  return out;
++}
+diff --git a/netlify/lib/mcpData.ts b/netlify/lib/mcpData.ts
+index 5833944..4ca18fc 100644
+--- a/netlify/lib/mcpData.ts
++++ b/netlify/lib/mcpData.ts
+@@ -7,6 +7,7 @@
+ // answers match what the app shows.
+ 
+ import { buildSnapshot } from "./snapshotData.ts";
++import { gatherHealthInputs } from "./healthInputs.ts";
+ import { hasProjectAccess } from "./ownership.ts";
+ 
+ /** Date columns arrive as Date objects from the driver. Normalize to a
+@@ -63,7 +64,16 @@ export async function mcpListProjects(database: any, userId: string) {
+ export async function mcpGetProjectOverview(database: any, userId: string, args: any) {
+   const project = await projectOrThrow(database, userId, args?.project_id);
+   const snapshot = await buildSnapshot(database, project.id);
+-  return { project: { id: project.id, name: project.name, stage: project.stage }, ...snapshot };
++  // R3 (plan §2.3 C7): the engine verdict is exposed under an unambiguous
++  // name — computed_health. The member's stated check-in status stays
++  // under latest_check_in / status (labelled as a check-in); it is never
++  // the field plainly named "health" for MCP consumers.
++  return {
++    project: { id: project.id, name: project.name, stage: project.stage },
++    computed_health: snapshot.computed.health,
++    health_reasons: snapshot.computed.reasons,
++    ...snapshot,
++  };
+ }
+ 
+ export async function mcpListTasks(database: any, userId: string, args: any) {
+@@ -233,8 +243,14 @@ export async function mcpGetWeeklySync(database: any, userId: string, args: any)
+         AND updated_at >= now() - interval '7 days'
+     `,
+   ]);
++  const gathered = await gatherHealthInputs(database, [project.id]);
++  const verdict = gathered.get(project.id);
+   return {
+     project: { id: project.id, name: project.name, stage: project.stage },
++    // C7, as in the overview: verdict under computed_health; the stated
++    // check-in value stays under latest_check_in, labelled as a quote.
++    computed_health: verdict?.health ?? "on_track",
++    health_reasons: verdict?.reasons ?? [],
+     latest_check_in: latestStatus
+       ? { health: latestStatus.health, note: latestStatus.body, at: dateKey(latestStatus.created_at) }
+       : null,
+diff --git a/netlify/lib/portfolioHealth.ts b/netlify/lib/portfolioHealth.ts
+index 2f58f4c..b4acdd6 100644
+--- a/netlify/lib/portfolioHealth.ts
++++ b/netlify/lib/portfolioHealth.ts
+@@ -4,6 +4,20 @@
+ // signals (overdue work, a critical issue, budget running hot, a goal
+ // that's off track) should each be able to tip the verdict on their own,
+ // not get averaged away by everything that's fine.
++//
++// This is the ONE status computation in the app (Step 1 plan §2.3): every
++// surface, filter, count, recap and export reads the verdict produced
++// here, via gatherHealthInputs (netlify/lib/healthInputs.ts) — endpoints
++// never assemble the inputs by hand any more.
++//
++// The input list is CLOSED (plan §2.3 C5): overdue tasks, high issues,
++// high risks, off-track / at-risk objectives, and CPI/SPI behind the
++// plan. Waiting decisions and days-since-update are attention signals,
++// NOT health inputs — they belong to the needs-attention worklist, and
++// adding them here by the back door would make the verdict answer a
++// question it was never asked. Weights, thresholds and forcing rules are
++// pinned by netlify/lib/__tests__/portfolioHealth.characterisation.test.ts;
++// changing them is a product decision, never a refactor side effect.
+ 
+ export type ProjectHealthLevel = "on_track" | "at_risk" | "off_track";
+ 
+@@ -17,7 +31,33 @@ export type ProjectHealthInput = {
+   atRiskObjectives: number;
+ };
+ 
+-export function projectHealth(input: ProjectHealthInput): ProjectHealthLevel {
++/**
++ * One reason the verdict is what it is, as a code + count. Reason codes
++ * are the single source from which every surface builds its phrase line
++ * (plan §2.3 C1/C3 — the phrase text lives in src/lib/healthLabels.ts),
++ * so a pill and its reasons can never disagree: both come from this one
++ * return value. Only inputs that actually contributed appear; the order
++ * is the closed list's order in the plan (overdue, issues, risks,
++ * objectives, budget), not a ranking.
++ */
++export type ProjectHealthReasonCode =
++  | "overdue_tasks"
++  | "high_issues"
++  | "high_risks"
++  | "off_track_objectives"
++  | "at_risk_objectives"
++  | "budget_behind";
++
++export type ProjectHealthReason = { code: ProjectHealthReasonCode; count: number };
++
++export type ProjectHealthResult = {
++  health: ProjectHealthLevel;
++  /** The weighted score behind the verdict. Never displayed (plan C1). */
++  score: number;
++  reasons: ProjectHealthReason[];
++};
++
++export function projectHealth(input: ProjectHealthInput): ProjectHealthResult {
+   const budgetBehind = (input.cpi !== null && input.cpi < 0.9) || (input.spi !== null && input.spi < 0.9);
+   const score =
+     input.overdueTasks * 2 +
+@@ -27,7 +67,15 @@ export function projectHealth(input: ProjectHealthInput): ProjectHealthLevel {
+     input.atRiskObjectives * 1 +
+     (budgetBehind ? 3 : 0);
+ 
+-  if (score >= 8 || input.highIssues >= 1 || input.offTrackObjectives >= 1) return "off_track";
+-  if (score >= 2) return "at_risk";
+-  return "on_track";
++  const reasons: ProjectHealthReason[] = [];
++  if (input.overdueTasks > 0) reasons.push({ code: "overdue_tasks", count: input.overdueTasks });
++  if (input.highIssues > 0) reasons.push({ code: "high_issues", count: input.highIssues });
++  if (input.highRisks > 0) reasons.push({ code: "high_risks", count: input.highRisks });
++  if (input.offTrackObjectives > 0) reasons.push({ code: "off_track_objectives", count: input.offTrackObjectives });
++  if (input.atRiskObjectives > 0) reasons.push({ code: "at_risk_objectives", count: input.atRiskObjectives });
++  if (budgetBehind) reasons.push({ code: "budget_behind", count: 1 });
++
++  if (score >= 8 || input.highIssues >= 1 || input.offTrackObjectives >= 1) return { health: "off_track", score, reasons };
++  if (score >= 2) return { health: "at_risk", score, reasons };
++  return { health: "on_track", score, reasons };
+ }
+diff --git a/netlify/lib/snapshotData.ts b/netlify/lib/snapshotData.ts
+index 96c2829..1d25dea 100644
+--- a/netlify/lib/snapshotData.ts
++++ b/netlify/lib/snapshotData.ts
+@@ -11,14 +11,20 @@
+ //     workGroups() over every live task, like the cockpit's donut.
+ //   - Time used is elapsed share of the planned window (roadmap dates).
+ //   - Budget used is logged costs against the budget at completion.
+-//   - Status is the PM's own latest check-in (stated health + note),
+-//     never a computed verdict: the snapshot shows what the PM stated.
++//   - Status carries BOTH readings, labelled (R3, plan §2.3 C6): the
++//     headline is the computed engine verdict with its reasons; beneath
++//     it, the PM's own latest check-in (stated health + note) is quoted
++//     as "Latest check-in: …". Before R3 the snapshot printed the stated
++//     status alone as the headline — the v156 precedence, reversed.
+ //   - Decisions are only the open ones a stakeholder owns (v162), the
+ //     asks a sponsor can actually act on, with their needed-by dates.
+ 
+ import { workGroups, plannedWindow, daysBetween } from "../../src/lib/workGroups.ts";
++import { gatherHealthInputs } from "./healthInputs.ts";
++import type { ProjectHealthReason } from "./portfolioHealth.ts";
+ 
+ export type SnapshotPayload = {
++  computed: { health: string; reasons: ProjectHealthReason[] };
+   status: { health: string | null; note: string | null; at: string } | null;
+   completion: { done: number; total: number; percent: number } | null;
+   time: { percent: number; start: string; end: string } | null;
+@@ -131,7 +137,11 @@ export async function buildSnapshot(database: any, projectId: string): Promise<S
+     .filter((m) => m.date)
+     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+ 
++  const gathered = await gatherHealthInputs(database, [projectId]);
++  const verdict = gathered.get(projectId);
++
+   return {
++    computed: { health: verdict?.health ?? "on_track", reasons: verdict?.reasons ?? [] },
+     status: latestStatus
+       ? { health: latestStatus.health ?? null, note: latestStatus.body ?? null, at: new Date(latestStatus.created_at).toISOString() }
+       : null,
+diff --git a/src/__tests__/firstRun.test.tsx b/src/__tests__/firstRun.test.tsx
+index 5671f81..88e48ec 100644
+--- a/src/__tests__/firstRun.test.tsx
++++ b/src/__tests__/firstRun.test.tsx
+@@ -305,6 +305,14 @@ describe("Dashboard command center", () => {
+     base.projects[1].name = "Beta";
+     base.kpis.overdueTasks = extra.overdue ?? 0;
+     if (extra.overdue && !extra.keepHealth) { base.kpis.atRiskProjects = 1; base.projects[0].health = "at_risk"; base.kpis.highIssues = 2; base.projects[0].highRisks = 1; }
++    // R3: the payload carries the engine's reason codes for those same
++    // counts, and the row's reason line is phrased from them.
++    if (extra.overdue) {
++      base.projects[0].healthReasons = [
++        { code: "overdue_tasks", count: extra.overdue },
++        ...(extra.keepHealth ? [] : [{ code: "high_risks", count: 1 }]),
++      ];
++    }
+     base.upcomingMilestones = Array.from({ length: extra.ms ?? 0 }, (_, i) => ({ id: `m${i}`, title: `Milestone ${i}`, date: "2026-11-01", status: "planned", projectId: "p1", projectName: "Alpha" }));
+     calls.getPortfolio.mockResolvedValue(base);
+     await act(async () => {
+@@ -394,7 +402,9 @@ describe("Dashboard command center", () => {
+     await render(true, {});
+     expect(container.querySelector(".kp-tile")).toBeNull();
+     expect(band()).toContain("2 projects");
+-    expect(band()).toContain("all on track");
++    // R3 (plan C4): the band no longer derives a status claim ("all on
++    // track") from the attention count; it reports the count itself.
++    expect(band()).toContain("nothing needs attention");
+     // Weekday-proof: on a Monday with nothing overdue the band says
+     // "Clean sheet Monday." (Egg 8) instead of the zero.
+     expect(band()).toMatch(/0 overdue|Clean sheet Monday/);
+diff --git a/src/__tests__/healthStrip.test.tsx b/src/__tests__/healthStrip.test.tsx
+index 9561d2a..ac51796 100644
+--- a/src/__tests__/healthStrip.test.tsx
++++ b/src/__tests__/healthStrip.test.tsx
+@@ -34,13 +34,16 @@ const strip = () => container.querySelector(".hs-strip");
+ 
+ describe("HealthStrip", () => {
+   it("asks for just this project and shows the verdict with linked reasons", async () => {
+-    m.getPortfolio.mockResolvedValue({ projects: [summary({ health: "off_track", overdueTasks: 3, highIssues: 2, nextUp: "Electrical inspection" })] });
++    m.getPortfolio.mockResolvedValue({ projects: [summary({
++      health: "off_track", overdueTasks: 3, highIssues: 2, nextUp: "Electrical inspection",
++      healthReasons: [{ code: "overdue_tasks", count: 3 }, { code: "high_issues", count: 2 }],
++    })] });
+     const open = await mount();
+     expect(m.getPortfolio).toHaveBeenCalledWith("p1");
+     expect(strip()!.getAttribute("role")).toBe("status");
+     expect(strip()!.querySelector(".pill")!.textContent).toBe("Off track");
+     const links = [...strip()!.querySelectorAll("button.hs-link")];
+-    expect(links.map((l) => l.textContent)).toEqual(["3 tasks overdue", "2 high or critical issues"]);
++    expect(links.map((l) => l.textContent)).toEqual(["3 tasks overdue", "2 high issues"]);
+     await act(async () => { (links[1] as HTMLButtonElement).click(); });
+     expect(open).toHaveBeenCalledWith("issues");
+     // v151 (Part A2): the stage-checklist hint no longer renders in the
+@@ -68,29 +71,33 @@ describe("HealthStrip", () => {
+     expect(strip()!.textContent).toContain("No tasks yet");
+   });
+ 
+-  it("headlines the stated status and demotes the evidence to a challenge line (v156)", async () => {
++  it("headlines the verdict and quotes the stated status beneath it (R3, reversing v156)", async () => {
+     m.getPortfolio.mockResolvedValue({ projects: [summary({ health: "off_track", statedHealth: "on_track", statedAt: "2026-11-10T09:00:00Z", overdueTasks: 3 })] });
+     await mount();
+-    // One headline pill only, and it is the stated status, not the evidence.
++    // One headline pill only, and it is the ENGINE VERDICT — the stated
++    // status never wears the pill (this test asserted the opposite
++    // under v156; the reversal is the release).
+     const pills = [...strip()!.querySelectorAll(".pill")];
+-    expect(pills.map((p) => p.textContent)).toEqual(["On track"]);
+-    expect(strip()!.textContent).toContain("Stated in your check-in");
+-    expect(strip()!.textContent).toContain("Evidence suggests Off track");
++    expect(pills.map((p) => p.textContent)).toEqual(["Off track"]);
++    // Line 2: the stated status as an attributed, dated quote. This
++    // mount passes no isOwner, so the non-owner attribution shows.
++    expect(strip()!.textContent).toContain("Stated by the project owner · Nov 10, 2026");
++    expect(strip()!.textContent).not.toContain("Evidence suggests");
+   });
+ 
+-  it("shows no challenge line when the stated status and the evidence agree (v156)", async () => {
++  it("shows the stated quote even when the stated status and the verdict agree (provenance)", async () => {
+     m.getPortfolio.mockResolvedValue({ projects: [summary({ health: "at_risk", statedHealth: "at_risk", statedAt: "2026-11-10T09:00:00Z" })] });
+     await mount();
+     expect(strip()!.querySelector(".pill")!.textContent).toBe("At risk");
+-    expect(strip()!.textContent).toContain("Stated in your check-in");
++    expect(strip()!.textContent).toContain("Stated by the project owner · Nov 10, 2026");
+     expect(strip()!.textContent).not.toContain("Evidence suggests");
+   });
+ 
+-  it("lets a stated status headline even a project with no tasks yet (v156)", async () => {
++  it("a stated status still suppresses the New state, but the pill wears the verdict", async () => {
+     m.getPortfolio.mockResolvedValue({ projects: [summary({ totalTasks: 0, doneTasks: 0, health: "on_track", statedHealth: "at_risk", statedAt: "2026-11-10T09:00:00Z" })] });
+     await mount();
+     const pill = strip()!.querySelector(".pill")!;
+-    expect(pill.textContent).toBe("At risk");
++    expect(pill.textContent).toBe("On track");
+     expect(pill.className).not.toContain("hs-new");
+   });
+ 
+@@ -107,9 +114,15 @@ describe("HealthStrip", () => {
+ 
+ describe("projectReasonParts", () => {
+   it("links each problem to the tab that fixes it and keeps the top two", () => {
+-    const parts = projectReasonParts(summary({ escalations: ["Budget"], overdueTasks: 2, highRisks: 1 }) as any);
++    const parts = projectReasonParts(summary({
++      escalations: ["Budget"], overdueTasks: 2, highRisks: 1,
++      healthReasons: [{ code: "overdue_tasks", count: 2 }, { code: "high_risks", count: 1 }],
++    }) as any);
+     expect(parts).toEqual([{ text: "Needs escalation", tab: "team" }, { text: "2 tasks overdue", tab: "tasks" }]);
+-    expect(projectReasonParts(summary({ highRisks: 1 }) as any, 1)).toEqual([{ text: "1 high risk", tab: "risks" }, { text: "1 decision waiting", tab: "decisions" }]);
++    expect(projectReasonParts(summary({
++      highRisks: 1,
++      healthReasons: [{ code: "high_risks", count: 1 }],
++    }) as any, 1)).toEqual([{ text: "1 high risk", tab: "risks" }, { text: "1 decision waiting", tab: "decisions" }]);
+   });
+ });
+ 
+diff --git a/src/__tests__/needsALook.test.ts b/src/__tests__/needsALook.test.ts
+index 23038d7..f942d98 100644
+--- a/src/__tests__/needsALook.test.ts
++++ b/src/__tests__/needsALook.test.ts
+@@ -28,9 +28,18 @@ describe("buildNeedsALook", () => {
+     expect(texts(out)).toEqual(["Atlas: needs escalation. Critical issue open"]);
+   });
+ 
+-  it("says a project is off track, with the health explanation when nothing more specific is flagged", () => {
++  it("says a project is off track, explained by the engine's first reason phrase", () => {
++    // R3: the explanation is the first of the payload's engine reason
++    // codes, phrased — not a borrowed fallback sentence.
++    expect(texts(buildNeedsALook([P({
++      id: "a", name: "Atlas", health: "off_track",
++      healthReasons: [{ code: "high_issues", count: 1 }],
++    })], {}))).toEqual([
++      "Atlas is off track: 1 high issue.",
++    ]);
++    // No reasons on the payload: the plain sentence, nothing invented.
+     expect(texts(buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track" })], {}))).toEqual([
+-      "Atlas is off track: a critical issue, an off-track objective, or a badly overrun score.",
++      "Atlas is off track.",
+     ]);
+     // With overdue tasks also flagged, the explanation gives way to the plainer sentence.
+     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track", overdueTasks: 2 })], {});
+@@ -100,22 +109,23 @@ describe("buildNeedsALook", () => {
+     expect(out.every((s) => s.key === "escalation")).toBe(true);
+   });
+ 
+-  it("flags a stated status that is rosier than the evidence, and stands the plain sentence down", () => {
++  it("flags a stated status that is rosier than the verdict, and stands the plain sentence down", () => {
+     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "at_risk", statedHealth: "on_track" })], {});
+-    expect(texts(out)).toEqual(["Atlas: stated on track, but evidence suggests at risk."]);
++    // R3 grammar: the verdict leads; the stated status is quoted after.
++    expect(texts(out)).toEqual(["Atlas is at risk. The last check-in said on track."]);
+     expect(out[0].key).toBe("divergence");
+     expect(texts(out)).not.toContain("Atlas is at risk.");
+   });
+ 
+   it("flags a stated status that is gloomier than the numbers", () => {
+     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "on_track", statedHealth: "off_track" })], {});
+-    expect(texts(out)).toEqual(["Atlas: stated off track, though the numbers suggest on track."]);
++    expect(texts(out)).toEqual(["Atlas is on track. The last check-in said off track."]);
+     expect(out[0].key).toBe("divergence");
+   });
+ 
+   it("suppresses the plain off track sentence when the stated status diverges", () => {
+     const out = buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track", statedHealth: "at_risk" })], {});
+-    expect(texts(out)).toEqual(["Atlas: stated at risk, but evidence suggests off track."]);
++    expect(texts(out)).toEqual(["Atlas is off track. The last check-in said at risk."]);
+   });
+ 
+   it("ranks a two-step divergence above a one-step one", () => {
+@@ -130,8 +140,11 @@ describe("buildNeedsALook", () => {
+   });
+ 
+   it("keeps the plain health sentences when the stated status matches the computed health", () => {
+-    expect(texts(buildNeedsALook([P({ id: "a", name: "Atlas", health: "off_track", statedHealth: "off_track" })], {}))).toEqual([
+-      "Atlas is off track: a critical issue, an off-track objective, or a badly overrun score.",
++    expect(texts(buildNeedsALook([P({
++      id: "a", name: "Atlas", health: "off_track", statedHealth: "off_track",
++      healthReasons: [{ code: "high_issues", count: 1 }],
++    })], {}))).toEqual([
++      "Atlas is off track: 1 high issue.",
+     ]);
+     expect(texts(buildNeedsALook([P({ id: "a", name: "Atlas", health: "at_risk", statedHealth: "at_risk" })], {}))).toEqual([
+       "Atlas is at risk.",
+diff --git a/src/__tests__/projectReason.test.ts b/src/__tests__/projectReason.test.ts
+index 6fd301e..046bf39 100644
+--- a/src/__tests__/projectReason.test.ts
++++ b/src/__tests__/projectReason.test.ts
+@@ -8,12 +8,28 @@ const base: PortfolioProjectSummary = {
+ };
+ 
+ describe("projectReason", () => {
++  // R3: the health parts are phrased from the engine's reason codes on
++  // the payload (healthReasons), not re-derived from the raw counts —
++  // the fixtures carry the codes the server would send for these counts.
+   it("names the two most important problems, most urgent first", () => {
+-    expect(projectReason({ ...base, overdueTasks: 3, highIssues: 2, highRisks: 1 })).toBe("3 tasks overdue, 2 high or critical issues");
+-    expect(projectReason({ ...base, escalations: ["Budget"], overdueTasks: 1 })).toBe("Needs escalation, 1 task overdue");
++    expect(projectReason({
++      ...base, overdueTasks: 3, highIssues: 2, highRisks: 1,
++      healthReasons: [
++        { code: "overdue_tasks", count: 3 },
++        { code: "high_issues", count: 2 },
++        { code: "high_risks", count: 1 },
++      ],
++    })).toBe("3 tasks overdue, 2 high issues");
++    expect(projectReason({
++      ...base, escalations: ["Budget"], overdueTasks: 1,
++      healthReasons: [{ code: "overdue_tasks", count: 1 }],
++    })).toBe("Needs escalation, 1 task overdue");
+   });
+   it("uses singular wording for one", () => {
+-    expect(projectReason({ ...base, highRisks: 1 }, 1)).toBe("1 high risk, 1 decision waiting");
++    expect(projectReason({
++      ...base, highRisks: 1,
++      healthReasons: [{ code: "high_risks", count: 1 }],
++    }, 1)).toBe("1 high risk, 1 decision waiting");
+   });
+   it("falls back to the health verdict when no specific signal exists", () => {
+     expect(projectReason({ ...base, health: "at_risk" })).toBe("Health score is at risk");
+diff --git a/src/__tests__/r3StatusContract.test.ts b/src/__tests__/r3StatusContract.test.ts
+new file mode 100644
+index 0000000..9173524
+--- /dev/null
++++ b/src/__tests__/r3StatusContract.test.ts
+@@ -0,0 +1,185 @@
++// R3 (the status engine release) — guardrails and gate evidence.
++//
++// Guardrails (source scans, in the r3preSweep style): the v156
++// selection policy cannot creep back, and the health vocabulary cannot
++// fork again:
++//  - headlineHealth / evidenceChallenge exist NOWHERE in src or netlify
++//    (they were deleted, not deprecated).
++//  - No file outside healthLabels.ts defines a health label map.
++//  - The retired summary-surface phrase "Evidence suggests" survives
++//    only in the check-in composer (ProjectHome.tsx), the one place
++//    plan §2.2 keeps it.
++//  - The D-3 deferral holds: no R3 rule touches .setup-seg-item sizing.
++//
++// Accessibility gate evidence that the build environment can execute
++// (plan §8.2): the D-1/D-2 target sizes as CSS assertions, the two-line
++// contract's 200%-zoom wrap rule, and the verdict pills' text contrast
++// computed from the stylesheet's own colour pairs in both themes (the
++// pill pairs do not flip in dark mode — same numbers). The VoiceOver /
++// NVDA screen-reader combination pass is NOT executable here and is
++// deliberately not claimed by this file; it is listed as outstanding
++// in the R3 release report.
++import { describe, it, expect } from "vitest";
++
++// @ts-ignore node builtin: the app tsconfig has no node types, vitest runs in node
++async function read(path: string): Promise<string> {
++  // @ts-ignore node builtin
++  const { readFileSync } = await import("node:fs");
++  return readFileSync(path, "utf8");
++}
++
++// @ts-ignore node builtin
++async function walk(dir: string, exts: string[]): Promise<string[]> {
++  // @ts-ignore node builtin
++  const { readdirSync, statSync } = await import("node:fs");
++  const out: string[] = [];
++  for (const name of readdirSync(dir)) {
++    const p = `${dir}/${name}`;
++    if (statSync(p).isDirectory()) {
++      if (name === "__tests__" || name === "node_modules") continue;
++      out.push(...(await walk(p, exts)));
++    } else if (exts.some((e) => name.endsWith(e))) {
++      out.push(p);
++    }
++  }
++  return out;
++}
++
++const SOURCE_FILES = async () => [
++  ...(await walk("src", [".ts", ".tsx"])),
++  ...(await walk("netlify", [".ts", ".mts"])),
++];
++
++describe("R3 guardrails — the v156 policy cannot creep back", () => {
++  it("headlineHealth and evidenceChallenge exist nowhere in source", async () => {
++    const offenders: string[] = [];
++    for (const f of await SOURCE_FILES()) {
++      const text = await read(f);
++      if (/headlineHealth|evidenceChallenge/.test(text)) offenders.push(f);
++    }
++    expect(offenders).toEqual([]);
++  });
++
++  it("no health label map is defined outside healthLabels.ts", async () => {
++    const offenders: string[] = [];
++    for (const f of await SOURCE_FILES()) {
++      if (f.endsWith("lib/healthLabels.ts")) continue;
++      const text = await read(f);
++      // The folded duplicates were local consts named HEALTH_LABEL /
++      // HEALTH_LOWER / HEALTH_PHRASE; none may be re-declared anywhere
++      // (imports of the shared names do not match `const`). The
++      // objective-status map in ProjectHome (OBJECTIVE_STATUS_LABEL)
++      // is a different concept's vocabulary (plan §2.5) and is not a
++      // project-health label map.
++      if (/const HEALTH_(?:LABEL|LOWER|PHRASE)\b/.test(text)) offenders.push(f);
++    }
++    expect(offenders).toEqual([]);
++    // And the three files that carried duplicates stay clean of the
++    // literal three-value map shape in any naming.
++    for (const f of ["src/pages/WeeklySync.tsx", "src/lib/syncRecap.ts", "src/lib/needsALook.ts"]) {
++      const text = await read(f);
++      expect(text).not.toMatch(/on_track:\s*"(?:On track|on track)"/);
++    }
++  });
++
++  it("'Evidence suggests' renders only in the check-in composer", async () => {
++    const offenders: string[] = [];
++    for (const f of await SOURCE_FILES()) {
++      // whatsNewData.ts is the changelog: its historical entries quote
++      // the retired phrase while describing the releases that shipped
++      // it, and history entries are never edited (plan §2.6). It is
++      // not a surface.
++      if (f.endsWith("lib/whatsNewData.ts")) continue;
++      const text = await read(f);
++      if (text.includes("Evidence suggests") && !f.endsWith("pages/ProjectHome.tsx")) offenders.push(f);
++    }
++    expect(offenders).toEqual([]);
++  });
++
++  it("the capacity rename holds: the lightest load label is 'Has room'", async () => {
++    const text = await read("src/lib/capacity.ts");
++    expect(text).not.toMatch(/ok:\s*"On track"/);
++    expect(text).toMatch(/ok:\s*"Has room"/);
++  });
++});
++
++describe("R3 accessibility gate — target sizes (D-1, D-2, D-3)", () => {
++  it("D-1: the meeting action-item label is a 44px hit area with a 16px box", async () => {
++    const css = await read("src/index.css");
++    expect(css).toMatch(/\.action-check \{[^}]*min-height: 44px;[^}]*min-width: 44px;/);
++    expect(css).toMatch(/\.action-check input\[type="checkbox"\] \{ width: 16px; height: 16px;/);
++    // And the Meetings checkbox is actually wrapped in that label —
++    // the label (not a pseudo-element, not an appearance restyle) is
++    // the hit area, per the R3-pre checkbox decision Kk made.
++    const home = await read("src/pages/ProjectHome.tsx");
++    expect(home).toContain('<label className="action-check">');
++    expect(home).toMatch(/<label className="action-check">\s*<input aria-label=\{`Mark done:/);
++  });
++
++  it("D-2: .btn and .btn-link reach 44px only under the three changed-page hooks", async () => {
++    const css = await read("src/index.css");
++    expect(css).toMatch(/\.r3-dash \.btn, \.r3-today \.btn, \.r3-sync \.btn,\s*\.r3-dash \.btn-link, \.r3-today \.btn-link, \.r3-sync \.btn-link \{ min-height: 44px; \}/);
++    // The base rules keep their pre-R3 values (the global fix is deferred).
++    expect(css).toMatch(/\.btn-link \{[^}]*min-height: 24px;/);
++  });
++
++  it("D-3 holds: no R3 rule resizes the setup segment pills", async () => {
++    const css = await read("src/index.css");
++    // Only the block R3 added (it ends where the next section begins) —
++    // the R3-pre sweep later in the file names .setup-seg-item in its
++    // own exclusion selector, which is R3-pre's text, not R3's.
++    const start = css.indexOf("R3: line 2 of the two-line contract");
++    const end = css.indexOf("Shared \"Today look\" pieces", start);
++    expect(start).toBeGreaterThan(-1);
++    expect(end).toBeGreaterThan(start);
++    expect(css.slice(start, end)).not.toMatch(/setup-seg-item/);
++  });
++
++  it("200% zoom: the stated line takes its own row in the health strip", async () => {
++    const css = await read("src/index.css");
++    expect(css).toMatch(/\.hs-stated \{[^}]*flex-basis: 100%;/);
++  });
++
++  it("reduced motion: R3 adds no animation, and the global reduce rule stands", async () => {
++    const css = await read("src/index.css");
++    // The stylesheet's global reduced-motion kill switch is untouched.
++    expect(css).toContain("@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after { animation-duration: 0.01ms !important;");
++    // The R3 CSS block itself declares no animation or transition —
++    // only sizes and wrapping, which motion settings do not affect.
++    const start = css.indexOf("R3: line 2 of the two-line contract");
++    const end = css.indexOf("Shared \"Today look\" pieces", start);
++    const block = css.slice(start, end);
++    expect(block).not.toMatch(/animation|transition/);
++  });
++});
++
++describe("R3 accessibility gate — verdict pill contrast (both themes)", () => {
++  function luminance(hex: string): number {
++    const h = hex.replace("#", "");
++    const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
++    const f = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
++    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
++  }
++  function contrast(fg: string, bg: string): number {
++    const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
++    return (hi + 0.05) / (lo + 0.05);
++  }
++
++  // The pill colour pairs from index.css (.pill-green/-gold/-red over
++  // --tag-sage/--tag-tan/--red-border). The dark theme blocks do not
++  // redefine these variables, so the same pairs — and the same ratios —
++  // hold in dark mode; the pairs are asserted against the stylesheet
++  // text so a future palette change re-runs the numbers.
++  it("pill text meets WCAG AA (>= 4.5:1) on its own background", async () => {
++    const css = await read("src/index.css");
++    expect(css).toContain(".pill-green { background: var(--tag-sage); color: #3D5F24; }");
++    expect(css).toContain(".pill-gold { background: var(--tag-tan); color: #6B4A1C; }");
++    expect(css).toContain(".pill-red { background: var(--red-border); color: #8A3B2C; }");
++    expect(css).toContain("--tag-sage: #D8E4C8;");
++    expect(css).toContain("--tag-tan: #F3D8B0;");
++    expect(css).toContain("--red-border: #E3C9C0;");
++    expect(contrast("#3D5F24", "#D8E4C8")).toBeGreaterThanOrEqual(4.5); // 5.54:1
++    expect(contrast("#6B4A1C", "#F3D8B0")).toBeGreaterThanOrEqual(4.5); // 5.82:1
++    expect(contrast("#8A3B2C", "#E3C9C0")).toBeGreaterThanOrEqual(4.5); // 4.88:1
++  });
++});
+diff --git a/src/__tests__/snapshotDocument.test.tsx b/src/__tests__/snapshotDocument.test.tsx
+index 53c1f0a..3553522 100644
+--- a/src/__tests__/snapshotDocument.test.tsx
++++ b/src/__tests__/snapshotDocument.test.tsx
+@@ -1,8 +1,10 @@
+ // @vitest-environment jsdom
+ //
+-// Client Snapshot document (v168): the sponsor view renders the stated
+-// status, the three gauges, phases, milestones, plain-word risks and
+-// the sponsor's own decisions — and hides every section with no data.
++// Client Snapshot document (v168): the sponsor view renders the status
++// (R3: the computed verdict as the headline, the stated check-in quoted
++// beneath it — C6), the three gauges, phases, milestones, plain-word
++// risks and the sponsor's own decisions — and hides every section with
++// no data.
+ import { describe, it, expect, beforeEach, afterEach } from "vitest";
+ import { createRoot, type Root } from "react-dom/client";
+ import { act } from "react";
+@@ -10,6 +12,9 @@ import { SnapshotDocument } from "../components/SnapshotDocument";
+ import type { SnapshotData } from "../lib/api";
+ 
+ const FULL: SnapshotData = {
++  // R3 (C6): the computed verdict deliberately DISAGREES with the stated
++  // check-in below, so the test pins which one wears the pill.
++  computed: { health: "off_track", reasons: [{ code: "overdue_tasks", count: 3 }] },
+   status: { health: "at_risk", note: "Permits are with the city; everything else is moving.", at: "2026-11-16T14:00:00Z" },
+   completion: { done: 2, total: 4, percent: 50 },
+   time: { percent: 40, start: "2026-10-01", end: "2027-02-27" },
+@@ -65,11 +70,16 @@ function render(data: SnapshotData) {
+ }
+ 
+ describe("SnapshotDocument", () => {
+-  it("renders the stated status, gauges, phases, milestones, risks and sponsor decisions", () => {
++  it("renders the computed verdict as the headline with the stated check-in quoted beneath (C6), plus gauges, phases, milestones, risks and sponsor decisions", () => {
+     const text = render(FULL);
+     expect(text).toContain("Leadership Summit 2027");
+-    expect(text).toContain("At risk");
+-    expect(text).toContain("Permits are with the city; everything else is moving.");
++    // The pill wears the COMPUTED verdict (off track), not the stated
++    // at risk; the reasons line sits under it.
++    const pill = container.querySelector(".snapshot-status .pill");
++    expect(pill?.textContent).toBe("Off track");
++    expect(text).toContain("3 tasks overdue");
++    // The stated check-in is quoted, labelled, with its note and date.
++    expect(text).toContain("Latest check-in: At risk — Permits are with the city; everything else is moving. (November 16, 2026)");
+     expect(text).toContain("2 of 4 tasks done");
+     expect(text).toContain("$41,250 of $605,000 spent");
+     expect(text).toContain("Phase 1");
+diff --git a/src/__tests__/statusEvidence.test.ts b/src/__tests__/statusEvidence.test.ts
+deleted file mode 100644
+index 12bcc93..0000000
+--- a/src/__tests__/statusEvidence.test.ts
++++ /dev/null
+@@ -1,54 +0,0 @@
+-import { describe, it, expect } from "vitest";
+-import { statusEvidence, type StatusEvidenceInput } from "../lib/statusEvidence";
+-
+-const E = (o: Partial<StatusEvidenceInput>): StatusEvidenceInput => ({
+-  overdueTasks: null,
+-  blockedTasks: null,
+-  openHighIssues: null,
+-  openHighRisks: null,
+-  daysSinceLastUpdate: null,
+-  ...o,
+-});
+-
+-describe("statusEvidence", () => {
+-  it("claims nothing when every count is unknown", () => {
+-    expect(statusEvidence(E({}))).toEqual([]);
+-  });
+-
+-  it("claims nothing when every known count is zero", () => {
+-    expect(statusEvidence(E({ overdueTasks: 0, blockedTasks: 0, openHighIssues: 0, openHighRisks: 0, daysSinceLastUpdate: 0 }))).toEqual([]);
+-  });
+-
+-  it("builds the spec's example line, in order", () => {
+-    expect(statusEvidence(E({ overdueTasks: 2, blockedTasks: 1, daysSinceLastUpdate: 9 }))).toEqual([
+-      "2 tasks overdue",
+-      "1 blocked",
+-      "no update in 9 days",
+-    ]);
+-  });
+-
+-  it("uses the singular for a count of one", () => {
+-    expect(statusEvidence(E({ overdueTasks: 1, openHighIssues: 1, openHighRisks: 1, daysSinceLastUpdate: 1 }))).toEqual([
+-      "1 task overdue",
+-      "1 high or critical issue",
+-      "1 high risk",
+-      "no update in 1 day",
+-    ]);
+-  });
+-
+-  it("pluralizes blocked counts without a noun change", () => {
+-    expect(statusEvidence(E({ blockedTasks: 3 }))).toEqual(["3 blocked"]);
+-  });
+-
+-  it("omits only the unknown counts and keeps the known ones", () => {
+-    expect(statusEvidence(E({ openHighIssues: 2, daysSinceLastUpdate: 14 }))).toEqual([
+-      "2 high or critical issues",
+-      "no update in 14 days",
+-    ]);
+-  });
+-
+-  it("omits the no-update phrase when the last update was today or is unknown", () => {
+-    expect(statusEvidence(E({ daysSinceLastUpdate: 0 }))).toEqual([]);
+-    expect(statusEvidence(E({ overdueTasks: 1, daysSinceLastUpdate: null }))).toEqual(["1 task overdue"]);
+-  });
+-});
+diff --git a/src/__tests__/syncRecap.test.ts b/src/__tests__/syncRecap.test.ts
+index ce440eb..fd04e0f 100644
+--- a/src/__tests__/syncRecap.test.ts
++++ b/src/__tests__/syncRecap.test.ts
+@@ -32,11 +32,13 @@ describe("statusHeadline", () => {
+     expect(statusHeadline(project({ health: "at_risk", statedHealth: "at_risk", statedAt: "2026-11-01T09:00:00Z" }))).toBe("At risk.");
+   });
+ 
+-  it("leads with the divergence when stated and computed disagree, in either direction", () => {
++  it("leads with the verdict and quotes the stated status when they disagree, in either direction", () => {
++    // R3 (plan §2.4): verdict-first grammar — the computed phrase
++    // leads, the stated status follows as an attributed, dated quote.
+     expect(statusHeadline(project({ health: "at_risk", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" })))
+-      .toBe("Stated on track, evidence suggests at risk.");
++      .toBe("At risk. You said On track · Nov 1, 2026.");
+     expect(statusHeadline(project({ health: "on_track", statedHealth: "off_track", statedAt: "2026-11-01T09:00:00Z" })))
+-      .toBe("Stated off track, evidence suggests on track.");
++      .toBe("On track. You said Off track · Nov 1, 2026.");
+   });
+ });
+ 
+@@ -136,12 +138,12 @@ describe("buildRecap", () => {
+     }, TODAY);
+     expect(recap).toBe([
+       "Weekly sync — November 4, 2026",
+-      // v156: the count line groups by headline health -- Beta stated
+-      // on track, so it counts as on track even though the evidence
+-      // computes at risk (the per-project line still shows both halves).
+-      "1 project: 1 on track.",
++      // R3: the count line groups by ENGINE VERDICT — Beta stated on
++      // track but computes at risk, so it counts as at risk (the
++      // per-project line leads with the verdict and quotes the stated).
++      "1 project: 1 at risk.",
+       "",
+-      "- Beta: Stated on track, evidence suggests at risk.",
++      "- Beta: At risk. You said On track · Nov 1, 2026.",
+       "",
+       "Asks waiting:",
+       "- Pick a vendor (Beta) — needed by Nov 12, 2026",
+@@ -183,7 +185,7 @@ describe("buildRecap", () => {
+     expect(empty).not.toContain("Wins:");
+   });
+ 
+-  it("counts a stated status as the headline in the group counts (v156)", () => {
++  it("counts verdicts in the group counts, never stated statuses (R3; was v156's stated count)", () => {
+     const recap = buildRecap({
+       projects: [
+         project({ name: "A", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
+@@ -203,7 +205,7 @@ describe("buildSyncSections (v160, F-23)", () => {
+     ...over,
+   });
+ 
+-  it("wins are the projects on their headline, stated included", () => {
++  it("wins are the projects the engine calls on track, with a fact attached — a stated on-track is never a win", () => {
+     const s = buildSyncSections({
+       projects: [
+         project({ name: "A", health: "on_track" }),
+@@ -212,19 +214,50 @@ describe("buildSyncSections (v160, F-23)", () => {
+       ],
+       asks: [],
+     }, TODAY);
+-    expect(s.wins).toBe("A is on track\nB is on track");
++    // B stated on track but computes at risk: under the v156 headline
++    // it was a Win; under R3 it cannot appear here in any wording.
++    expect(s.wins).toBe("A is on track — no overdue tasks, no high risks");
+   });
+ 
+-  it("blockers combine a project's headline and its past-due count on one line", () => {
++  it("blockers are each project's engine reasons, so a high risk or issue can never be missing", () => {
+     const s = buildSyncSections({
+       projects: [
+-        project({ name: "A", health: "at_risk", overdueTasks: 2 }),
+-        project({ name: "B", health: "on_track", overdueTasks: 1 }),
++        project({ name: "A", health: "at_risk", overdueTasks: 2, healthReasons: [{ code: "overdue_tasks", count: 2 }] }),
++        project({ name: "B", health: "on_track", overdueTasks: 1, healthReasons: [{ code: "overdue_tasks", count: 1 }] }),
+         project({ name: "C", health: "on_track" }),
++        project({ name: "D", health: "on_track", healthReasons: [{ code: "high_risks", count: 16 }] }),
++      ],
++      asks: [],
++    }, TODAY);
++    expect(s.blockers).toBe("A: 2 tasks overdue\nB: 1 task overdue\nD: 16 high risks");
++  });
++
++  it("the teardown's beta shape: three stated-on-track projects, verdicts off/off/at-risk, 16 high risks — no Wins, Blockers populated", () => {
++    // The exact disagreement the teardown caught live (package §4):
++    // every project wearing a stated "On track", the engine saying
++    // otherwise, and one project carrying 16 high risks beside a
++    // "0 blockers" recap. Project order follows the walk's listing:
++    // Clinic off track, Portal off track, Summit at risk.
++    const s = buildSyncSections({
++      projects: [
++        project({ name: "Clinic", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z", healthReasons: [{ code: "high_risks", count: 16 }] }),
++        project({ name: "Portal", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z", healthReasons: [{ code: "overdue_tasks", count: 4 }] }),
++        project({ name: "Summit", health: "at_risk", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z", healthReasons: [{ code: "overdue_tasks", count: 1 }] }),
++      ],
++      asks: [],
++    }, TODAY);
++    expect(s.wins).toBe("");
++    expect(s.blockers).toBe("Clinic: 16 high risks\nPortal: 4 tasks overdue\nSummit: 1 task overdue");
++    const recap = buildRecap({
++      projects: [
++        project({ name: "Clinic", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
++        project({ name: "Portal", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
++        project({ name: "Summit", health: "at_risk", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
+       ],
+       asks: [],
+     }, TODAY);
+-    expect(s.blockers).toBe("A: at risk · 2 tasks past due\nB: 1 task past due");
++    expect(recap).toContain("3 projects: 1 at risk, 2 off track.");
++    expect(recap).toContain("- Clinic: Off track. You said On track · Nov 1, 2026.");
+   });
+ 
+   it("next week takes asks due within seven days, earliest first, and skips past or undated ones", () => {
+diff --git a/src/__tests__/weeklySync.test.tsx b/src/__tests__/weeklySync.test.tsx
+index ed18e43..a0e9a3f 100644
+--- a/src/__tests__/weeklySync.test.tsx
++++ b/src/__tests__/weeklySync.test.tsx
+@@ -24,10 +24,14 @@ const DATA = {
+     {
+       id: "p1", name: "Website Relaunch", health: "at_risk", statedHealth: "on_track",
+       statedAt: "2026-11-01T09:00:00Z", lastActivityAt: null, overdueTasks: 2, openDecisions: 1,
++      // R3: the engine's reason codes ride the payload; the page's
++      // Wins/Blockers pre-fill is built from them.
++      healthReasons: [{ code: "overdue_tasks", count: 2 }],
+     },
+     {
+       id: "p2", name: "Office Move", health: "off_track", statedHealth: null,
+       statedAt: null, lastActivityAt: null, overdueTasks: 0, openDecisions: 0,
++      healthReasons: [{ code: "high_issues", count: 1 }],
+     },
+   ],
+   asks: [
+@@ -72,7 +76,8 @@ describe("Weekly sync", () => {
+     // single-string version fail on the calendar rather than on behavior
+     // (it was already red at the v155 base for exactly that reason; the
+     // quiet claim itself is pinned deterministically in syncRecap.test.ts).
+-    expect(container.textContent).toContain("Stated on track, evidence suggests at risk.");
++    // R3: the line leads with the verdict and quotes the stated status.
++    expect(container.textContent).toContain("At risk. You said On track · Nov 1, 2026.");
+     expect(container.textContent).toContain("2 tasks past due. 1 decision waiting.");
+     expect(container.textContent).toContain("Off track.");
+     expect(container.querySelector('a[href="/app/projects/p1"]')?.textContent).toContain("Website Relaunch");
+@@ -99,10 +104,10 @@ describe("Weekly sync", () => {
+     await renderPage();
+     const card = container.querySelector(".sync-recap-card");
+     expect(card?.textContent).toContain("Weekly sync recap");
+-    // The Checked-in prose groups by headline health -- Website Relaunch
+-    // stated on track, so it reads as on track, not at risk (the same
+-    // grouping the copied recap counts by, v156).
+-    expect(card?.textContent).toContain("Website Relaunch is on track.");
++    // The Checked-in prose groups by ENGINE VERDICT — Website Relaunch
++    // stated on track but computes at risk, so it reads as at risk (the
++    // same grouping the copied recap counts by; R3, reversing v156).
++    expect(card?.textContent).toContain("Website Relaunch is at risk.");
+     expect(card?.textContent).toContain("Office Move is off track.");
+     expect(card?.textContent).toContain("Pick a vendor");
+     expect(card?.textContent).toContain("(Website Relaunch)");
+@@ -121,9 +126,10 @@ describe("Weekly sync", () => {
+       ]),
+     );
+     expect(stats.get("Asks waiting")).toBe("2");
+-    // Pre-fill: one win (Website Relaunch's headline is on track), two
+-    // blockers (Office Move off track, Website Relaunch's past-due tasks).
+-    expect(stats.get("Wins logged")).toBe("1");
++    // Pre-fill (R3): NO wins — neither project is engine-on-track
++    // (Website Relaunch's stated on-track no longer counts), and two
++    // blockers, one per project's engine reasons.
++    expect(stats.get("Wins logged")).toBe("0");
+     expect(stats.get("Blockers open")).toBe("2");
+     expect(stats.has("Projects checked in")).toBe(true);
+     expect(stats.has("Oldest ask, in days")).toBe(true);
+@@ -153,42 +159,46 @@ describe("Weekly sync", () => {
+       );
+     const wins = editorFor("Wins");
+     const blockers = editorFor("Blockers");
+-    expect(wins?.textContent).toContain("Website Relaunch is on track");
+-    expect(blockers?.textContent).toContain("Office Move: off track");
+-    expect(blockers?.textContent).toContain("Website Relaunch: 2 tasks past due");
+-    // Edit the wins line the way a user does: click it, retype, Enter.
+-    const line = Array.from(wins!.querySelectorAll<HTMLButtonElement>(".sync-bullet-text")).find(
+-      (b) => b.textContent === "Website Relaunch is on track",
++    // R3 pre-fill: Wins starts EMPTY for this payload (no project is
++    // engine-on-track — the stated on-track does not make a win), and
++    // Blockers carries each project's engine reasons.
++    expect(wins?.textContent).toContain("Nothing here yet");
++    expect(blockers?.textContent).toContain("Office Move: 1 high issue");
++    expect(blockers?.textContent).toContain("Website Relaunch: 2 tasks overdue");
++    // Edit a blockers line the way a user does: click it, retype, Enter.
++    const line = Array.from(blockers!.querySelectorAll<HTMLButtonElement>(".sync-bullet-text")).find(
++      (b) => b.textContent === "Office Move: 1 high issue",
+     );
+     await act(async () => { line!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+-    const input = wins!.querySelector<HTMLInputElement>(".sync-bullet-input");
+-    expect(input?.value).toBe("Website Relaunch is on track");
++    const input = blockers!.querySelector<HTMLInputElement>(".sync-bullet-input");
++    expect(input?.value).toBe("Office Move: 1 high issue");
+     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+     await act(async () => {
+-      setter.call(input, "Shipped the beta");
++      setter.call(input, "Vendor signed");
+       input!.dispatchEvent(new Event("input", { bubbles: true }));
+     });
+     await act(async () => {
+       input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+     });
+-    expect(wins!.textContent).toContain("Shipped the beta");
+-    expect(container.querySelector(".sync-recap-card")?.textContent).toContain("Shipped the beta");
++    expect(blockers!.textContent).toContain("Vendor signed");
++    expect(container.querySelector(".sync-recap-card")?.textContent).toContain("Vendor signed");
+     // Remove a blockers line with its × button.
+     const doomed = Array.from(blockers!.querySelectorAll(".sync-bullet")).find(
+-      (li) => li.textContent?.includes("Office Move: off track"),
++      (li) => li.textContent?.includes("Website Relaunch: 2 tasks overdue"),
+     );
+     const removeBtn = doomed!.querySelector<HTMLButtonElement>(".sync-bullet-remove");
+     await act(async () => { removeBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+-    expect(blockers!.textContent).not.toContain("Office Move: off track");
+-    // The copied recap carries the edit and the removal.
++    expect(blockers!.textContent).not.toContain("Website Relaunch: 2 tasks overdue");
++    // The copied recap carries the edit and the removal, and no Wins
++    // section at all (it is empty).
+     const button = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Copy recap");
+     await act(async () => { button!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+     const copied = String(writeText.mock.calls[0][0]);
+-    expect(copied).toContain("Wins:");
+-    expect(copied).toContain("- Shipped the beta");
+     expect(copied).toContain("Blockers:");
++    expect(copied).toContain("- Vendor signed");
++    expect(copied).not.toContain("Wins:");
+     expect(copied).not.toContain("Website Relaunch is on track");
+-    expect(copied).not.toContain("- Office Move: off track");
++    expect(copied).not.toContain("- Website Relaunch: 2 tasks overdue");
+   });
+ 
+   it("explains the empty states when there are no projects and no asks", async () => {
+diff --git a/src/components/HealthStrip.tsx b/src/components/HealthStrip.tsx
+index 269cb1b..171871c 100644
+--- a/src/components/HealthStrip.tsx
++++ b/src/components/HealthStrip.tsx
+@@ -1,26 +1,18 @@
+ import { useEffect, useState } from "react";
+ import { api, type PortfolioProjectSummary } from "../lib/api";
+ import { projectReasonParts } from "../lib/projectReason";
+-import { HEALTH_LABEL, evidenceChallenge, headlineHealth } from "../lib/healthLabels";
++import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
++import { fmtDate } from "../lib/format";
+ 
+ const LABEL = HEALTH_LABEL;
+ const PILL: Record<PortfolioProjectSummary["health"], string> = { on_track: "pill-green", at_risk: "pill-gold", off_track: "pill-red" };
+ 
+-/** Age of a stated status: "today", "yesterday", "3 days ago". */
+-function statedAge(iso: string | null | undefined): string {
+-  if (!iso) return "";
+-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+-  if (days <= 0) return "today";
+-  if (days === 1) return "yesterday";
+-  return `${days} days ago`;
+-}
+-
+ /**
+  * One calm line under a project's title: how it is doing and why. Read-only, built from the
+  * same portfolio rollup the Projects list uses (no new health logic). If the data cannot load,
+  * it renders nothing and the page is unchanged.
+  */
+-export function HealthStrip({ projectId, refreshKey, onOpenTab, bare }: { projectId: string; refreshKey?: string; onOpenTab: (tab: string) => void; bare?: boolean }) {
++export function HealthStrip({ projectId, refreshKey, onOpenTab, bare, isOwner }: { projectId: string; refreshKey?: string; onOpenTab: (tab: string) => void; bare?: boolean; isOwner?: boolean }) {
+   const [summary, setSummary] = useState<PortfolioProjectSummary | null>(null);
+ 
+   // Refetch when the tab changes as well as when the project does: work added
+@@ -51,13 +43,13 @@ export function HealthStrip({ projectId, refreshKey, onOpenTab, bare }: { projec
+     );
+   }
+   const allParts = projectReasonParts(summary);
+-  // v156: a stated status (when a check-in stated one) is the headline;
+-  // the "New" neutral state yields to it -- a stated status is a real
+-  // statement, not a default. The evidence health headlines only when
+-  // nothing was stated, and otherwise shows as the challenge line.
++  // R3 (plan §2.2): the pill ALWAYS wears the engine verdict — a stated
++  // check-in status never outranks it (the v156 rule is reversed). The
++  // stated status shows only as line 2's attributed, dated quote. The
++  // "New" neutral state is unchanged: it requires that nothing was ever
++  // stated — a stated status is a real statement, not a default.
+   const isNew = summary.totalTasks === 0 && summary.health === "on_track" && !summary.statedHealth;
+-  const headline = headlineHealth(summary);
+-  const challenge = evidenceChallenge(summary);
++  const headline = summary.health;
+   // v151 (Part A2): the stage-checklist hint does not belong in the health
+   // strip -- inside the project it read as a second, disagreeing task list
+   // (the Next Step card owns "what's next" here). The hint stays on the
+@@ -82,17 +74,7 @@ export function HealthStrip({ projectId, refreshKey, onOpenTab, bare }: { projec
+         ))}
+       </span>
+       <span className="hs-stated">
+-        {summary.statedHealth ? (
+-          <>
+-            <span className="hs-stated-label">Stated in your check-in</span>
+-            {summary.statedAt && <span className="muted">· {statedAge(summary.statedAt)}</span>}
+-            {challenge && (
+-              <span className="evidence-note"> · <span className={`evidence-dot evidence-${challenge}`} aria-hidden="true" />Evidence suggests {LABEL[challenge]}</span>
+-            )}
+-          </>
+-        ) : (
+-          <span className="muted">No status stated yet</span>
+-        )}
++        {statedLine(summary, { isOwner: isOwner ?? false, formatDate: fmtDate })}
+       </span>
+     </div>
+   );
+diff --git a/src/components/SnapshotDocument.tsx b/src/components/SnapshotDocument.tsx
+index f80328c..eb251b4 100644
+--- a/src/components/SnapshotDocument.tsx
++++ b/src/components/SnapshotDocument.tsx
+@@ -2,15 +2,20 @@ import type { SnapshotData } from "../lib/api";
+ import { Gauge } from "./charts/Gauge";
+ import { Donut } from "./charts/Donut";
+ import { categoricalColor } from "./charts/palette";
+-import { HEALTH_LABEL, type HealthValue } from "../lib/healthLabels";
++import { HEALTH_LABEL, healthReasonsLine, type HealthValue } from "../lib/healthLabels";
+ import { fmtLocalDate, fmtLongDate, fmtMoney } from "../lib/format";
+ 
+ // The Client Snapshot (v168): a read-only sponsor view of one project,
+ // rendered by the public share page and by the signed-in preview page.
+-// Stripped on purpose — the stated status and the last check-in note,
+-// the three gauges, work by phase, milestones, the top risks in plain
+-// words, and the decisions the sponsor owns. No edit controls, no
+-// acronyms, no internal registers, nothing about any other project.
++// Stripped on purpose — the three gauges, work by phase, milestones,
++// the top risks in plain words, and the decisions the sponsor owns. No
++// edit controls, no acronyms, no internal registers, nothing about any
++// other project.
++//
++// Status (R3, plan §2.3 C6): the headline is the computed verdict with
++// its reasons; the PM's latest check-in is quoted beneath it, labelled
++// "Latest check-in: …". Before R3 the stated status wore the pill here
++// — the v156 precedence, reversed like everywhere else.
+ 
+ const HEALTH_PILL: Record<HealthValue, string> = {
+   on_track: "pill-green",
+@@ -23,7 +28,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
+   snapshot: SnapshotData;
+   dateLabel: string;
+ }) {
+-  const { status, completion, time, budget, phases, phasesByStatus, milestones, risks, decisions } = snapshot;
++  const { computed, status, completion, time, budget, phases, phasesByStatus, milestones, risks, decisions } = snapshot;
+   const phaseTotal = phases.reduce((sum, g) => sum + g.total, 0);
+ 
+   return (
+@@ -34,18 +39,22 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
+         <p className="muted">{dateLabel}</p>
+       </header>
+ 
+-      {status && (status.health || status.note) && (
++      {(computed || (status && (status.health || status.note))) && (
+         <section className="snapshot-status">
+           <div className="snapshot-status-head">
+             <h2>Status</h2>
+-            {status.health && (
+-              <span className={`pill ${HEALTH_PILL[status.health]}`}>{HEALTH_LABEL[status.health]}</span>
++            {computed && (
++              <span className={`pill ${HEALTH_PILL[computed.health]}`}>{HEALTH_LABEL[computed.health]}</span>
+             )}
+           </div>
+-          {status.note && <p className="snapshot-note">{status.note}</p>}
+-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+-            From the latest check-in, {fmtLongDate(status.at)}
+-          </p>
++          {computed && healthReasonsLine(computed.reasons) && (
++            <p className="snapshot-reasons" style={{ margin: "4px 0 0" }}>{healthReasonsLine(computed.reasons)}</p>
++          )}
++          {status && (status.health || status.note) && (
++            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
++              Latest check-in: {status.health ? HEALTH_LABEL[status.health] : ""}{status.health && status.note ? " — " : ""}{status.note ?? ""} ({fmtLongDate(status.at)})
++            </p>
++          )}
+         </section>
+       )}
+ 
+diff --git a/src/components/StatusTier.tsx b/src/components/StatusTier.tsx
+index 14b0f18..df75268 100644
+--- a/src/components/StatusTier.tsx
++++ b/src/components/StatusTier.tsx
+@@ -84,7 +84,7 @@ export function StatusTier({
+ 
+   return (
+     <section className="card status-tier" aria-label="Project status">
+-      <HealthStrip projectId={projectId} refreshKey={refreshKey} onOpenTab={onOpenTab} bare />
++      <HealthStrip projectId={projectId} refreshKey={refreshKey} onOpenTab={onOpenTab} bare isOwner={isOwner} />
+ 
+       {taskStats && taskStats.total > 0 && (
+         <div className="status-progress-row">
+diff --git a/src/components/TodayCheckIn.tsx b/src/components/TodayCheckIn.tsx
+index e5572f6..803ec6f 100644
+--- a/src/components/TodayCheckIn.tsx
++++ b/src/components/TodayCheckIn.tsx
+@@ -9,8 +9,13 @@ import { STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type Sta
+  * one link per project in the "Projects at a glance" rail; expanding it
+  * offers the same composer contract as the project Feed -- the evidence
+  * health pre-selected as the suggestion, a line of text, Post -- through
+- * the same /api/status-updates call. Posting refreshes the rail so the
+- * project's pill immediately wears the status just stated.
++ * the same /api/status-updates call. Posting refreshes the rail.
++ *
++ * R3 call-out (plan §2.6): the v159-era sentence that used to end this
++ * comment claimed the rail's pill "immediately wears the status just
++ * stated". That was the v156 precedence, and it is reversed: after a
++ * post, the pill still wears the engine verdict, and the status just
++ * stated appears as the rail's quoted line 2 ("You said … · today").
+  */
+ export function TodayCheckIn({ project, onPosted }: { project: PortfolioProjectSummary; onPosted: () => void }) {
+   const [open, setOpen] = useState(false);
+diff --git a/src/index.css b/src/index.css
+index f58c8ec..ef0b45e 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -2779,6 +2779,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
+ .pw-rename input { font: inherit; font-size: 15px; padding: 5px 8px; border: 1px solid var(--border, #cbd5e1); border-radius: var(--radius-sm); min-width: 220px; }
+ .pw-name:hover { text-decoration: underline; }
+ .pw-reason { font-size: 13px; overflow-wrap: anywhere; }
++/* R3: line 2 of the two-line contract on Dashboard rows — the stated
++   check-in quote under the reason line, and the same quote under the
++   health table's verdict pill. */
++.pw-stated { font-size: 13px; overflow-wrap: anywhere; }
++.dash-stated { display: block; font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+ .pw-activity { font-size: 12px; }
+ .pw-meta { display: flex; align-items: center; gap: 12px; flex: none; }
+ .pw-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 120px; }
+@@ -2827,8 +2832,24 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
+ .hs-link:hover { text-decoration-thickness: 2px; }
+ .hs-next { font-size: 13px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .hs-new { background: var(--border); color: var(--slate-text); }
+-.hs-stated { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; min-width: 0; }
++/* R3: line 2 of the two-line contract takes its own row inside the
++   strip (flex-basis 100%), so at 200% zoom the stated quote wraps
++   beneath line 1 instead of squeezing or clipping beside it. */
++.hs-stated { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
+ .hs-stated-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--slate); }
++
++/* R3 D-1: the meeting action-item checkbox and its text form one label,
++   so the whole row is the hit area. The drawn box stays 16px; the
++   target is a full 44px row. Meetings section of ProjectHome only. */
++.action-check { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-height: 44px; min-width: 44px; cursor: pointer; }
++.action-check input[type="checkbox"] { width: 16px; height: 16px; flex: none; margin: 0; }
++
++/* R3 D-2: .btn-link (24px) and .btn (~36-38px) reach the 44px target
++   size ONLY on the surfaces R3 changes — the Dashboard, Today and
++   Weekly Sync pages (page hook classes r3-dash / r3-today / r3-sync).
++   The global fix is deferred; every other page keeps today's sizes. */
++.r3-dash .btn, .r3-today .btn, .r3-sync .btn,
++.r3-dash .btn-link, .r3-today .btn-link, .r3-sync .btn-link { min-height: 44px; }
+ @media (max-width: 600px) { .hs-next { white-space: normal; } }
+ 
+ /* ---- Shared "Today look" pieces (redesign foundation batch) ----------------
+diff --git a/src/lib/__tests__/healthLabels.test.ts b/src/lib/__tests__/healthLabels.test.ts
+index 03bfc52..72d6d05 100644
+--- a/src/lib/__tests__/healthLabels.test.ts
++++ b/src/lib/__tests__/healthLabels.test.ts
+@@ -1,30 +1,71 @@
+ import { describe, it, expect } from "vitest";
+-import { headlineHealth, evidenceChallenge } from "../healthLabels";
++import { healthReasonPhrase, healthReasonsLine, statedLine } from "../healthLabels";
+ 
+-// v156: the stated status is the headline wherever a project is summarized;
+-// the evidence-derived health headlines only when nothing was stated, and
+-// otherwise survives only as the "Evidence suggests X" challenge line.
+-describe("headlineHealth", () => {
+-  it("uses the evidence health when nothing was stated", () => {
+-    expect(headlineHealth({ health: "off_track", statedHealth: null })).toBe("off_track");
+-    expect(headlineHealth({ health: "on_track" })).toBe("on_track");
++// R3 (Step 1 plan §2.2/§2.3): the v156 selection policy that used to be
++// tested here (headlineHealth/evidenceChallenge — a stated status
++// outranking the computed verdict) is deleted. The engine verdict is
++// the headline everywhere; what this module now guarantees is the
++// wording of the two-line contract: reason phrases from the engine's
++// reason codes (line 1) and the attributed, dated stated quote (line 2).
++describe("healthReasonPhrase", () => {
++  it("phrases each engine reason code with its count, singular and plural", () => {
++    expect(healthReasonPhrase({ code: "overdue_tasks", count: 3 })).toBe("3 tasks overdue");
++    expect(healthReasonPhrase({ code: "overdue_tasks", count: 1 })).toBe("1 task overdue");
++    expect(healthReasonPhrase({ code: "high_issues", count: 2 })).toBe("2 high issues");
++    expect(healthReasonPhrase({ code: "high_issues", count: 1 })).toBe("1 high issue");
++    expect(healthReasonPhrase({ code: "high_risks", count: 1 })).toBe("1 high risk");
++    expect(healthReasonPhrase({ code: "high_risks", count: 16 })).toBe("16 high risks");
++    expect(healthReasonPhrase({ code: "off_track_objectives", count: 1 })).toBe("1 objective off track");
++    expect(healthReasonPhrase({ code: "at_risk_objectives", count: 2 })).toBe("2 objectives at risk");
+   });
+-  it("uses the stated status when a check-in stated one, in either direction", () => {
+-    expect(headlineHealth({ health: "off_track", statedHealth: "on_track" })).toBe("on_track");
+-    expect(headlineHealth({ health: "on_track", statedHealth: "off_track" })).toBe("off_track");
+-    expect(headlineHealth({ health: "at_risk", statedHealth: "at_risk" })).toBe("at_risk");
++
++  it("the budget reason is a human phrase, never a bare acronym", () => {
++    const phrase = healthReasonPhrase({ code: "budget_behind", count: 1 });
++    expect(phrase).toBe("spending or schedule is behind the plan");
++    expect(phrase).not.toMatch(/CPI|SPI/);
+   });
+ });
+ 
+-describe("evidenceChallenge", () => {
+-  it("is null when nothing was stated (evidence is already the headline)", () => {
+-    expect(evidenceChallenge({ health: "off_track", statedHealth: null })).toBeNull();
++describe("healthReasonsLine", () => {
++  it("joins phrases the way the contract shows them", () => {
++    expect(
++      healthReasonsLine([
++        { code: "overdue_tasks", count: 3 },
++        { code: "high_risks", count: 1 },
++      ]),
++    ).toBe("3 tasks overdue · 1 high risk");
++  });
++
++  it("is empty when the verdict has no contributing reasons", () => {
++    expect(healthReasonsLine([])).toBe("");
++    expect(healthReasonsLine(null)).toBe("");
++    expect(healthReasonsLine(undefined)).toBe("");
+   });
+-  it("is null when the stated status and the evidence agree", () => {
+-    expect(evidenceChallenge({ health: "at_risk", statedHealth: "at_risk" })).toBeNull();
++});
++
++describe("statedLine", () => {
++  const fmt = (iso: string) => iso;
++
++  it("owner surfaces quote the member: label and date", () => {
++    expect(
++      statedLine({ statedHealth: "on_track", statedAt: "Nov 24, 2026" }, { isOwner: true, formatDate: fmt }),
++    ).toBe("You said On track · Nov 24, 2026");
+   });
+-  it("is the evidence health when it disagrees with the stated headline", () => {
+-    expect(evidenceChallenge({ health: "off_track", statedHealth: "on_track" })).toBe("off_track");
+-    expect(evidenceChallenge({ health: "on_track", statedHealth: "at_risk" })).toBe("on_track");
++
++  it("non-owner surfaces attribute to the project owner, with the date", () => {
++    expect(
++      statedLine({ statedHealth: "off_track", statedAt: "Nov 24, 2026" }, { isOwner: false, formatDate: fmt }),
++    ).toBe("Stated by the project owner · Nov 24, 2026");
++  });
++
++  it("shows even when the stated value agrees with the verdict (provenance) — the helper never compares", () => {
++    expect(
++      statedLine({ statedHealth: "at_risk", statedAt: "Nov 24, 2026" }, { isOwner: true, formatDate: fmt }),
++    ).toBe("You said At risk · Nov 24, 2026");
++  });
++
++  it("nothing ever stated reads as no check-in yet", () => {
++    expect(statedLine({ statedHealth: null, statedAt: null }, { isOwner: true, formatDate: fmt })).toBe("No check-in yet");
++    expect(statedLine({}, { isOwner: true, formatDate: fmt })).toBe("No check-in yet");
+   });
+ });
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 4015688..59aee9c 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -1,3 +1,4 @@
++import type { HealthReason } from "./healthLabels";
+ import type { RaciRole, RaciAssignment } from "./raci";
+ import type { ProjectSize, ProjectApproach } from "./projectView";
+ import type { Charter } from "./charter";
+@@ -436,9 +437,13 @@ export type SharedDocument =
+ /** The Client Snapshot payload (v168): the sponsor view of one project.
+  *  Built server-side for the public page (netlify/lib/snapshotData.ts)
+  *  and assembled from the regular APIs by the signed-in preview page.
+- *  Only what the snapshot prints — stated status, never a computed
+- *  verdict; no ids, emails or internal registers. */
++ *  Only what the snapshot prints; no ids, emails or internal registers.
++ *  R3 (plan §2.3 C6): the snapshot carries BOTH statuses, labelled —
++ *  `computed` is the headline (engine verdict + its reason codes) and
++ *  `status` is the PM's latest check-in, quoted beneath it. Before R3
++ *  the snapshot printed the stated status alone, as the headline. */
+ export type SnapshotData = {
++  computed?: { health: "on_track" | "at_risk" | "off_track"; reasons: HealthReason[] } | null;
+   status: { health: "on_track" | "at_risk" | "off_track" | null; note: string | null; at: string } | null;
+   completion: { done: number; total: number; percent: number } | null;
+   time: { percent: number; start: string; end: string } | null;
+@@ -928,6 +933,9 @@ export type PortfolioProjectSummary = {
+   id: string;
+   name: string;
+   stage: ProjectStage;
++  /** R3: whether the viewer owns the project (drives the stated line's
++   *  attribution). Absent on older payloads/fixtures. */
++  isOwner?: boolean;
+   /** When the project was marked closed; null/absent while it is open. */
+   closed_at?: string | null;
+   nextUp: string | null;
+@@ -956,7 +964,15 @@ export type PortfolioProjectSummary = {
+   plannedEnd?: string | null;
+   objectivesCount: number;
+   avgObjectiveProgress: number | null;
++  /** The engine verdict (R3): the one status every surface headlines.
++   *  A stated check-in status never outranks it — see statedHealth. */
+   health: "on_track" | "at_risk" | "off_track";
++  /** R3: the engine's score behind the verdict (payload only — never
++   *  displayed) and the reason codes the verdict was computed from,
++   *  the single source for every surface's reason phrases. Optional:
++   *  fixtures built before R3 do not carry them. */
++  healthScore?: number;
++  healthReasons?: HealthReason[];
+   /** The human-stated status (v143): health of the project's most recent
+    *  status update that carried one, and when it was stated. Null when
+    *  nobody has stated one yet. Absent on older payloads. */
+@@ -1086,6 +1102,10 @@ export type WeeklySyncProject = {
+   name: string;
+   /** Computed health, identical to the portfolio's verdict for the project. */
+   health: "on_track" | "at_risk" | "off_track";
++  /** R3: the engine's score (payload only) and reason codes, as on the
++   *  portfolio payload. Optional on pre-R3 fixtures. */
++  healthScore?: number;
++  healthReasons?: HealthReason[];
+   /** The human-stated status (v143): health of the project's most recent
+    *  status update that carried one, and when it was stated. Null when
+    *  nobody has stated one yet. */
+diff --git a/src/lib/capacity.ts b/src/lib/capacity.ts
+index 3eaa649..7fe36f5 100644
+--- a/src/lib/capacity.ts
++++ b/src/lib/capacity.ts
+@@ -2,11 +2,16 @@
+ // hour-based estimation, just a read on open/blocked/overdue task counts.
+ // Kept as its own module (rather than inline in ProjectHome.tsx) so the
+ // threshold math is unit-testable without a database or a rendered page.
++//
++// The labels describe a PERSON's load, never a project's health (Step 1
++// plan §2.5): the lightest level used to read "On track", which members
++// kept reading as a project status. Renamed in R3 (A2-8) to
++// "Has room / Busy / Overloaded" — load words, not status words.
+ 
+ export type CapacityLevel = "ok" | "busy" | "overloaded";
+ 
+ export const CAPACITY_LABEL: Record<CapacityLevel, string> = {
+-  ok: "On track",
++  ok: "Has room",
+   busy: "Busy",
+   overloaded: "Overloaded",
+ };
+diff --git a/src/lib/healthLabels.ts b/src/lib/healthLabels.ts
+index be16261..c698d76 100644
+--- a/src/lib/healthLabels.ts
++++ b/src/lib/healthLabels.ts
+@@ -2,8 +2,17 @@
+ // (computed or stated) into display text reads from here — Dashboard,
+ // Today, the health strip, the weekly report and check-in summaries — so
+ // "On track" can never drift into "On Track" on one screen and "on-track"
+-// on another. (Sentence-internal lowercase forms, e.g. "stated on track,
+-// but…", are deliberately separate: they are grammar, not labels.)
++// on another.
++//
++// R3 (Step 1 plan §2.2/§2.3): the v156 selection policy that lived here
++// (the pair of helpers that let a stated check-in status outrank the
++// computed verdict) is DELETED, not deprecated. The engine verdict
++// (portfolioHealth, server-side) is the headline on every surface; a
++// stated status is shown only as an attributed, dated quote on line 2
++// (see statedLine below). This module is also the single home for the
++// reason phrases built from the engine's reason codes (C1/C3): a pill
++// and its reasons can never disagree, because both come from the one
++// engine return value.
+ export type HealthValue = "on_track" | "at_risk" | "off_track";
+ 
+ export const HEALTH_LABEL: Record<HealthValue, string> = {
+@@ -12,29 +21,81 @@ export const HEALTH_LABEL: Record<HealthValue, string> = {
+   off_track: "Off track",
+ };
+ 
++/** Sentence-internal lowercase forms ("…is off track"), for grammar in
++ *  running text — the folded-in home of the duplicate lowercase maps
++ *  that used to live in WeeklySync.tsx, syncRecap.ts and needsALook.ts. */
++export const HEALTH_LABEL_LOWERCASE: Record<HealthValue, string> = {
++  on_track: "on track",
++  at_risk: "at risk",
++  off_track: "off track",
++};
++
+ /**
+- * The headline health for a project summary (v156): when the latest
+- * check-in stated a status, the stated status IS the headline everywhere
+- * the project is summarized -- the project's word outranks the computed
+- * one. The evidence-derived health is the headline only when nothing was
+- * ever stated. Every summarizing surface (project health strip, Today
+- * "Projects at a glance", Dashboard rows, Weekly sync, the copyable
+- * recap) reads through here rather than picking a field per surface.
+- * Logic consumers that rank or flag by evidence (needs-attention,
+- * needs-a-look) keep reading `health` itself on purpose.
++ * One reason the engine's verdict is what it is, exactly as the server
++ * returns it on the portfolio / weekly-sync payloads (the mirror of
++ * ProjectHealthReason in netlify/lib/portfolioHealth.ts — keep the code
++ * list in sync; the guardrail test in src/lib/__tests__ fails if a
++ * surface invents its own health wording instead of using these).
+  */
+-export function headlineHealth(p: { health: HealthValue; statedHealth?: HealthValue | null }): HealthValue {
+-  return p.statedHealth ?? p.health;
++export type HealthReasonCode =
++  | "overdue_tasks"
++  | "high_issues"
++  | "high_risks"
++  | "off_track_objectives"
++  | "at_risk_objectives"
++  | "budget_behind";
++
++export type HealthReason = { code: HealthReasonCode; count: number };
++
++function plural(count: number, one: string, many: string): string {
++  return count === 1 ? one : many;
++}
++
++/** The phrase for one engine reason, e.g. "3 tasks overdue",
++ *  "1 high risk", "spending or schedule is behind the plan". The budget
++ *  phrase is deliberately human — never a bare CPI/SPI acronym (plan C5). */
++export function healthReasonPhrase(reason: HealthReason): string {
++  switch (reason.code) {
++    case "overdue_tasks":
++      return `${reason.count} ${plural(reason.count, "task", "tasks")} overdue`;
++    case "high_issues":
++      return `${reason.count} high ${plural(reason.count, "issue", "issues")}`;
++    case "high_risks":
++      return `${reason.count} high ${plural(reason.count, "risk", "risks")}`;
++    case "off_track_objectives":
++      return `${reason.count} ${plural(reason.count, "objective", "objectives")} off track`;
++    case "at_risk_objectives":
++      return `${reason.count} ${plural(reason.count, "objective", "objectives")} at risk`;
++    case "budget_behind":
++      return "spending or schedule is behind the plan";
++  }
++}
++
++/** Line 1's reason text: the engine's phrases joined the way the
++ *  contract shows them — "3 tasks overdue · 1 high risk". Empty string
++ *  when the verdict has no contributing reasons (a clean on-track). */
++export function healthReasonsLine(reasons: readonly HealthReason[] | null | undefined): string {
++  if (!reasons || reasons.length === 0) return "";
++  return reasons.map(healthReasonPhrase).join(" · ");
+ }
+ 
+ /**
+- * The secondary challenge line's value: the evidence-derived health, but
+- * only when it actually challenges the stated headline (a stated status
+- * exists and the evidence disagrees). Null means no challenge line --
+- * either nothing was stated (evidence is already the headline) or the two
+- * agree (nothing to challenge).
++ * Line 2 of the display contract (plan §2.2): the stated check-in
++ * status as an attributed, dated quote — never a headline, never in a
++ * pill. `formatDate` renders statedAt the surface's way (the existing
++ * "Nov 24, 2026" formatter). Returns:
++ *  - owner surfaces:  "You said On track · Nov 24, 2026"
++ *  - non-owner surfaces: "Stated by the project owner · Nov 24, 2026"
++ *  - nothing ever stated: "No check-in yet"
++ * Line 2 shows even when stated and verdict agree (provenance).
+  */
+-export function evidenceChallenge(p: { health: HealthValue; statedHealth?: HealthValue | null }): HealthValue | null {
+-  if (!p.statedHealth || p.statedHealth === p.health) return null;
+-  return p.health;
++export function statedLine(
++  p: { statedHealth?: HealthValue | null; statedAt?: string | null },
++  opts: { isOwner: boolean; formatDate: (iso: string) => string },
++): string {
++  if (!p.statedHealth || !p.statedAt) return "No check-in yet";
++  const date = opts.formatDate(p.statedAt);
++  return opts.isOwner
++    ? `You said ${HEALTH_LABEL[p.statedHealth]} · ${date}`
++    : `Stated by the project owner · ${date}`;
+ }
+diff --git a/src/lib/needsALook.ts b/src/lib/needsALook.ts
+index 803fa1c..bb9e6ae 100644
+--- a/src/lib/needsALook.ts
++++ b/src/lib/needsALook.ts
+@@ -12,7 +12,7 @@
+ // count, or does not fire at all -- it never guesses.
+ 
+ import type { PortfolioProjectSummary } from "./api";
+-import { projectReasonParts } from "./projectReason";
++import { HEALTH_LABEL_LOWERCASE, healthReasonPhrase } from "./healthLabels";
+ 
+ export type LookContext = {
+   /** Open decision requests for the project (from the projects list). */
+@@ -39,7 +39,8 @@ const days = (n: number) => `${n} ${plural(n, "day", "days")}`;
+ 
+ type Health = PortfolioProjectSummary["health"];
+ 
+-const HEALTH_LABEL: Record<Health, string> = { on_track: "on track", at_risk: "at risk", off_track: "off track" };
++// R3: the lowercase health words live in healthLabels.ts (one home);
++// this module's own copy folded in.
+ const SEVERITY: Record<Health, number> = { on_track: 0, at_risk: 1, off_track: 2 };
+ 
+ /** The status stated in the latest check-in (v143) disagrees with the computed health. */
+@@ -54,31 +55,31 @@ export const LOOK_RULES: LookRule[] = [
+         : null,
+   },
+   {
+-    // The stated status and the evidence point different ways (v145). The
+-    // sentence carries both halves, so the plain health rules below stand
+-    // down for the same project.
++    // The stated status and the verdict point different ways (v145;
++    // grammar reversed in R3). The sentence leads with the VERDICT and
++    // quotes the stated status after it — the same precedence every
++    // surface now uses. Ranking is unchanged: the sentence carries both
++    // halves, so the plain health rules below stand down for the same
++    // project, and the weight is still the severity distance.
+     key: "divergence",
+     match: (p) => {
+       if (!diverges(p)) return null;
+       const stated = p.statedHealth as Health;
+       const weight = Math.abs(SEVERITY[stated] - SEVERITY[p.health]);
+-      return SEVERITY[stated] < SEVERITY[p.health]
+-        ? { rest: `: stated ${HEALTH_LABEL[stated]}, but evidence suggests ${HEALTH_LABEL[p.health]}.`, weight }
+-        : { rest: `: stated ${HEALTH_LABEL[stated]}, though the numbers suggest ${HEALTH_LABEL[p.health]}.`, weight };
++      return { rest: ` is ${HEALTH_LABEL_LOWERCASE[p.health]}. The last check-in said ${HEALTH_LABEL_LOWERCASE[stated]}.`, weight };
+     },
+   },
+   {
+     key: "off_track",
+-    match: (p, ctx) => {
++    match: (p) => {
+       if (p.health !== "off_track") return null;
+       if (diverges(p)) return null;
+-      // projectReasonParts only surfaces its plain health explanation when
+-      // nothing more specific is flagged; those specifics get their own
+-      // sentences below, so borrow the explanation when it is there.
+-      const part = projectReasonParts(p, ctx.openDecisions).find(
+-        (x) => !x.tab && x.text.startsWith("Off track:"),
+-      );
+-      return { rest: part ? ` is off track: ${part.text.slice("Off track: ".length)}.` : " is off track." };
++      // R3: the explanation is the engine's first reason phrase, from
++      // the payload's reason codes — the same words the pill's line 1
++      // carries. (Before R3 this borrowed a fallback sentence out of
++      // projectReasonParts; the reasons make it unnecessary.)
++      const firstReason = (p.healthReasons ?? [])[0];
++      return { rest: firstReason ? ` is off track: ${healthReasonPhrase(firstReason)}.` : " is off track." };
+     },
+   },
+   {
+diff --git a/src/lib/projectReason.ts b/src/lib/projectReason.ts
+index 2ff9458..4fe9102 100644
+--- a/src/lib/projectReason.ts
++++ b/src/lib/projectReason.ts
+@@ -1,14 +1,28 @@
+-// One plain-language line saying why a project is (or isn't) healthy, built only
+-// from signals the portfolio rollup already returns. No new scoring: it reads the
+-// same fields buildNeedsAttention and projectHealth already use. The Projects list
+-// uses it today; the in-project health strip can reuse it later.
++// One plain-language line saying why a project is (or isn't) healthy.
++// R3 (plan §2.3 C3): the health parts are built ONLY from the engine's
++// reason codes on the payload (p.healthReasons, phrased by
++// healthLabels.healthReasonPhrase) — never re-derived from raw counts
++// here, so this line can never disagree with the pill it sits beside.
++// The non-health parts (an escalation flag, decisions waiting) are
++// attention signals from the same payload, kept as before.
+ 
+ import type { PortfolioProjectSummary } from "./api";
++import { healthReasonPhrase, type HealthReasonCode } from "./healthLabels";
+ 
+ type Health = PortfolioProjectSummary["health"];
+ 
+ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+ 
++/** Where each engine reason is fixed, for surfaces that link reason
++ *  parts to tabs. Objectives have no single tab (they live on Home), so
++ *  objective reasons render as plain text. */
++const REASON_TAB: Partial<Record<HealthReasonCode, string>> = {
++  overdue_tasks: "tasks",
++  high_issues: "issues",
++  high_risks: "risks",
++  budget_behind: "budget",
++};
++
+ export type ReasonPart = { text: string; tab?: string; nextUp?: boolean };
+ 
+ // v151 (Part A2): nextUp is the first unfinished item on the project's
+@@ -25,9 +39,10 @@ const STAGE_LABEL: Record<PortfolioProjectSummary["stage"], string> = {
+ export function projectReasonParts(p: PortfolioProjectSummary, openDecisions = 0): ReasonPart[] {
+   const parts: ReasonPart[] = [];
+   if (p.escalations.length > 0) parts.push({ text: "Needs escalation", tab: "team" });
+-  if (p.overdueTasks > 0) parts.push({ text: `${p.overdueTasks} ${plural(p.overdueTasks, "task", "tasks")} overdue`, tab: "tasks" });
+-  if (p.highIssues > 0) parts.push({ text: `${p.highIssues} high or critical ${plural(p.highIssues, "issue", "issues")}`, tab: "issues" });
+-  if (p.highRisks > 0) parts.push({ text: `${p.highRisks} high ${plural(p.highRisks, "risk", "risks")}`, tab: "risks" });
++  for (const reason of p.healthReasons ?? []) {
++    const tab = REASON_TAB[reason.code];
++    parts.push({ text: healthReasonPhrase(reason), ...(tab ? { tab } : {}) });
++  }
+   if (openDecisions > 0) parts.push({ text: `${openDecisions} ${plural(openDecisions, "decision", "decisions")} waiting`, tab: "decisions" });
+   if (parts.length > 0) return parts.slice(0, 2);
+   if (p.health === "off_track") return [{ text: "Off track: a critical issue, an off-track objective, or a badly overrun score" }];
+diff --git a/src/lib/statusEvidence.ts b/src/lib/statusEvidence.ts
+index bac191e..18b8213 100644
+--- a/src/lib/statusEvidence.ts
++++ b/src/lib/statusEvidence.ts
+@@ -1,10 +1,15 @@
+-// The evidence line under the Feed composer's status pills (v143): why the
+-// suggested status is what it is, as plain counts from the project's own
+-// data. Pure assembly only -- the counts are computed by the caller from
+-// data it already loads, and a phrase is claimed ONLY when its count is
+-// actually known. A null input means "unknown" and is silently omitted; a
+-// known zero is also omitted (there is nothing to point at). This never
+-// invents a reason the data does not support.
++// The check-in composer's stated-status vocabulary (v143): the pills a
++// member picks when THEY state a status. The labels are healthLabels'
++// HEALTH_LABEL — a stated value and a computed verdict share words; what
++// differs is who is speaking, and the surfaces keep that straight.
++//
++// R3 removed this module's old second job: statusEvidence() assembled
++// the composer's evidence-line phrases from counts the caller
++// re-derived client-side — including blocked-task and quiet-day counts
++// that are NOT engine inputs (plan §2.3 C5's closed list), counted
++// against a UTC "today". The composer's phrases now come from the
++// engine's reason codes on the portfolio payload (healthLabels'
++// healthReasonPhrase/healthReasonsLine), like every other surface.
+ 
+ import { HEALTH_LABEL } from "./healthLabels";
+ 
+@@ -19,39 +24,3 @@ export const STATED_HEALTH_PILL: Record<StatedHealth, string> = {
+ };
+ 
+ export const STATED_HEALTH_VALUES: StatedHealth[] = ["on_track", "at_risk", "off_track"];
+-
+-export type StatusEvidenceInput = {
+-  /** Open tasks past their due date. */
+-  overdueTasks: number | null;
+-  /** Open tasks waiting on at least one unfinished dependency. */
+-  blockedTasks: number | null;
+-  /** Open issues with high or critical severity. */
+-  openHighIssues: number | null;
+-  /** Open risks with high probability or impact. */
+-  openHighRisks: number | null;
+-  /** Whole days since the project's most recent status update. */
+-  daysSinceLastUpdate: number | null;
+-};
+-
+-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+-
+-/** Short evidence phrases, in reading order, claiming only known facts. */
+-export function statusEvidence(input: StatusEvidenceInput): string[] {
+-  const phrases: string[] = [];
+-  if (input.overdueTasks !== null && input.overdueTasks > 0) {
+-    phrases.push(`${input.overdueTasks} ${plural(input.overdueTasks, "task", "tasks")} overdue`);
+-  }
+-  if (input.blockedTasks !== null && input.blockedTasks > 0) {
+-    phrases.push(`${input.blockedTasks} blocked`);
+-  }
+-  if (input.openHighIssues !== null && input.openHighIssues > 0) {
+-    phrases.push(`${input.openHighIssues} high or critical ${plural(input.openHighIssues, "issue", "issues")}`);
+-  }
+-  if (input.openHighRisks !== null && input.openHighRisks > 0) {
+-    phrases.push(`${input.openHighRisks} high ${plural(input.openHighRisks, "risk", "risks")}`);
+-  }
+-  if (input.daysSinceLastUpdate !== null && input.daysSinceLastUpdate >= 1) {
+-    phrases.push(`no update in ${input.daysSinceLastUpdate} ${plural(input.daysSinceLastUpdate, "day", "days")}`);
+-  }
+-  return phrases;
+-}
+diff --git a/src/lib/statusExplainer.ts b/src/lib/statusExplainer.ts
+index 732a8aa..ee45f34 100644
+--- a/src/lib/statusExplainer.ts
++++ b/src/lib/statusExplainer.ts
+@@ -1,6 +1,7 @@
+-// The stated-vs-evidence explainer (v159, F-03): a one-line explanation of
+-// the status model, shown at a user's first encounter with a stated status
+-// that disagrees with the evidence, dismissible, and remembered per user.
++// The stated-vs-evidence explainer (v159, F-03; wording reversed in R3):
++// a one-line explanation of the status model, shown at a user's first
++// encounter with a stated status that disagrees with the evidence,
++// dismissible, and remembered per user.
+ // There is no per-user settings store on the server (see firstRun.ts), so
+ // the dismissal lives in this browser's storage keyed by user id, exactly
+ // like the first-run checklist.
+@@ -26,4 +27,4 @@ export function dismissStatusExplainer(userId: string | null | undefined): void
+ }
+ 
+ export const STATUS_EXPLAINER_TEXT =
+-  "Your call leads. Evidence is what the numbers say; when they disagree, both show.";
++  "The headline is what the project's own numbers say. Your check-in is quoted beneath it, with its date; when the two disagree, both show.";
+diff --git a/src/lib/syncRecap.ts b/src/lib/syncRecap.ts
+index 7146734..e87aa05 100644
+--- a/src/lib/syncRecap.ts
++++ b/src/lib/syncRecap.ts
+@@ -7,13 +7,16 @@
+ 
+ import type { WeeklySyncAsk, WeeklySyncData, WeeklySyncProject } from "./api";
+ import { daysBetween } from "./calendarItems";
+-import { headlineHealth } from "./healthLabels";
++import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, healthReasonsLine } from "./healthLabels";
+ import { localDateKey } from "./today";
+ 
+ type Health = WeeklySyncProject["health"];
+ 
+-const HEALTH_LOWER: Record<Health, string> = { on_track: "on track", at_risk: "at risk", off_track: "off track" };
+-const HEALTH_PHRASE: Record<Health, string> = { on_track: "On track.", at_risk: "At risk.", off_track: "Off track." };
++// R3: the label maps that used to be duplicated here (and in
++// WeeklySync.tsx and needsALook.ts) live in healthLabels.ts now — one
++// home for every health word in the app. The sentence form is derived
++// from the same labels, never re-typed.
++const healthPhrase = (h: Health): string => `${HEALTH_LABEL[h]}.`;
+ 
+ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+ 
+@@ -36,16 +39,21 @@ export function formatDateKeyLong(key: string): string {
+ }
+ 
+ /**
+- * The shortest honest status phrase for a project: when a stated status
+- * exists and disagrees with the computed health, the divergence is the
+- * headline (the same call needsALook makes); otherwise the computed health
+- * speaks for itself.
++ * The shortest honest status phrase for a project, verdict-first
++ * (R3, plan §2.4): the engine verdict leads, always. When a stated
++ * status exists and disagrees, it follows as an attributed, dated
++ * quote — the member's words, labelled as theirs, never the app's
++ * claim and never the headline. (Before R3 this sentence led with the
++ * stated value and demoted the verdict to "evidence suggests"; the
++ * v156 precedence is reversed.)
+  */
+ export function statusHeadline(p: WeeklySyncProject): string {
+-  if (p.statedHealth != null && p.statedHealth !== p.health) {
+-    return `Stated ${HEALTH_LOWER[p.statedHealth]}, evidence suggests ${HEALTH_LOWER[p.health]}.`;
++  const verdict = healthPhrase(p.health);
++  if (p.statedHealth != null && p.statedHealth !== p.health && p.statedAt) {
++    const date = formatDateKey(localDateKey(new Date(p.statedAt)));
++    return `${verdict} You said ${HEALTH_LABEL[p.statedHealth]} · ${date}.`;
+   }
+-  return HEALTH_PHRASE[p.health];
++  return verdict;
+ }
+ 
+ /**
+@@ -97,8 +105,12 @@ const NEXT_WEEK_DAYS = 7;
+ /**
+  * The pre-fill for the three sections, claimed from the same payload
+  * facts the recap itself may use and nothing else:
+- * - Wins: each project whose headline health is on track.
+- * - Blockers: each project off its headline, and each past-due count.
++ * - Wins (R3, plan §2.4): each project the ENGINE calls on track, with
++ *   a fact attached — never a project whose stated status says on
++ *   track while its verdict disagrees.
++ * - Blockers (R3): each project's engine reasons, verbatim phrases.
++ *   Because high risks and high issues are engine reasons, a payload
++ *   containing any of them can never pre-fill an empty Blockers.
+  * - Next week: asks needed within the coming week (earliest first), and
+  *   a check-in owed on each project quiet for a week or more (the same
+  *   "last sign of life" rule projectStatusLine uses).
+@@ -111,12 +123,14 @@ export function buildSyncSections(payload: WeeklySyncData, todayKey: string): Sy
+   const nextWeek: string[] = [];
+ 
+   for (const p of projects) {
+-    const headline = headlineHealth(p);
+-    if (headline === "on_track") wins.push(`${p.name} is on track`);
+-    const bits: string[] = [];
+-    if (headline !== "on_track") bits.push(HEALTH_LOWER[headline]);
+-    if (p.overdueTasks > 0) bits.push(`${p.overdueTasks} ${plural(p.overdueTasks, "task", "tasks")} past due`);
+-    if (bits.length > 0) blockers.push(`${p.name}: ${bits.join(" · ")}`);
++    if (p.health === "on_track") {
++      const reasons = healthReasonsLine(p.healthReasons);
++      wins.push(reasons
++        ? `${p.name} is on track — ${reasons}`
++        : `${p.name} is on track — no overdue tasks, no high risks`);
++    }
++    const blockerLine = healthReasonsLine(p.healthReasons);
++    if (blockerLine) blockers.push(`${p.name}: ${blockerLine}`);
+     const lastSign = [p.lastActivityAt, p.statedAt]
+       .filter((t): t is string => !!t)
+       .map((t) => localDateKey(new Date(t)))
+@@ -144,9 +158,9 @@ export function buildSyncSections(payload: WeeklySyncData, todayKey: string): Sy
+ 
+ /**
+  * The Recap text for the whole payload: a dated header, a one-line count of
+- * projects by headline health (v156: the stated status when one was stated,
+- * the computed health otherwise -- the same headline the per-project lines
+- * lead with), one line per project, then the asks queue.
++ * projects by ENGINE VERDICT (R3: counts count verdicts, nothing else --
++ * the v156 count by stated status is gone), one line per project, then
++ * the asks queue.
+  * A section with nothing in it is omitted rather than padded -- an account
+  * with no asks waiting gets no "Asks waiting:" heading over nothing.
+  * When the page passes its (possibly edited) narrative sections (v160,
+@@ -161,11 +175,11 @@ export function buildRecap(payload: WeeklySyncData, todayISO: string, sections?:
+     lines.push("No active projects.");
+   } else {
+     const counts: [Health, number][] = [
+-      ["on_track", projects.filter((p) => headlineHealth(p) === "on_track").length],
+-      ["at_risk", projects.filter((p) => headlineHealth(p) === "at_risk").length],
+-      ["off_track", projects.filter((p) => headlineHealth(p) === "off_track").length],
++      ["on_track", projects.filter((p) => p.health === "on_track").length],
++      ["at_risk", projects.filter((p) => p.health === "at_risk").length],
++      ["off_track", projects.filter((p) => p.health === "off_track").length],
+     ];
+-    const groups = counts.filter(([, n]) => n > 0).map(([h, n]) => `${n} ${HEALTH_LOWER[h]}`);
++    const groups = counts.filter(([, n]) => n > 0).map(([h, n]) => `${n} ${HEALTH_LABEL_LOWERCASE[h]}`);
+     lines.push(`${projects.length} ${plural(projects.length, "project", "projects")}: ${groups.join(", ")}.`);
+     lines.push("");
+     for (const p of projects) lines.push(`- ${p.name}: ${statusHeadline(p)}`);
+diff --git a/src/lib/whatsNewData.ts b/src/lib/whatsNewData.ts
+index e67b509..3f5d274 100644
+--- a/src/lib/whatsNewData.ts
++++ b/src/lib/whatsNewData.ts
+@@ -9,6 +9,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body:
+ // about; skip pure bug fixes and internal refactors that don't change what
+ // they can do.
+ export const CHANGES: ChangeEntry[] = [
++  {
++    version: "v178",
++    date: "November 2026",
++    title: "One status story, told the other way round: the evidence leads now, and your check-in is quoted beneath it.",
++    body: "Tasketra shows two things about a project: what the project's own numbers say, and the status you stated at your last check-in. Until now your stated status was the headline everywhere, and the numbers were the quiet second line. We have reversed that, deliberately. A project could wear an On track pill while its own data said otherwise, because the headline simply outvoted overdue tasks, high risks and high issues, and a Weekly Sync could report no blockers next to a project carrying real risks. From this update, the headline status is always the one computed from your project's data, with its reasons beside it (like \"3 tasks overdue · 1 high risk\"), and your check-in is still shown, labelled and dated, right beneath it: \"You said On track · Nov 24\". Nothing you stated is hidden or changed; it just no longer outranks the evidence. The same verdict now drives the pills, the Dashboard donut, the project filters and counts, the Weekly Sync wins and blockers, the client snapshot and your connected AI, so every surface tells the same story. One smaller rename in the same spirit: on the Team tab, a person's workload used to be labelled \"On track\", which sounded like a project status. It now reads \"Has room\", \"Busy\" or \"Overloaded\".",
++  },
+   {
+     version: "v177",
+     date: "November 2026",
+diff --git a/src/pages/Dashboard.tsx b/src/pages/Dashboard.tsx
+index 877bcde..ab75d0f 100644
+--- a/src/pages/Dashboard.tsx
++++ b/src/pages/Dashboard.tsx
+@@ -14,7 +14,7 @@ import { projectReason, projectReasonParts, sortByHealth } from "../lib/projectR
+ import { localDateKey } from "../lib/today";
+ import { buildNeedsAttention } from "../lib/needsAttention";
+ import { buildNeedsALook, type LookContext } from "../lib/needsALook";
+-import { HEALTH_LABEL, evidenceChallenge, headlineHealth } from "../lib/healthLabels";
++import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
+ import { DashboardCalendar } from "../components/DashboardCalendar";
+ import { monthRange, shiftMonth, daysBetween } from "../lib/calendarItems";
+ import { ResizableTable } from "../components/ResizableTable";
+@@ -254,9 +254,9 @@ function BudgetVarianceCard({ projects }: { projects: PortfolioProjectSummary[]
+ }
+ 
+ function ProjectsByStatusCard({ data }: { data: PortfolioData }) {
+-  // Stated status leads (v156): the donut counts projects by the health
+-  // their owner stated, exactly what headlineHealth resolves everywhere
+-  // else -- the evidence view stays in the Project health table below.
++  // R3 (plan §2.2): the donut counts the engine VERDICT — filters and
++  // counts count the verdict, nothing else. A stated check-in status is
++  // quoted on the rows, never counted here.
+   const categories: { key: string; label: string }[] = [
+     { key: "on_track", label: "On track" },
+     { key: "at_risk", label: "At risk" },
+@@ -266,7 +266,7 @@ function ProjectsByStatusCard({ data }: { data: PortfolioData }) {
+   const counts: Record<string, number> = { on_track: 0, at_risk: 0, off_track: 0, closed: 0 };
+   for (const p of data.projects) {
+     if (p.closed_at) counts.closed += 1;
+-    else counts[headlineHealth(p)] += 1;
++    else counts[p.health] += 1;
+   }
+   const segments = categories
+     .map((c, i) => ({ label: c.label, value: counts[c.key], color: categoricalColor(i) }))
+@@ -429,9 +429,9 @@ function PortfolioOverview({ data, wide, glance, filtersActive, onClearFilters }
+                       <span className="pill pill-neutral">Closed</span>
+                     ) : (
+                       <>
+-                        <span className={`pill ${HEALTH_PILL[headlineHealth(p)]}`}>{HEALTH_LABEL[headlineHealth(p)]}</span>
+-                        {evidenceChallenge(p) && (
+-                          <span className="evidence-note"> · <span className={`evidence-dot evidence-${evidenceChallenge(p)!}`} aria-hidden="true" />Evidence suggests {HEALTH_LABEL[evidenceChallenge(p)!]}</span>
++                        <span className={`pill ${HEALTH_PILL[p.health]}`}>{HEALTH_LABEL[p.health]}</span>
++                        {!p.closed_at && (
++                          <span className="dash-stated muted">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
+                         )}
+                         {p.escalations.length > 0 && (
+                           <span className="pill pill-red escalate-pill" title={p.escalations.join(". ")}>Needs escalation</span>
+@@ -948,11 +948,11 @@ export default function Dashboard() {
+       return {
+         project: p,
+         health,
+-        // v156: the row's pill shows the headline health (the stated status
+-        // when a check-in stated one); `health` stays the evidence value
+-        // the sort, filter and reason text reason over.
+-        headline: s2 ? headlineHealth(s2) : health,
+-        challenge: s2 ? evidenceChallenge(s2) : null,
++        // R3 (plan §2.2): the row's pill wears the engine verdict
++        // (`health`); the stated check-in status rides as line 2's
++        // attributed, dated quote — never as the pill, never in the
++        // sort or the filters.
++        stated: s2 ? statedLine(s2, { isOwner: p.is_owner !== false, formatDate: fmtDate }) : null,
+         name: p.name,
+         overdueTasks: s2?.overdueTasks ?? 0,
+         total,
+@@ -969,13 +969,13 @@ export default function Dashboard() {
+       };
+     }),
+   );
+-  // v173 (P0-1): the list filters count what the rows display. "On track"
+-  // filters on the headline (stated) health the row's pill shows -- the old
+-  // evidence-based filter could read "On track 0" above rows all wearing
+-  // On track pills. "Needs attention" is the shared attention definition
++  // The list filters count what the rows display (v173's rule, kept):
++  // "On track" filters on the verdict the row's pill shows — since R3
++  // the pill IS the engine verdict, so filter, pill and donut agree by
++  // construction. "Needs attention" is the shared attention definition
+   // (buildNeedsAttention), the same list the chip count and the Dashboard
+   // section use, not a second health-based approximation of it.
+-  const shownRows = rows.filter((r) => (listFilter === "all" ? true : listFilter === "attention" ? attentionIds.has(r.project.id) && !r.project.closed_at : r.headline === "on_track" && !r.project.closed_at))
++  const shownRows = rows.filter((r) => (listFilter === "all" ? true : listFilter === "attention" ? attentionIds.has(r.project.id) && !r.project.closed_at : r.health === "on_track" && !r.project.closed_at))
+     .filter((r) => !listSearch.trim() || r.project.name.toLowerCase().includes(listSearch.trim().toLowerCase()));
+   // v159 (F-12 + Egg 8): the page subline IS the morning band now -- one
+   // line of text carrying the day's five numbers, replacing the repeated
+@@ -996,7 +996,11 @@ export default function Dashboard() {
+     ? "No projects yet"
+     : [
+         new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }),
+-        `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${attentionCount === 0 ? "all on track" : `${attentionCount} ${attentionCount === 1 ? "needs" : "need"} attention`}`,
++        // R3 (plan §2.3 C4): no derived status sentences — the morning
++        // line used to claim "all on track" whenever the attention count
++        // was zero, a status claim no engine verdict backed. It now
++        // reports the attention count itself, which is all it ever knew.
++        `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${attentionCount === 0 ? "nothing needs attention" : `${attentionCount} ${attentionCount === 1 ? "needs" : "need"} attention`}`,
+         ...(totalOpenDecisions > 0
+           ? [`${totalOpenDecisions} ${totalOpenDecisions === 1 ? "decision" : "decisions"} awaiting a response${oldestDecisionDays > 0 ? `, oldest ${oldestDecisionDays} ${oldestDecisionDays === 1 ? "day" : "days"}` : ""}`]
+           : []),
+@@ -1061,7 +1065,7 @@ export default function Dashboard() {
+   }
+ 
+   return (
+-    <div className="project-shell">
++    <div className="project-shell r3-dash">
+       <AppSidebar />
+ 
+       <main id="main-content" className={`project-main tw-main${view === "dashboard" ? " project-main-wide" : ""}`}>
+@@ -1194,7 +1198,7 @@ export default function Dashboard() {
+                 {([
+                   ["all", "All", rows.length],
+                   ["attention", "Needs attention", attention.length],
+-                  ["on_track", "On track", rows.filter((r) => r.headline === "on_track" && !r.project.closed_at).length],
++                  ["on_track", "On track", rows.filter((r) => r.health === "on_track" && !r.project.closed_at).length],
+                 ] as const).map(([key, label, n]) => (
+                   <button
+                     key={key}
+@@ -1261,8 +1265,8 @@ export default function Dashboard() {
+                       ) : (
+                         <span className="pw-reason muted">{r.reason}</span>
+                       )}
+-                      {r.challenge && !r.project.closed_at && (
+-                        <span className="pw-evidence evidence-note"><span className={`evidence-dot evidence-${r.challenge}`} aria-hidden="true" />Evidence suggests {HEALTH_LABEL[r.challenge]}</span>
++                      {r.stated && !r.project.closed_at && (
++                        <span className="pw-stated muted">{r.stated}</span>
+                       )}
+                       <span className="pw-activity muted">
+                         {r.project.last_activity_at
+@@ -1273,7 +1277,7 @@ export default function Dashboard() {
+                       </span>
+                     </div>
+                     <div className="pw-meta">
+-                      <span className="pw-cell pw-cell-health">{r.project.closed_at ? <span className="pill pill-neutral">Closed</span> : <span className={`pill ${HEALTH_PILL[r.headline]}`}>{HEALTH_LABEL[r.headline]}</span>}</span>
++                      <span className="pw-cell pw-cell-health">{r.project.closed_at ? <span className="pill pill-neutral">Closed</span> : <span className={`pill ${HEALTH_PILL[r.health]}`}>{HEALTH_LABEL[r.health]}</span>}</span>
+                       <span className="pw-cell pw-cell-stage"><StageChip stage={r.project.stage ?? "initiate"} small /></span>
+                       <span className="pw-progress" title={r.total > 0 ? `${r.done} of ${r.total} tasks done` : "No tasks yet"}>
+                         <span className="progress-track" aria-hidden="true"><span className="progress-fill" style={{ width: `${r.pct}%` }} /></span>
+diff --git a/src/pages/ProjectHome.tsx b/src/pages/ProjectHome.tsx
+index 90a7d92..168250e 100644
+--- a/src/pages/ProjectHome.tsx
++++ b/src/pages/ProjectHome.tsx
+@@ -26,7 +26,8 @@ import { useConfirm } from "../components/ConfirmDialog";
+ import { RegisterRow, RegisterSummary, RegisterEmpty } from "../components/ui";
+ import { StatCards, StatCard, LayerGroup, HowItWorks, TeachEmpty } from "../components/Layered";
+ import { daysUntil, lateFlag, expiryFlag } from "../lib/rowFlags";
+-import { statusEvidence, STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type StatedHealth, type StatusEvidenceInput } from "../lib/statusEvidence";
++import { STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type StatedHealth } from "../lib/statusEvidence";
++import { healthReasonsLine, type HealthReason } from "../lib/healthLabels";
+ import { groupTasks, groupOfTask, isTaskSort, TASK_SORT_LABEL, TASK_GROUPS_OPEN_BY_DEFAULT, type TaskSort, type TaskGroupId } from "../lib/taskGroups";
+ import { computeNextStep } from "../lib/nextStep";
+ import { avatarColor, initials } from "../lib/avatar";
+@@ -377,7 +378,7 @@ export default function ProjectHome() {
+ 
+         {/* v172: on the standard/full home the strip renders inside the
+             StatusTier instead (HomeTab); everywhere else it stands alone. */}
+-        {id && !onCalmHome && tab !== "home" && <HealthStrip projectId={id} refreshKey={`${tab}:${healthNonce}`} onOpenTab={(t) => setParams({ tab: t })} />}
++        {id && !onCalmHome && tab !== "home" && <HealthStrip projectId={id} refreshKey={`${tab}:${healthNonce}`} onOpenTab={(t) => setParams({ tab: t })} isOwner={project?.is_owner ?? false} />}
+ 
+         {/* v172: project navigation moved into the sidebar
+             (ProjectSidebarNav); the two stacked tab bars that used to
+@@ -626,7 +627,12 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
+   const [selected, setSelected] = useState<StatedHealth | null>(null);
+   const pickedRef = useRef(false);
+   const composerRef = useRef<HTMLInputElement>(null);
+-  const [evidenceInput, setEvidenceInput] = useState<StatusEvidenceInput | null>(null);
++  // R3 (plan §2.3 C3): the composer's evidence phrases come from the
++  // engine's reason codes on the portfolio payload — the same codes
++  // every summary surface phrases. The composer's old client-side
++  // re-derivation (blocked-task and quiet-day counts, which are NOT
++  // engine inputs, counted against a UTC "today") is removed.
++  const [healthReasons, setHealthReasons] = useState<HealthReason[]>([]);
+   // v161, Egg 1: on a project with no check-in yet, the composer's button
+   // briefly reads "First word in." before settling to "Post" -- a small
+   // nod that the first check-in is a moment. Once any status update exists
+@@ -664,57 +670,17 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
+     api.getPortfolio(projectId)
+       .then((d) => {
+         if (!live) return;
+-        const health = d?.projects?.find((x) => x.id === projectId)?.health ?? null;
++        const summary = d?.projects?.find((x) => x.id === projectId);
++        const health = summary?.health ?? null;
+         setSuggested(health);
++        setHealthReasons(summary?.healthReasons ?? []);
+         if (health && !pickedRef.current) setSelected(health);
+       })
+       .catch(() => {});
+     return () => { live = false; };
+   }, [projectId]);
+ 
+-  // Evidence counts from the project's own lists. Each list that fails to
+-  // load leaves its count unknown (null) rather than claiming zero, and the
+-  // days-since count comes from the newest status update in the feed.
+-  useEffect(() => {
+-    let live = true;
+-    (async () => {
+-      const [tasksR, linksR, issuesR, risksR] = await Promise.all([
+-        api.listTasks(projectId).catch(() => null),
+-        api.listTaskDependencies(projectId).catch(() => null),
+-        api.listIssues(projectId).catch(() => null),
+-        api.listRisks(projectId).catch(() => null),
+-      ]);
+-      if (!live) return;
+-      const todayStr = new Date().toISOString().slice(0, 10);
+-      let overdueTasks: number | null = null;
+-      let blockedTasks: number | null = null;
+-      if (tasksR) {
+-        const open = tasksR.tasks.filter((t) => t.status !== "done");
+-        overdueTasks = open.filter((t) => t.due_date && t.due_date.slice(0, 10) < todayStr).length;
+-        if (linksR) {
+-          const doneIds = new Set(tasksR.tasks.filter((t) => t.status === "done").map((t) => t.id));
+-          const waitingOn = new Set(
+-            linksR.links.filter((l) => !doneIds.has(l.depends_on_task_id)).map((l) => l.task_id),
+-          );
+-          blockedTasks = open.filter((t) => waitingOn.has(t.id)).length;
+-        }
+-      }
+-      const openHighIssues = issuesR
+-        ? issuesR.issues.filter((i) => i.status !== "resolved" && (i.severity === "high" || i.severity === "critical")).length
+-        : null;
+-      const openHighRisks = risksR
+-        ? risksR.risks.filter((r) => isHighExposureRisk(r)).length
+-        : null;
+-      const lastUpdate = feed.find((i) => i.type === "status_update");
+-      const daysSinceLastUpdate = lastUpdate
+-        ? Math.max(0, Math.floor((Date.now() - new Date(lastUpdate.ts).getTime()) / 86400000))
+-        : null;
+-      setEvidenceInput({ overdueTasks, blockedTasks, openHighIssues, openHighRisks, daysSinceLastUpdate });
+-    })();
+-    return () => { live = false; };
+-  }, [projectId, feed]);
+-
+-  const evidence = evidenceInput ? statusEvidence(evidenceInput) : [];
++  const evidence = healthReasonsLine(healthReasons);
+ 
+   function pickPill(h: StatedHealth) {
+     pickedRef.current = true;
+@@ -773,9 +739,9 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
+             </button>
+           ))}
+         </div>
+-        {suggested && evidence.length > 0 && (
++        {suggested && evidence && (
+           <p className="status-evidence evidence-note">
+-            <span className={`evidence-dot evidence-${suggested}`} aria-hidden="true" />Evidence suggests {STATED_HEALTH_LABEL[suggested]}: {evidence.join(" · ")}
++            <span className={`evidence-dot evidence-${suggested}`} aria-hidden="true" />Evidence suggests {STATED_HEALTH_LABEL[suggested]}: {evidence}
+           </p>
+         )}
+         <div className="inline-form feed-composer-form">
+@@ -5421,10 +5387,16 @@ function MeetingsTab({ projectId }: { projectId: string }) {
+                       <div className="checkbox-list">
+                         {(m.action_items || []).map((item) => (
+                           <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+-                            <input aria-label={`Mark done: ${item.text}`} type="checkbox" checked={item.done} onChange={() => toggleActionItem(m, item.id)} />
+-                            <span style={{ flex: 1, textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--slate)" : "inherit" }}>
+-                              {item.text}
+-                            </span>
++                            {/* R3 D-1: the checkbox and its text form ONE
++                                label, so the whole row is the hit area
++                                (44px, .action-check in index.css) — the
++                                drawn box stays 16px, the target does not. */}
++                            <label className="action-check">
++                              <input aria-label={`Mark done: ${item.text}`} type="checkbox" checked={item.done} onChange={() => toggleActionItem(m, item.id)} />
++                              <span style={{ textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--slate)" : "inherit" }}>
++                                {item.text}
++                              </span>
++                            </label>
+                             {item.taskId ? (
+                               <span className="pill pill-green">Sent to Tasks</span>
+                             ) : (
+diff --git a/src/pages/SnapshotPrint.tsx b/src/pages/SnapshotPrint.tsx
+index e7281b8..3c38b2c 100644
+--- a/src/pages/SnapshotPrint.tsx
++++ b/src/pages/SnapshotPrint.tsx
+@@ -49,8 +49,9 @@ export default function SnapshotPrint() {
+       api.listRisks(id),
+       api.listDecisions(id),
+       api.getFeed(id),
++      api.getPortfolio(id),
+     ])
+-      .then(([p, budget, tasksRes, itemsRes, risksRes, decisionsRes, feedRes]) => {
++      .then(([p, budget, tasksRes, itemsRes, risksRes, decisionsRes, feedRes, portfolioRes]) => {
+         setProject(p.project);
+ 
+         const total = budget.taskStats.totalTasks;
+@@ -98,8 +99,13 @@ export default function SnapshotPrint() {
+           .map((d) => ({ title: d.title, deadline: d.deadline ? d.deadline.slice(0, 10) : null, owner: d.owner?.name ?? null }));
+ 
+         const latest = feedRes.feed.find((f) => f.type === "status_update");
++        // R3 (C6): the headline verdict comes from the same portfolio
++        // rollup the server snapshot reads (via gatherHealthInputs), so
++        // preview and public page cannot drift.
++        const summary = portfolioRes.projects.find((x) => x.id === id);
+ 
+         setSnapshot({
++          computed: summary ? { health: summary.health, reasons: summary.healthReasons ?? [] } : null,
+           status: latest ? { health: latest.health, note: latest.body, at: latest.ts } : null,
+           completion: total > 0 ? { done, total, percent: Math.round((done / total) * 100) } : null,
+           time,
+@@ -128,7 +134,7 @@ export default function SnapshotPrint() {
+         <ShareBox
+           projectId={project.id}
+           kind="snapshot"
+-          recipientsSee="They see the status you stated at your last check-in, how much of the work, time and budget is used, the milestones, the top three things being watched, and any open decisions a stakeholder owns. Task lists, registers and other projects are never included."
++          recipientsSee="They see the project's computed status with the reasons behind it, your latest check-in quoted beneath it, how much of the work, time and budget is used, the milestones, the top three things being watched, and any open decisions a stakeholder owns. Task lists, registers and other projects are never included."
+         />
+       )}
+ 
+diff --git a/src/pages/Today.tsx b/src/pages/Today.tsx
+index 11493d5..209a190 100644
+--- a/src/pages/Today.tsx
++++ b/src/pages/Today.tsx
+@@ -8,7 +8,7 @@ import { api, type MyTodayData, type PortfolioData, type PortfolioProjectSummary
+ import { useAuth } from "../lib/auth-context";
+ import { useDocumentTitle } from "../lib/documentTitle";
+ import { announce } from "../lib/announce";
+-import { fmtLocalDate } from "../lib/format";
++import { fmtDate, fmtLocalDate } from "../lib/format";
+ import {
+   addDays,
+   bucketTasks,
+@@ -25,7 +25,7 @@ import {
+   type TodayTask,
+ } from "../lib/today";
+ import { useDelight } from "../lib/delight";
+-import { HEALTH_LABEL, evidenceChallenge, headlineHealth } from "../lib/healthLabels";
++import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
+ 
+ const HEALTH_PILL: Record<PortfolioProjectSummary["health"], string> = {
+   on_track: "pill-green",
+@@ -257,7 +257,7 @@ export default function Today() {
+   }
+ 
+   return (
+-    <div className="project-shell">
++    <div className="project-shell r3-today">
+       <AppSidebar />
+       <main id="main-content" className="project-main tw-main">
+         <div className="page-head">
+@@ -461,25 +461,25 @@ export default function Today() {
+                 <div className="tw-card">
+                   <h3>Projects at a glance</h3>
+                   {/* v159 (F-03): the first time a stated status meets a
+-                      disagreeing evidence line here, explain the model in
+-                      one dismissible line. */}
+-                  {portfolio.projects.some((p) => evidenceChallenge(p)) && <StatusExplainer />}
++                      disagreeing verdict here, explain the model in one
++                      dismissible line. (R3: the disagreement test is now
++                      stated-vs-verdict directly — the v156 challenge
++                      helper is gone.) */}
++                  {portfolio.projects.some((p) => p.statedHealth && p.statedHealth !== p.health) && <StatusExplainer />}
+                   <ul className="tw-list">
+                     {portfolio.projects.map((p) => {
+-                      const headline = headlineHealth(p);
+-                      const challenge = evidenceChallenge(p);
+                       return (
+                         <li key={p.id} className="tw-rail-row tw-rail-project tw-rail-checkin-host">
+                           <span className="tw-rail-name">
+                             <Link to={`/app/projects/${p.id}`}>{p.name}</Link>
+-                            {challenge && !p.closed_at && (
+-                              <span className="muted tw-row-meta">Evidence suggests {HEALTH_LABEL[challenge]}</span>
++                            {!p.closed_at && (
++                              <span className="muted tw-row-meta">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
+                             )}
+                           </span>
+                           {p.closed_at ? (
+                             <span className="pill pill-neutral">Closed</span>
+                           ) : (
+-                            <span className={`pill ${HEALTH_PILL[headline]}`}>{HEALTH_LABEL[headline]}</span>
++                            <span className={`pill ${HEALTH_PILL[p.health]}`}>{HEALTH_LABEL[p.health]}</span>
+                           )}
+                           {/* v159 (F-15): post the weekly check-in from
+                               right here, per project. */}
+diff --git a/src/pages/WeeklySync.tsx b/src/pages/WeeklySync.tsx
+index d1a2238..f53020c 100644
+--- a/src/pages/WeeklySync.tsx
++++ b/src/pages/WeeklySync.tsx
+@@ -8,12 +8,11 @@ import { StatusExplainer } from "../components/StatusExplainer";
+ import { SyncBulletEditor } from "../components/SyncBulletEditor";
+ import { localDateKey } from "../lib/today";
+ import { daysBetween } from "../lib/calendarItems";
+-import { evidenceChallenge, headlineHealth, type HealthValue } from "../lib/healthLabels";
++import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, type HealthValue } from "../lib/healthLabels";
+ import { buildRecap, buildSyncSections, formatDateKey, projectStatusLine } from "../lib/syncRecap";
+ import { useDelight } from "../lib/delight";
+ 
+-const HEALTH_LOWER: Record<HealthValue, string> = { on_track: "on track", at_risk: "at risk", off_track: "off track" };
+-const HEALTH_LABEL: Record<HealthValue, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track" };
++// R3: this page's duplicate label maps folded into healthLabels.ts.
+ 
+ const CONTEXT_LIMIT = 140;
+ 
+@@ -61,17 +60,18 @@ function weekKeys(todayKey: string): { mon: string; fri: string } {
+ }
+ 
+ /**
+- * The recap card's "Checked in" prose: the projects grouped by headline
+- * health, one sentence per group ("Website Relaunch is on track. Office
++ * The recap card's "Checked in" prose: the projects grouped by ENGINE
++ * VERDICT, one sentence per group ("Website Relaunch is on track. Office
+  * Move is off track."). The same grouping the copied recap counts by,
+- * so the card and the clipboard can never disagree.
++ * so the card and the clipboard can never disagree. (R3: the grouping
++ * counted the stated headline before; verdicts only now.)
+  */
+ function checkedInProse(projects: WeeklySyncProject[]): string {
+   const sentences: string[] = [];
+   for (const h of ["on_track", "at_risk", "off_track"] as HealthValue[]) {
+-    const names = projects.filter((p) => headlineHealth(p) === h).map((p) => p.name);
++    const names = projects.filter((p) => p.health === h).map((p) => p.name);
+     if (names.length === 0) continue;
+-    sentences.push(`${names.join(", ")} ${names.length === 1 ? "is" : "are"} ${HEALTH_LOWER[h]}.`);
++    sentences.push(`${names.join(", ")} ${names.length === 1 ? "is" : "are"} ${HEALTH_LABEL_LOWERCASE[h]}.`);
+   }
+   return sentences.join(" ");
+ }
+@@ -128,15 +128,18 @@ export default function WeeklySync() {
+     ? { wins: sections.wins.join("\n"), blockers: sections.blockers.join("\n"), nextWeek: sections.nextWeek.join("\n") }
+     : undefined;
+   const recap = data ? buildRecap(data, todayKey, recapSections, { delight }) : "";
+-  // v159 (F-03): the header states the counts the way the recap counts
+-  // them -- by the headline (stated) health -- so the two never disagree.
+-  const statedCounts = data
++  // The header states the counts the way the recap counts them -- by
++  // the engine verdict (R3; v159's rule was the stated headline) -- so
++  // the two never disagree. The variable and the header label both say
++  // what is counted now: the verdicts ("by the numbers"), not what was
++  // stated.
++  const verdictCounts = data
+     ? (["on_track", "at_risk", "off_track"] as HealthValue[])
+-        .map((h) => ({ h, n: data.projects.filter((p) => headlineHealth(p) === h).length }))
++        .map((h) => ({ h, n: data.projects.filter((p) => p.health === h).length }))
+         .filter(({ n }) => n > 0)
+-        .map(({ h, n }) => `${n} ${HEALTH_LOWER[h]}`)
++        .map(({ h, n }) => `${n} ${HEALTH_LABEL_LOWERCASE[h]}`)
+     : [];
+-  const anyChallenged = data?.projects.some((p) => evidenceChallenge(p)) ?? false;
++  const anyChallenged = data?.projects.some((p) => p.statedHealth && p.statedHealth !== p.health) ?? false;
+ 
+   // v167 stat strip: every number is counted from the same payload (and
+   // the same editable drafts) the rest of the page shows.
+@@ -171,13 +174,13 @@ export default function WeeklySync() {
+   }
+ 
+   return (
+-    <div className="project-shell">
++    <div className="project-shell r3-sync">
+       <AppSidebar />
+       <main id="main-content" className="project-main">
+         <PageHeader
+           title="Weekly sync"
+           subtitle={data
+-            ? `${data.projects.length} ${plural(data.projects.length, "project", "projects")} · ${data.asks.length} ${plural(data.asks.length, "ask", "asks")} waiting${statedCounts.length > 0 ? ` · as stated: ${statedCounts.join(", ")}` : ""}`
++            ? `${data.projects.length} ${plural(data.projects.length, "project", "projects")} · ${data.asks.length} ${plural(data.asks.length, "ask", "asks")} waiting${verdictCounts.length > 0 ? ` · by the numbers: ${verdictCounts.join(", ")}` : ""}`
+             : "Loading your sync..."}
+         />
+         {error && <p className="form-error" role="alert">{error}</p>}
+@@ -228,21 +231,18 @@ export default function WeeklySync() {
+                 ) : (
+                   <ul className="sync-checkins">
+                     {data.projects.map((p) => {
+-                      const challenge = evidenceChallenge(p);
+-                      const headline = headlineHealth(p);
+                       return (
+                         <li className="sync-checkin" key={p.id}>
+                           <Link className="sync-checkin-link" to={`/app/projects/${p.id}`}>
+                             <span className="sync-checkin-main">
+                               <span className="sync-name">{p.name}</span>
+                               <span className="sync-line">
+-                                {challenge && <span className={`evidence-dot evidence-${challenge}`} aria-hidden="true" />}
+                                 {projectStatusLine(p, todayKey)}
+                               </span>
+                             </span>
+-                            <span className={`sync-health-chip tone-${headline}`}>
++                            <span className={`sync-health-chip tone-${p.health}`}>
+                               <span className="sync-health-dot" aria-hidden="true" />
+-                              {HEALTH_LABEL[headline]}
++                              {HEALTH_LABEL[p.health]}
+                             </span>
+                           </Link>
+                         </li>

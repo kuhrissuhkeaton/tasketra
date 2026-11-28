@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v178",
+    date: "November 2026",
+    title: "One status story, told the other way round: the evidence leads now, and your check-in is quoted beneath it.",
+    body: "Tasketra shows two things about a project: what the project's own numbers say, and the status you stated at your last check-in. Until now your stated status was the headline everywhere, and the numbers were the quiet second line. We have reversed that, deliberately. A project could wear an On track pill while its own data said otherwise, because the headline simply outvoted overdue tasks, high risks and high issues, and a Weekly Sync could report no blockers next to a project carrying real risks. From this update, the headline status is always the one computed from your project's data, with its reasons beside it (like \"3 tasks overdue · 1 high risk\"), and your check-in is still shown, labelled and dated, right beneath it: \"You said On track · Nov 24\". Nothing you stated is hidden or changed; it just no longer outranks the evidence. The same verdict now drives the pills, the Dashboard donut, the project filters and counts, the Weekly Sync wins and blockers, the client snapshot and your connected AI, so every surface tells the same story. One smaller rename in the same spirit: on the Team tab, a person's workload used to be labelled \"On track\", which sounded like a project status. It now reads \"Has room\", \"Busy\" or \"Overloaded\".",
+  },
+  {
     version: "v177",
     date: "November 2026",
     title: "Sign-in security: changing your password now signs out your other devices, and there is a Sign out everywhere button.",

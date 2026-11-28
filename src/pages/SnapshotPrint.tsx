@@ -49,8 +49,9 @@ export default function SnapshotPrint() {
       api.listRisks(id),
       api.listDecisions(id),
       api.getFeed(id),
+      api.getPortfolio(id),
     ])
-      .then(([p, budget, tasksRes, itemsRes, risksRes, decisionsRes, feedRes]) => {
+      .then(([p, budget, tasksRes, itemsRes, risksRes, decisionsRes, feedRes, portfolioRes]) => {
         setProject(p.project);
 
         const total = budget.taskStats.totalTasks;
@@ -98,8 +99,13 @@ export default function SnapshotPrint() {
           .map((d) => ({ title: d.title, deadline: d.deadline ? d.deadline.slice(0, 10) : null, owner: d.owner?.name ?? null }));
 
         const latest = feedRes.feed.find((f) => f.type === "status_update");
+        // R3 (C6): the headline verdict comes from the same portfolio
+        // rollup the server snapshot reads (via gatherHealthInputs), so
+        // preview and public page cannot drift.
+        const summary = portfolioRes.projects.find((x) => x.id === id);
 
         setSnapshot({
+          computed: summary ? { health: summary.health, reasons: summary.healthReasons ?? [] } : null,
           status: latest ? { health: latest.health, note: latest.body, at: latest.ts } : null,
           completion: total > 0 ? { done, total, percent: Math.round((done / total) * 100) } : null,
           time,
@@ -128,7 +134,7 @@ export default function SnapshotPrint() {
         <ShareBox
           projectId={project.id}
           kind="snapshot"
-          recipientsSee="They see the status you stated at your last check-in, how much of the work, time and budget is used, the milestones, the top three things being watched, and any open decisions a stakeholder owns. Task lists, registers and other projects are never included."
+          recipientsSee="They see the project's computed status with the reasons behind it, your latest check-in quoted beneath it, how much of the work, time and budget is used, the milestones, the top three things being watched, and any open decisions a stakeholder owns. Task lists, registers and other projects are never included."
         />
       )}
 

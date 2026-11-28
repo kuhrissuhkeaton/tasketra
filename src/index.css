@@ -2779,6 +2779,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .pw-rename input { font: inherit; font-size: 15px; padding: 5px 8px; border: 1px solid var(--border, #cbd5e1); border-radius: var(--radius-sm); min-width: 220px; }
 .pw-name:hover { text-decoration: underline; }
 .pw-reason { font-size: 13px; overflow-wrap: anywhere; }
+/* R3: line 2 of the two-line contract on Dashboard rows — the stated
+   check-in quote under the reason line, and the same quote under the
+   health table's verdict pill. */
+.pw-stated { font-size: 13px; overflow-wrap: anywhere; }
+.dash-stated { display: block; font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .pw-activity { font-size: 12px; }
 .pw-meta { display: flex; align-items: center; gap: 12px; flex: none; }
 .pw-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 120px; }
@@ -2827,8 +2832,24 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .hs-link:hover { text-decoration-thickness: 2px; }
 .hs-next { font-size: 13px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs-new { background: var(--border); color: var(--slate-text); }
-.hs-stated { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; min-width: 0; }
+/* R3: line 2 of the two-line contract takes its own row inside the
+   strip (flex-basis 100%), so at 200% zoom the stated quote wraps
+   beneath line 1 instead of squeezing or clipping beside it. */
+.hs-stated { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
 .hs-stated-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--slate); }
+
+/* R3 D-1: the meeting action-item checkbox and its text form one label,
+   so the whole row is the hit area. The drawn box stays 16px; the
+   target is a full 44px row. Meetings section of ProjectHome only. */
+.action-check { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-height: 44px; min-width: 44px; cursor: pointer; }
+.action-check input[type="checkbox"] { width: 16px; height: 16px; flex: none; margin: 0; }
+
+/* R3 D-2: .btn-link (24px) and .btn (~36-38px) reach the 44px target
+   size ONLY on the surfaces R3 changes — the Dashboard, Today and
+   Weekly Sync pages (page hook classes r3-dash / r3-today / r3-sync).
+   The global fix is deferred; every other page keeps today's sizes. */
+.r3-dash .btn, .r3-today .btn, .r3-sync .btn,
+.r3-dash .btn-link, .r3-today .btn-link, .r3-sync .btn-link { min-height: 44px; }
 @media (max-width: 600px) { .hs-next { white-space: normal; } }
 
 /* ---- Shared "Today look" pieces (redesign foundation batch) ----------------

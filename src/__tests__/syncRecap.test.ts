@@ -32,11 +32,13 @@ describe("statusHeadline", () => {
     expect(statusHeadline(project({ health: "at_risk", statedHealth: "at_risk", statedAt: "2026-11-01T09:00:00Z" }))).toBe("At risk.");
   });
 
-  it("leads with the divergence when stated and computed disagree, in either direction", () => {
+  it("leads with the verdict and quotes the stated status when they disagree, in either direction", () => {
+    // R3 (plan §2.4): verdict-first grammar — the computed phrase
+    // leads, the stated status follows as an attributed, dated quote.
     expect(statusHeadline(project({ health: "at_risk", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" })))
-      .toBe("Stated on track, evidence suggests at risk.");
+      .toBe("At risk. You said On track · Nov 1, 2026.");
     expect(statusHeadline(project({ health: "on_track", statedHealth: "off_track", statedAt: "2026-11-01T09:00:00Z" })))
-      .toBe("Stated off track, evidence suggests on track.");
+      .toBe("On track. You said Off track · Nov 1, 2026.");
   });
 });
 
@@ -136,12 +138,12 @@ describe("buildRecap", () => {
     }, TODAY);
     expect(recap).toBe([
       "Weekly sync — November 4, 2026",
-      // v156: the count line groups by headline health -- Beta stated
-      // on track, so it counts as on track even though the evidence
-      // computes at risk (the per-project line still shows both halves).
-      "1 project: 1 on track.",
+      // R3: the count line groups by ENGINE VERDICT — Beta stated on
+      // track but computes at risk, so it counts as at risk (the
+      // per-project line leads with the verdict and quotes the stated).
+      "1 project: 1 at risk.",
       "",
-      "- Beta: Stated on track, evidence suggests at risk.",
+      "- Beta: At risk. You said On track · Nov 1, 2026.",
       "",
       "Asks waiting:",
       "- Pick a vendor (Beta) — needed by Nov 12, 2026",
@@ -183,7 +185,7 @@ describe("buildRecap", () => {
     expect(empty).not.toContain("Wins:");
   });
 
-  it("counts a stated status as the headline in the group counts (v156)", () => {
+  it("counts verdicts in the group counts, never stated statuses (R3; was v156's stated count)", () => {
     const recap = buildRecap({
       projects: [
         project({ name: "A", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
@@ -203,7 +205,7 @@ describe("buildSyncSections (v160, F-23)", () => {
     ...over,
   });
 
-  it("wins are the projects on their headline, stated included", () => {
+  it("wins are the projects the engine calls on track, with a fact attached — a stated on-track is never a win", () => {
     const s = buildSyncSections({
       projects: [
         project({ name: "A", health: "on_track" }),
@@ -212,19 +214,50 @@ describe("buildSyncSections (v160, F-23)", () => {
       ],
       asks: [],
     }, TODAY);
-    expect(s.wins).toBe("A is on track\nB is on track");
+    // B stated on track but computes at risk: under the v156 headline
+    // it was a Win; under R3 it cannot appear here in any wording.
+    expect(s.wins).toBe("A is on track — no overdue tasks, no high risks");
   });
 
-  it("blockers combine a project's headline and its past-due count on one line", () => {
+  it("blockers are each project's engine reasons, so a high risk or issue can never be missing", () => {
     const s = buildSyncSections({
       projects: [
-        project({ name: "A", health: "at_risk", overdueTasks: 2 }),
-        project({ name: "B", health: "on_track", overdueTasks: 1 }),
+        project({ name: "A", health: "at_risk", overdueTasks: 2, healthReasons: [{ code: "overdue_tasks", count: 2 }] }),
+        project({ name: "B", health: "on_track", overdueTasks: 1, healthReasons: [{ code: "overdue_tasks", count: 1 }] }),
         project({ name: "C", health: "on_track" }),
+        project({ name: "D", health: "on_track", healthReasons: [{ code: "high_risks", count: 16 }] }),
       ],
       asks: [],
     }, TODAY);
-    expect(s.blockers).toBe("A: at risk · 2 tasks past due\nB: 1 task past due");
+    expect(s.blockers).toBe("A: 2 tasks overdue\nB: 1 task overdue\nD: 16 high risks");
+  });
+
+  it("the teardown's beta shape: three stated-on-track projects, verdicts off/off/at-risk, 16 high risks — no Wins, Blockers populated", () => {
+    // The exact disagreement the teardown caught live (package §4):
+    // every project wearing a stated "On track", the engine saying
+    // otherwise, and one project carrying 16 high risks beside a
+    // "0 blockers" recap. Project order follows the walk's listing:
+    // Clinic off track, Portal off track, Summit at risk.
+    const s = buildSyncSections({
+      projects: [
+        project({ name: "Clinic", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z", healthReasons: [{ code: "high_risks", count: 16 }] }),
+        project({ name: "Portal", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z", healthReasons: [{ code: "overdue_tasks", count: 4 }] }),
+        project({ name: "Summit", health: "at_risk", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z", healthReasons: [{ code: "overdue_tasks", count: 1 }] }),
+      ],
+      asks: [],
+    }, TODAY);
+    expect(s.wins).toBe("");
+    expect(s.blockers).toBe("Clinic: 16 high risks\nPortal: 4 tasks overdue\nSummit: 1 task overdue");
+    const recap = buildRecap({
+      projects: [
+        project({ name: "Clinic", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
+        project({ name: "Portal", health: "off_track", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
+        project({ name: "Summit", health: "at_risk", statedHealth: "on_track", statedAt: "2026-11-01T09:00:00Z" }),
+      ],
+      asks: [],
+    }, TODAY);
+    expect(recap).toContain("3 projects: 1 at risk, 2 off track.");
+    expect(recap).toContain("- Clinic: Off track. You said On track · Nov 1, 2026.");
   });
 
   it("next week takes asks due within seven days, earliest first, and skips past or undated ones", () => {

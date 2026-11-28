@@ -7,13 +7,16 @@
 
 import type { WeeklySyncAsk, WeeklySyncData, WeeklySyncProject } from "./api";
 import { daysBetween } from "./calendarItems";
-import { headlineHealth } from "./healthLabels";
+import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, healthReasonsLine } from "./healthLabels";
 import { localDateKey } from "./today";
 
 type Health = WeeklySyncProject["health"];
 
-const HEALTH_LOWER: Record<Health, string> = { on_track: "on track", at_risk: "at risk", off_track: "off track" };
-const HEALTH_PHRASE: Record<Health, string> = { on_track: "On track.", at_risk: "At risk.", off_track: "Off track." };
+// R3: the label maps that used to be duplicated here (and in
+// WeeklySync.tsx and needsALook.ts) live in healthLabels.ts now — one
+// home for every health word in the app. The sentence form is derived
+// from the same labels, never re-typed.
+const healthPhrase = (h: Health): string => `${HEALTH_LABEL[h]}.`;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -36,16 +39,21 @@ export function formatDateKeyLong(key: string): string {
 }
 
 /**
- * The shortest honest status phrase for a project: when a stated status
- * exists and disagrees with the computed health, the divergence is the
- * headline (the same call needsALook makes); otherwise the computed health
- * speaks for itself.
+ * The shortest honest status phrase for a project, verdict-first
+ * (R3, plan §2.4): the engine verdict leads, always. When a stated
+ * status exists and disagrees, it follows as an attributed, dated
+ * quote — the member's words, labelled as theirs, never the app's
+ * claim and never the headline. (Before R3 this sentence led with the
+ * stated value and demoted the verdict to "evidence suggests"; the
+ * v156 precedence is reversed.)
  */
 export function statusHeadline(p: WeeklySyncProject): string {
-  if (p.statedHealth != null && p.statedHealth !== p.health) {
-    return `Stated ${HEALTH_LOWER[p.statedHealth]}, evidence suggests ${HEALTH_LOWER[p.health]}.`;
+  const verdict = healthPhrase(p.health);
+  if (p.statedHealth != null && p.statedHealth !== p.health && p.statedAt) {
+    const date = formatDateKey(localDateKey(new Date(p.statedAt)));
+    return `${verdict} You said ${HEALTH_LABEL[p.statedHealth]} · ${date}.`;
   }
-  return HEALTH_PHRASE[p.health];
+  return verdict;
 }
 
 /**
@@ -97,8 +105,12 @@ const NEXT_WEEK_DAYS = 7;
 /**
  * The pre-fill for the three sections, claimed from the same payload
  * facts the recap itself may use and nothing else:
- * - Wins: each project whose headline health is on track.
- * - Blockers: each project off its headline, and each past-due count.
+ * - Wins (R3, plan §2.4): each project the ENGINE calls on track, with
+ *   a fact attached — never a project whose stated status says on
+ *   track while its verdict disagrees.
+ * - Blockers (R3): each project's engine reasons, verbatim phrases.
+ *   Because high risks and high issues are engine reasons, a payload
+ *   containing any of them can never pre-fill an empty Blockers.
  * - Next week: asks needed within the coming week (earliest first), and
  *   a check-in owed on each project quiet for a week or more (the same
  *   "last sign of life" rule projectStatusLine uses).
@@ -111,12 +123,14 @@ export function buildSyncSections(payload: WeeklySyncData, todayKey: string): Sy
   const nextWeek: string[] = [];
 
   for (const p of projects) {
-    const headline = headlineHealth(p);
-    if (headline === "on_track") wins.push(`${p.name} is on track`);
-    const bits: string[] = [];
-    if (headline !== "on_track") bits.push(HEALTH_LOWER[headline]);
-    if (p.overdueTasks > 0) bits.push(`${p.overdueTasks} ${plural(p.overdueTasks, "task", "tasks")} past due`);
-    if (bits.length > 0) blockers.push(`${p.name}: ${bits.join(" · ")}`);
+    if (p.health === "on_track") {
+      const reasons = healthReasonsLine(p.healthReasons);
+      wins.push(reasons
+        ? `${p.name} is on track — ${reasons}`
+        : `${p.name} is on track — no overdue tasks, no high risks`);
+    }
+    const blockerLine = healthReasonsLine(p.healthReasons);
+    if (blockerLine) blockers.push(`${p.name}: ${blockerLine}`);
     const lastSign = [p.lastActivityAt, p.statedAt]
       .filter((t): t is string => !!t)
       .map((t) => localDateKey(new Date(t)))
@@ -144,9 +158,9 @@ export function buildSyncSections(payload: WeeklySyncData, todayKey: string): Sy
 
 /**
  * The Recap text for the whole payload: a dated header, a one-line count of
- * projects by headline health (v156: the stated status when one was stated,
- * the computed health otherwise -- the same headline the per-project lines
- * lead with), one line per project, then the asks queue.
+ * projects by ENGINE VERDICT (R3: counts count verdicts, nothing else --
+ * the v156 count by stated status is gone), one line per project, then
+ * the asks queue.
  * A section with nothing in it is omitted rather than padded -- an account
  * with no asks waiting gets no "Asks waiting:" heading over nothing.
  * When the page passes its (possibly edited) narrative sections (v160,
@@ -161,11 +175,11 @@ export function buildRecap(payload: WeeklySyncData, todayISO: string, sections?:
     lines.push("No active projects.");
   } else {
     const counts: [Health, number][] = [
-      ["on_track", projects.filter((p) => headlineHealth(p) === "on_track").length],
-      ["at_risk", projects.filter((p) => headlineHealth(p) === "at_risk").length],
-      ["off_track", projects.filter((p) => headlineHealth(p) === "off_track").length],
+      ["on_track", projects.filter((p) => p.health === "on_track").length],
+      ["at_risk", projects.filter((p) => p.health === "at_risk").length],
+      ["off_track", projects.filter((p) => p.health === "off_track").length],
     ];
-    const groups = counts.filter(([, n]) => n > 0).map(([h, n]) => `${n} ${HEALTH_LOWER[h]}`);
+    const groups = counts.filter(([, n]) => n > 0).map(([h, n]) => `${n} ${HEALTH_LABEL_LOWERCASE[h]}`);
     lines.push(`${projects.length} ${plural(projects.length, "project", "projects")}: ${groups.join(", ")}.`);
     lines.push("");
     for (const p of projects) lines.push(`- ${p.name}: ${statusHeadline(p)}`);

@@ -12,7 +12,7 @@
 // count, or does not fire at all -- it never guesses.
 
 import type { PortfolioProjectSummary } from "./api";
-import { projectReasonParts } from "./projectReason";
+import { HEALTH_LABEL_LOWERCASE, healthReasonPhrase } from "./healthLabels";
 
 export type LookContext = {
   /** Open decision requests for the project (from the projects list). */
@@ -39,7 +39,8 @@ const days = (n: number) => `${n} ${plural(n, "day", "days")}`;
 
 type Health = PortfolioProjectSummary["health"];
 
-const HEALTH_LABEL: Record<Health, string> = { on_track: "on track", at_risk: "at risk", off_track: "off track" };
+// R3: the lowercase health words live in healthLabels.ts (one home);
+// this module's own copy folded in.
 const SEVERITY: Record<Health, number> = { on_track: 0, at_risk: 1, off_track: 2 };
 
 /** The status stated in the latest check-in (v143) disagrees with the computed health. */
@@ -54,31 +55,31 @@ export const LOOK_RULES: LookRule[] = [
         : null,
   },
   {
-    // The stated status and the evidence point different ways (v145). The
-    // sentence carries both halves, so the plain health rules below stand
-    // down for the same project.
+    // The stated status and the verdict point different ways (v145;
+    // grammar reversed in R3). The sentence leads with the VERDICT and
+    // quotes the stated status after it — the same precedence every
+    // surface now uses. Ranking is unchanged: the sentence carries both
+    // halves, so the plain health rules below stand down for the same
+    // project, and the weight is still the severity distance.
     key: "divergence",
     match: (p) => {
       if (!diverges(p)) return null;
       const stated = p.statedHealth as Health;
       const weight = Math.abs(SEVERITY[stated] - SEVERITY[p.health]);
-      return SEVERITY[stated] < SEVERITY[p.health]
-        ? { rest: `: stated ${HEALTH_LABEL[stated]}, but evidence suggests ${HEALTH_LABEL[p.health]}.`, weight }
-        : { rest: `: stated ${HEALTH_LABEL[stated]}, though the numbers suggest ${HEALTH_LABEL[p.health]}.`, weight };
+      return { rest: ` is ${HEALTH_LABEL_LOWERCASE[p.health]}. The last check-in said ${HEALTH_LABEL_LOWERCASE[stated]}.`, weight };
     },
   },
   {
     key: "off_track",
-    match: (p, ctx) => {
+    match: (p) => {
       if (p.health !== "off_track") return null;
       if (diverges(p)) return null;
-      // projectReasonParts only surfaces its plain health explanation when
-      // nothing more specific is flagged; those specifics get their own
-      // sentences below, so borrow the explanation when it is there.
-      const part = projectReasonParts(p, ctx.openDecisions).find(
-        (x) => !x.tab && x.text.startsWith("Off track:"),
-      );
-      return { rest: part ? ` is off track: ${part.text.slice("Off track: ".length)}.` : " is off track." };
+      // R3: the explanation is the engine's first reason phrase, from
+      // the payload's reason codes — the same words the pill's line 1
+      // carries. (Before R3 this borrowed a fallback sentence out of
+      // projectReasonParts; the reasons make it unnecessary.)
+      const firstReason = (p.healthReasons ?? [])[0];
+      return { rest: firstReason ? ` is off track: ${healthReasonPhrase(firstReason)}.` : " is off track." };
     },
   },
   {

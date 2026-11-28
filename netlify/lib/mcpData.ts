@@ -7,6 +7,7 @@
 // answers match what the app shows.
 
 import { buildSnapshot } from "./snapshotData.ts";
+import { gatherHealthInputs } from "./healthInputs.ts";
 import { hasProjectAccess } from "./ownership.ts";
 
 /** Date columns arrive as Date objects from the driver. Normalize to a
@@ -63,7 +64,16 @@ export async function mcpListProjects(database: any, userId: string) {
 export async function mcpGetProjectOverview(database: any, userId: string, args: any) {
   const project = await projectOrThrow(database, userId, args?.project_id);
   const snapshot = await buildSnapshot(database, project.id);
-  return { project: { id: project.id, name: project.name, stage: project.stage }, ...snapshot };
+  // R3 (plan §2.3 C7): the engine verdict is exposed under an unambiguous
+  // name — computed_health. The member's stated check-in status stays
+  // under latest_check_in / status (labelled as a check-in); it is never
+  // the field plainly named "health" for MCP consumers.
+  return {
+    project: { id: project.id, name: project.name, stage: project.stage },
+    computed_health: snapshot.computed.health,
+    health_reasons: snapshot.computed.reasons,
+    ...snapshot,
+  };
 }
 
 export async function mcpListTasks(database: any, userId: string, args: any) {
@@ -233,8 +243,14 @@ export async function mcpGetWeeklySync(database: any, userId: string, args: any)
         AND updated_at >= now() - interval '7 days'
     `,
   ]);
+  const gathered = await gatherHealthInputs(database, [project.id]);
+  const verdict = gathered.get(project.id);
   return {
     project: { id: project.id, name: project.name, stage: project.stage },
+    // C7, as in the overview: verdict under computed_health; the stated
+    // check-in value stays under latest_check_in, labelled as a quote.
+    computed_health: verdict?.health ?? "on_track",
+    health_reasons: verdict?.reasons ?? [],
     latest_check_in: latestStatus
       ? { health: latestStatus.health, note: latestStatus.body, at: dateKey(latestStatus.created_at) }
       : null,

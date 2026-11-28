@@ -14,7 +14,7 @@ import { projectReason, projectReasonParts, sortByHealth } from "../lib/projectR
 import { localDateKey } from "../lib/today";
 import { buildNeedsAttention } from "../lib/needsAttention";
 import { buildNeedsALook, type LookContext } from "../lib/needsALook";
-import { HEALTH_LABEL, evidenceChallenge, headlineHealth } from "../lib/healthLabels";
+import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
 import { DashboardCalendar } from "../components/DashboardCalendar";
 import { monthRange, shiftMonth, daysBetween } from "../lib/calendarItems";
 import { ResizableTable } from "../components/ResizableTable";
@@ -254,9 +254,9 @@ function BudgetVarianceCard({ projects }: { projects: PortfolioProjectSummary[] 
 }
 
 function ProjectsByStatusCard({ data }: { data: PortfolioData }) {
-  // Stated status leads (v156): the donut counts projects by the health
-  // their owner stated, exactly what headlineHealth resolves everywhere
-  // else -- the evidence view stays in the Project health table below.
+  // R3 (plan §2.2): the donut counts the engine VERDICT — filters and
+  // counts count the verdict, nothing else. A stated check-in status is
+  // quoted on the rows, never counted here.
   const categories: { key: string; label: string }[] = [
     { key: "on_track", label: "On track" },
     { key: "at_risk", label: "At risk" },
@@ -266,7 +266,7 @@ function ProjectsByStatusCard({ data }: { data: PortfolioData }) {
   const counts: Record<string, number> = { on_track: 0, at_risk: 0, off_track: 0, closed: 0 };
   for (const p of data.projects) {
     if (p.closed_at) counts.closed += 1;
-    else counts[headlineHealth(p)] += 1;
+    else counts[p.health] += 1;
   }
   const segments = categories
     .map((c, i) => ({ label: c.label, value: counts[c.key], color: categoricalColor(i) }))
@@ -429,9 +429,9 @@ function PortfolioOverview({ data, wide, glance, filtersActive, onClearFilters }
                       <span className="pill pill-neutral">Closed</span>
                     ) : (
                       <>
-                        <span className={`pill ${HEALTH_PILL[headlineHealth(p)]}`}>{HEALTH_LABEL[headlineHealth(p)]}</span>
-                        {evidenceChallenge(p) && (
-                          <span className="evidence-note"> · <span className={`evidence-dot evidence-${evidenceChallenge(p)!}`} aria-hidden="true" />Evidence suggests {HEALTH_LABEL[evidenceChallenge(p)!]}</span>
+                        <span className={`pill ${HEALTH_PILL[p.health]}`}>{HEALTH_LABEL[p.health]}</span>
+                        {!p.closed_at && (
+                          <span className="dash-stated muted">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: fmtDate })}</span>
                         )}
                         {p.escalations.length > 0 && (
                           <span className="pill pill-red escalate-pill" title={p.escalations.join(". ")}>Needs escalation</span>
@@ -948,11 +948,11 @@ export default function Dashboard() {
       return {
         project: p,
         health,
-        // v156: the row's pill shows the headline health (the stated status
-        // when a check-in stated one); `health` stays the evidence value
-        // the sort, filter and reason text reason over.
-        headline: s2 ? headlineHealth(s2) : health,
-        challenge: s2 ? evidenceChallenge(s2) : null,
+        // R3 (plan §2.2): the row's pill wears the engine verdict
+        // (`health`); the stated check-in status rides as line 2's
+        // attributed, dated quote — never as the pill, never in the
+        // sort or the filters.
+        stated: s2 ? statedLine(s2, { isOwner: p.is_owner !== false, formatDate: fmtDate }) : null,
         name: p.name,
         overdueTasks: s2?.overdueTasks ?? 0,
         total,
@@ -969,13 +969,13 @@ export default function Dashboard() {
       };
     }),
   );
-  // v173 (P0-1): the list filters count what the rows display. "On track"
-  // filters on the headline (stated) health the row's pill shows -- the old
-  // evidence-based filter could read "On track 0" above rows all wearing
-  // On track pills. "Needs attention" is the shared attention definition
+  // The list filters count what the rows display (v173's rule, kept):
+  // "On track" filters on the verdict the row's pill shows — since R3
+  // the pill IS the engine verdict, so filter, pill and donut agree by
+  // construction. "Needs attention" is the shared attention definition
   // (buildNeedsAttention), the same list the chip count and the Dashboard
   // section use, not a second health-based approximation of it.
-  const shownRows = rows.filter((r) => (listFilter === "all" ? true : listFilter === "attention" ? attentionIds.has(r.project.id) && !r.project.closed_at : r.headline === "on_track" && !r.project.closed_at))
+  const shownRows = rows.filter((r) => (listFilter === "all" ? true : listFilter === "attention" ? attentionIds.has(r.project.id) && !r.project.closed_at : r.health === "on_track" && !r.project.closed_at))
     .filter((r) => !listSearch.trim() || r.project.name.toLowerCase().includes(listSearch.trim().toLowerCase()));
   // v159 (F-12 + Egg 8): the page subline IS the morning band now -- one
   // line of text carrying the day's five numbers, replacing the repeated
@@ -996,7 +996,11 @@ export default function Dashboard() {
     ? "No projects yet"
     : [
         new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }),
-        `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${attentionCount === 0 ? "all on track" : `${attentionCount} ${attentionCount === 1 ? "needs" : "need"} attention`}`,
+        // R3 (plan §2.3 C4): no derived status sentences — the morning
+        // line used to claim "all on track" whenever the attention count
+        // was zero, a status claim no engine verdict backed. It now
+        // reports the attention count itself, which is all it ever knew.
+        `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${attentionCount === 0 ? "nothing needs attention" : `${attentionCount} ${attentionCount === 1 ? "needs" : "need"} attention`}`,
         ...(totalOpenDecisions > 0
           ? [`${totalOpenDecisions} ${totalOpenDecisions === 1 ? "decision" : "decisions"} awaiting a response${oldestDecisionDays > 0 ? `, oldest ${oldestDecisionDays} ${oldestDecisionDays === 1 ? "day" : "days"}` : ""}`]
           : []),
@@ -1061,7 +1065,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="project-shell">
+    <div className="project-shell r3-dash">
       <AppSidebar />
 
       <main id="main-content" className={`project-main tw-main${view === "dashboard" ? " project-main-wide" : ""}`}>
@@ -1194,7 +1198,7 @@ export default function Dashboard() {
                 {([
                   ["all", "All", rows.length],
                   ["attention", "Needs attention", attention.length],
-                  ["on_track", "On track", rows.filter((r) => r.headline === "on_track" && !r.project.closed_at).length],
+                  ["on_track", "On track", rows.filter((r) => r.health === "on_track" && !r.project.closed_at).length],
                 ] as const).map(([key, label, n]) => (
                   <button
                     key={key}
@@ -1261,8 +1265,8 @@ export default function Dashboard() {
                       ) : (
                         <span className="pw-reason muted">{r.reason}</span>
                       )}
-                      {r.challenge && !r.project.closed_at && (
-                        <span className="pw-evidence evidence-note"><span className={`evidence-dot evidence-${r.challenge}`} aria-hidden="true" />Evidence suggests {HEALTH_LABEL[r.challenge]}</span>
+                      {r.stated && !r.project.closed_at && (
+                        <span className="pw-stated muted">{r.stated}</span>
                       )}
                       <span className="pw-activity muted">
                         {r.project.last_activity_at
@@ -1273,7 +1277,7 @@ export default function Dashboard() {
                       </span>
                     </div>
                     <div className="pw-meta">
-                      <span className="pw-cell pw-cell-health">{r.project.closed_at ? <span className="pill pill-neutral">Closed</span> : <span className={`pill ${HEALTH_PILL[r.headline]}`}>{HEALTH_LABEL[r.headline]}</span>}</span>
+                      <span className="pw-cell pw-cell-health">{r.project.closed_at ? <span className="pill pill-neutral">Closed</span> : <span className={`pill ${HEALTH_PILL[r.health]}`}>{HEALTH_LABEL[r.health]}</span>}</span>
                       <span className="pw-cell pw-cell-stage"><StageChip stage={r.project.stage ?? "initiate"} small /></span>
                       <span className="pw-progress" title={r.total > 0 ? `${r.done} of ${r.total} tasks done` : "No tasks yet"}>
                         <span className="progress-track" aria-hidden="true"><span className="progress-fill" style={{ width: `${r.pct}%` }} /></span>

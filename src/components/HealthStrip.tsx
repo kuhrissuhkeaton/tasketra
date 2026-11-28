@@ -1,26 +1,18 @@
 import { useEffect, useState } from "react";
 import { api, type PortfolioProjectSummary } from "../lib/api";
 import { projectReasonParts } from "../lib/projectReason";
-import { HEALTH_LABEL, evidenceChallenge, headlineHealth } from "../lib/healthLabels";
+import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
+import { fmtDate } from "../lib/format";
 
 const LABEL = HEALTH_LABEL;
 const PILL: Record<PortfolioProjectSummary["health"], string> = { on_track: "pill-green", at_risk: "pill-gold", off_track: "pill-red" };
-
-/** Age of a stated status: "today", "yesterday", "3 days ago". */
-function statedAge(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  return `${days} days ago`;
-}
 
 /**
  * One calm line under a project's title: how it is doing and why. Read-only, built from the
  * same portfolio rollup the Projects list uses (no new health logic). If the data cannot load,
  * it renders nothing and the page is unchanged.
  */
-export function HealthStrip({ projectId, refreshKey, onOpenTab, bare }: { projectId: string; refreshKey?: string; onOpenTab: (tab: string) => void; bare?: boolean }) {
+export function HealthStrip({ projectId, refreshKey, onOpenTab, bare, isOwner }: { projectId: string; refreshKey?: string; onOpenTab: (tab: string) => void; bare?: boolean; isOwner?: boolean }) {
   const [summary, setSummary] = useState<PortfolioProjectSummary | null>(null);
 
   // Refetch when the tab changes as well as when the project does: work added
@@ -51,13 +43,13 @@ export function HealthStrip({ projectId, refreshKey, onOpenTab, bare }: { projec
     );
   }
   const allParts = projectReasonParts(summary);
-  // v156: a stated status (when a check-in stated one) is the headline;
-  // the "New" neutral state yields to it -- a stated status is a real
-  // statement, not a default. The evidence health headlines only when
-  // nothing was stated, and otherwise shows as the challenge line.
+  // R3 (plan §2.2): the pill ALWAYS wears the engine verdict — a stated
+  // check-in status never outranks it (the v156 rule is reversed). The
+  // stated status shows only as line 2's attributed, dated quote. The
+  // "New" neutral state is unchanged: it requires that nothing was ever
+  // stated — a stated status is a real statement, not a default.
   const isNew = summary.totalTasks === 0 && summary.health === "on_track" && !summary.statedHealth;
-  const headline = headlineHealth(summary);
-  const challenge = evidenceChallenge(summary);
+  const headline = summary.health;
   // v151 (Part A2): the stage-checklist hint does not belong in the health
   // strip -- inside the project it read as a second, disagreeing task list
   // (the Next Step card owns "what's next" here). The hint stays on the
@@ -82,17 +74,7 @@ export function HealthStrip({ projectId, refreshKey, onOpenTab, bare }: { projec
         ))}
       </span>
       <span className="hs-stated">
-        {summary.statedHealth ? (
-          <>
-            <span className="hs-stated-label">Stated in your check-in</span>
-            {summary.statedAt && <span className="muted">· {statedAge(summary.statedAt)}</span>}
-            {challenge && (
-              <span className="evidence-note"> · <span className={`evidence-dot evidence-${challenge}`} aria-hidden="true" />Evidence suggests {LABEL[challenge]}</span>
-            )}
-          </>
-        ) : (
-          <span className="muted">No status stated yet</span>
-        )}
+        {statedLine(summary, { isOwner: isOwner ?? false, formatDate: fmtDate })}
       </span>
     </div>
   );

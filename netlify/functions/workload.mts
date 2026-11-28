@@ -2,9 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
-import { computeEvmMetrics } from "../lib/evm.ts";
-import { objectiveProgress } from "../lib/okr.ts";
-import { projectHealth } from "../lib/portfolioHealth.ts";
+import { gatherHealthInputs } from "../lib/healthInputs.ts";
 import { withSentry } from "../lib/sentry.ts";
 
 // Read-only. The one call the Workload page needs: every open leaf task on
@@ -30,9 +28,9 @@ import { withSentry } from "../lib/sentry.ts";
 //   week -- accepted for now, the counts themselves stay honest.
 //
 // Each project's computed health rides along on its tasks (the page flags
-// owners whose work sits on at-risk projects): the exact portfolio inputs
-// run through the same projectHealth(), so the verdict matches the
-// Dashboard's. Dates are formatted with to_char in SQL: some drivers hand
+// owners whose work sits on at-risk projects): verdicts come from the
+// one shared input assembly (netlify/lib/healthInputs.ts), so the
+// verdict matches the Dashboard's by construction. Dates are formatted with to_char in SQL: some drivers hand
 // DATE columns back as Date objects, and the string form of one of those
 // is not a date key (the my-calendar lesson). Nothing is written and no
 // state lives here. Capped so a large account can't return an unbounded
@@ -68,11 +66,6 @@ export default withSentry(async (req: Request) => {
 
   const [
     projects,
-    perProjectTaskRows,
-    perProjectBudgetRows,
-    perProjectRiskRows,
-    perProjectIssueRows,
-    objectiveRows,
     taskRows,
     milestoneRows,
   ] = await Promise.all([
@@ -83,83 +76,6 @@ export default withSentry(async (req: Request) => {
         AND p.closed_at IS NULL
         AND (p.owner_id = ${userId}
           OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-    `,
-    // The portfolio's own per-project task rollup (its counts feed
-    // projectHealth unchanged, exactly as weekly-sync.mts derives them).
-    database.sql`
-      SELECT t.project_id,
-        count(*) FILTER (WHERE t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < now()::date)::int AS overdue_tasks,
-        count(*) FILTER (
-          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
-        )::int AS leaf_due_tasks,
-        count(*) FILTER (
-          WHERE t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
-        )::int AS leaf_total_tasks,
-        count(*) FILTER (
-          WHERE t.status = 'done'
-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
-        )::int AS leaf_done_tasks
-      FROM tasks t
-      WHERE t.deleted_at IS NULL
-        AND t.project_id IN (
-          SELECT p.id FROM projects p
-          WHERE p.archived = false AND p.closed_at IS NULL
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-        )
-      GROUP BY t.project_id
-    `,
-    database.sql`
-      SELECT p.id AS project_id, p.budget_at_completion,
-        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
-      FROM projects p
-      WHERE p.archived = false
-        AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-    `,
-    database.sql`
-      SELECT r.project_id,
-        count(*) FILTER (WHERE r.status = 'open')::int AS open_count,
-        count(*) FILTER (WHERE r.status != 'resolved' AND (CASE WHEN r.probability_score IS NOT NULL AND r.impact_score IS NOT NULL THEN r.probability_score * r.impact_score >= 12 OR r.impact_score = 5 ELSE r.probability = 'high' AND r.impact = 'high' END))::int AS high_count
-      FROM risks r
-      WHERE r.deleted_at IS NULL
-        AND r.project_id IN (
-          SELECT p.id FROM projects p
-          WHERE p.archived = false AND p.closed_at IS NULL
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-        )
-      GROUP BY r.project_id
-    `,
-    database.sql`
-      SELECT i.project_id,
-        count(*) FILTER (WHERE i.status != 'resolved')::int AS open_count,
-        count(*) FILTER (WHERE i.status != 'resolved' AND i.severity IN ('high', 'critical'))::int AS high_count
-      FROM issues i
-      WHERE i.deleted_at IS NULL
-        AND i.project_id IN (
-          SELECT p.id FROM projects p
-          WHERE p.archived = false AND p.closed_at IS NULL
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-        )
-      GROUP BY i.project_id
-    `,
-    database.sql`
-      SELECT o.id, o.project_id, o.title, o.status,
-        COALESCE(
-          json_agg(
-            json_build_object('metric_type', kr.metric_type, 'start_value', kr.start_value, 'current_value', kr.current_value, 'target_value', kr.target_value)
-          ) FILTER (WHERE kr.id IS NOT NULL),
-          '[]'::json
-        ) AS key_results
-      FROM objectives o
-      LEFT JOIN key_results kr ON kr.objective_id = o.id AND kr.deleted_at IS NULL
-      WHERE o.deleted_at IS NULL
-        AND o.project_id IN (
-          SELECT p.id FROM projects p
-          WHERE p.archived = false AND p.closed_at IS NULL
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-        )
-      GROUP BY o.id
     `,
     // The grid's raw material: open leaf tasks only (a parent task's due
     // date is a rollup, not a deadline -- the my-calendar leaf rule). The
@@ -204,46 +120,13 @@ export default withSentry(async (req: Request) => {
     `,
   ]);
 
-  const taskById = new Map((perProjectTaskRows as any[]).map((r) => [r.project_id, r]));
-  const budgetById = new Map((perProjectBudgetRows as any[]).map((r) => [r.project_id, r]));
-  const riskById = new Map((perProjectRiskRows as any[]).map((r) => [r.project_id, r]));
-  const issueById = new Map((perProjectIssueRows as any[]).map((r) => [r.project_id, r]));
-
-  const objectivesByProject = new Map<string, any[]>();
-  for (const o of objectiveRows as any[]) {
-    const list = objectivesByProject.get(o.project_id) || [];
-    list.push({ ...o, progress: objectiveProgress(o.key_results || []) });
-    objectivesByProject.set(o.project_id, list);
-  }
-
-  // Health inputs identical to portfolio.mts / weekly-sync.mts, so the
-  // verdict matches the Dashboard's for the same project.
-  const healthById = new Map<string, ReturnType<typeof projectHealth>>();
+  // Health per project, from the one shared input assembly
+  // (netlify/lib/healthInputs.ts), so the verdict matches the
+  // Dashboard's for the same project by construction.
+  const gathered = await gatherHealthInputs(database, (projects as any[]).map((p) => p.id));
+  const healthById = new Map<string, string>();
   for (const p of projects as any[]) {
-    const taskRow = taskById.get(p.id) || { overdue_tasks: 0, leaf_total_tasks: 0, leaf_done_tasks: 0, leaf_due_tasks: 0 };
-    const budgetRow = budgetById.get(p.id);
-    const riskRow = riskById.get(p.id) || { open_count: 0, high_count: 0 };
-    const issueRow = issueById.get(p.id) || { open_count: 0, high_count: 0 };
-    const objectives = objectivesByProject.get(p.id) || [];
-
-    const bac = budgetRow?.budget_at_completion !== null && budgetRow?.budget_at_completion !== undefined ? Number(budgetRow.budget_at_completion) : null;
-    const ac = budgetRow ? Number(budgetRow.ac) : 0;
-    const evm = computeEvmMetrics({
-      bac, ac,
-      totalTasks: Number(taskRow.leaf_total_tasks) || 0,
-      doneTasks: Number(taskRow.leaf_done_tasks) || 0,
-      dueTasks: Number(taskRow.leaf_due_tasks) || 0,
-    });
-
-    healthById.set(p.id, projectHealth({
-      overdueTasks: Number(taskRow.overdue_tasks) || 0,
-      highRisks: riskRow.high_count,
-      highIssues: issueRow.high_count,
-      cpi: evm.cpi,
-      spi: evm.spi,
-      offTrackObjectives: objectives.filter((o) => o.status === "off_track").length,
-      atRiskObjectives: objectives.filter((o) => o.status === "at_risk").length,
-    }));
+    healthById.set(p.id, gathered.get(p.id)?.health ?? "on_track");
   }
 
   const tasks = (taskRows as any[]).map((t) => ({

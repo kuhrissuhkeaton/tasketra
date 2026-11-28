@@ -34,13 +34,16 @@ const strip = () => container.querySelector(".hs-strip");
 
 describe("HealthStrip", () => {
   it("asks for just this project and shows the verdict with linked reasons", async () => {
-    m.getPortfolio.mockResolvedValue({ projects: [summary({ health: "off_track", overdueTasks: 3, highIssues: 2, nextUp: "Electrical inspection" })] });
+    m.getPortfolio.mockResolvedValue({ projects: [summary({
+      health: "off_track", overdueTasks: 3, highIssues: 2, nextUp: "Electrical inspection",
+      healthReasons: [{ code: "overdue_tasks", count: 3 }, { code: "high_issues", count: 2 }],
+    })] });
     const open = await mount();
     expect(m.getPortfolio).toHaveBeenCalledWith("p1");
     expect(strip()!.getAttribute("role")).toBe("status");
     expect(strip()!.querySelector(".pill")!.textContent).toBe("Off track");
     const links = [...strip()!.querySelectorAll("button.hs-link")];
-    expect(links.map((l) => l.textContent)).toEqual(["3 tasks overdue", "2 high or critical issues"]);
+    expect(links.map((l) => l.textContent)).toEqual(["3 tasks overdue", "2 high issues"]);
     await act(async () => { (links[1] as HTMLButtonElement).click(); });
     expect(open).toHaveBeenCalledWith("issues");
     // v151 (Part A2): the stage-checklist hint no longer renders in the
@@ -68,29 +71,33 @@ describe("HealthStrip", () => {
     expect(strip()!.textContent).toContain("No tasks yet");
   });
 
-  it("headlines the stated status and demotes the evidence to a challenge line (v156)", async () => {
+  it("headlines the verdict and quotes the stated status beneath it (R3, reversing v156)", async () => {
     m.getPortfolio.mockResolvedValue({ projects: [summary({ health: "off_track", statedHealth: "on_track", statedAt: "2026-11-10T09:00:00Z", overdueTasks: 3 })] });
     await mount();
-    // One headline pill only, and it is the stated status, not the evidence.
+    // One headline pill only, and it is the ENGINE VERDICT — the stated
+    // status never wears the pill (this test asserted the opposite
+    // under v156; the reversal is the release).
     const pills = [...strip()!.querySelectorAll(".pill")];
-    expect(pills.map((p) => p.textContent)).toEqual(["On track"]);
-    expect(strip()!.textContent).toContain("Stated in your check-in");
-    expect(strip()!.textContent).toContain("Evidence suggests Off track");
-  });
-
-  it("shows no challenge line when the stated status and the evidence agree (v156)", async () => {
-    m.getPortfolio.mockResolvedValue({ projects: [summary({ health: "at_risk", statedHealth: "at_risk", statedAt: "2026-11-10T09:00:00Z" })] });
-    await mount();
-    expect(strip()!.querySelector(".pill")!.textContent).toBe("At risk");
-    expect(strip()!.textContent).toContain("Stated in your check-in");
+    expect(pills.map((p) => p.textContent)).toEqual(["Off track"]);
+    // Line 2: the stated status as an attributed, dated quote. This
+    // mount passes no isOwner, so the non-owner attribution shows.
+    expect(strip()!.textContent).toContain("Stated by the project owner · Nov 10, 2026");
     expect(strip()!.textContent).not.toContain("Evidence suggests");
   });
 
-  it("lets a stated status headline even a project with no tasks yet (v156)", async () => {
+  it("shows the stated quote even when the stated status and the verdict agree (provenance)", async () => {
+    m.getPortfolio.mockResolvedValue({ projects: [summary({ health: "at_risk", statedHealth: "at_risk", statedAt: "2026-11-10T09:00:00Z" })] });
+    await mount();
+    expect(strip()!.querySelector(".pill")!.textContent).toBe("At risk");
+    expect(strip()!.textContent).toContain("Stated by the project owner · Nov 10, 2026");
+    expect(strip()!.textContent).not.toContain("Evidence suggests");
+  });
+
+  it("a stated status still suppresses the New state, but the pill wears the verdict", async () => {
     m.getPortfolio.mockResolvedValue({ projects: [summary({ totalTasks: 0, doneTasks: 0, health: "on_track", statedHealth: "at_risk", statedAt: "2026-11-10T09:00:00Z" })] });
     await mount();
     const pill = strip()!.querySelector(".pill")!;
-    expect(pill.textContent).toBe("At risk");
+    expect(pill.textContent).toBe("On track");
     expect(pill.className).not.toContain("hs-new");
   });
 
@@ -107,9 +114,15 @@ describe("HealthStrip", () => {
 
 describe("projectReasonParts", () => {
   it("links each problem to the tab that fixes it and keeps the top two", () => {
-    const parts = projectReasonParts(summary({ escalations: ["Budget"], overdueTasks: 2, highRisks: 1 }) as any);
+    const parts = projectReasonParts(summary({
+      escalations: ["Budget"], overdueTasks: 2, highRisks: 1,
+      healthReasons: [{ code: "overdue_tasks", count: 2 }, { code: "high_risks", count: 1 }],
+    }) as any);
     expect(parts).toEqual([{ text: "Needs escalation", tab: "team" }, { text: "2 tasks overdue", tab: "tasks" }]);
-    expect(projectReasonParts(summary({ highRisks: 1 }) as any, 1)).toEqual([{ text: "1 high risk", tab: "risks" }, { text: "1 decision waiting", tab: "decisions" }]);
+    expect(projectReasonParts(summary({
+      highRisks: 1,
+      healthReasons: [{ code: "high_risks", count: 1 }],
+    }) as any, 1)).toEqual([{ text: "1 high risk", tab: "risks" }, { text: "1 decision waiting", tab: "decisions" }]);
   });
 });
 

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 //
-// Client Snapshot document (v168): the sponsor view renders the stated
-// status, the three gauges, phases, milestones, plain-word risks and
-// the sponsor's own decisions — and hides every section with no data.
+// Client Snapshot document (v168): the sponsor view renders the status
+// (R3: the computed verdict as the headline, the stated check-in quoted
+// beneath it — C6), the three gauges, phases, milestones, plain-word
+// risks and the sponsor's own decisions — and hides every section with
+// no data.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -10,6 +12,9 @@ import { SnapshotDocument } from "../components/SnapshotDocument";
 import type { SnapshotData } from "../lib/api";
 
 const FULL: SnapshotData = {
+  // R3 (C6): the computed verdict deliberately DISAGREES with the stated
+  // check-in below, so the test pins which one wears the pill.
+  computed: { health: "off_track", reasons: [{ code: "overdue_tasks", count: 3 }] },
   status: { health: "at_risk", note: "Permits are with the city; everything else is moving.", at: "2026-11-16T14:00:00Z" },
   completion: { done: 2, total: 4, percent: 50 },
   time: { percent: 40, start: "2026-10-01", end: "2027-02-27" },
@@ -65,11 +70,16 @@ function render(data: SnapshotData) {
 }
 
 describe("SnapshotDocument", () => {
-  it("renders the stated status, gauges, phases, milestones, risks and sponsor decisions", () => {
+  it("renders the computed verdict as the headline with the stated check-in quoted beneath (C6), plus gauges, phases, milestones, risks and sponsor decisions", () => {
     const text = render(FULL);
     expect(text).toContain("Leadership Summit 2027");
-    expect(text).toContain("At risk");
-    expect(text).toContain("Permits are with the city; everything else is moving.");
+    // The pill wears the COMPUTED verdict (off track), not the stated
+    // at risk; the reasons line sits under it.
+    const pill = container.querySelector(".snapshot-status .pill");
+    expect(pill?.textContent).toBe("Off track");
+    expect(text).toContain("3 tasks overdue");
+    // The stated check-in is quoted, labelled, with its note and date.
+    expect(text).toContain("Latest check-in: At risk — Permits are with the city; everything else is moving. (November 16, 2026)");
     expect(text).toContain("2 of 4 tasks done");
     expect(text).toContain("$41,250 of $605,000 spent");
     expect(text).toContain("Phase 1");

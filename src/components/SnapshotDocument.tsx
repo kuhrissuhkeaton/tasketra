@@ -2,15 +2,20 @@ import type { SnapshotData } from "../lib/api";
 import { Gauge } from "./charts/Gauge";
 import { Donut } from "./charts/Donut";
 import { categoricalColor } from "./charts/palette";
-import { HEALTH_LABEL, type HealthValue } from "../lib/healthLabels";
+import { HEALTH_LABEL, healthReasonsLine, type HealthValue } from "../lib/healthLabels";
 import { fmtLocalDate, fmtLongDate, fmtMoney } from "../lib/format";
 
 // The Client Snapshot (v168): a read-only sponsor view of one project,
 // rendered by the public share page and by the signed-in preview page.
-// Stripped on purpose — the stated status and the last check-in note,
-// the three gauges, work by phase, milestones, the top risks in plain
-// words, and the decisions the sponsor owns. No edit controls, no
-// acronyms, no internal registers, nothing about any other project.
+// Stripped on purpose — the three gauges, work by phase, milestones,
+// the top risks in plain words, and the decisions the sponsor owns. No
+// edit controls, no acronyms, no internal registers, nothing about any
+// other project.
+//
+// Status (R3, plan §2.3 C6): the headline is the computed verdict with
+// its reasons; the PM's latest check-in is quoted beneath it, labelled
+// "Latest check-in: …". Before R3 the stated status wore the pill here
+// — the v156 precedence, reversed like everywhere else.
 
 const HEALTH_PILL: Record<HealthValue, string> = {
   on_track: "pill-green",
@@ -23,7 +28,7 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
   snapshot: SnapshotData;
   dateLabel: string;
 }) {
-  const { status, completion, time, budget, phases, phasesByStatus, milestones, risks, decisions } = snapshot;
+  const { computed, status, completion, time, budget, phases, phasesByStatus, milestones, risks, decisions } = snapshot;
   const phaseTotal = phases.reduce((sum, g) => sum + g.total, 0);
 
   return (
@@ -34,18 +39,22 @@ export function SnapshotDocument({ projectName, snapshot, dateLabel }: {
         <p className="muted">{dateLabel}</p>
       </header>
 
-      {status && (status.health || status.note) && (
+      {(computed || (status && (status.health || status.note))) && (
         <section className="snapshot-status">
           <div className="snapshot-status-head">
             <h2>Status</h2>
-            {status.health && (
-              <span className={`pill ${HEALTH_PILL[status.health]}`}>{HEALTH_LABEL[status.health]}</span>
+            {computed && (
+              <span className={`pill ${HEALTH_PILL[computed.health]}`}>{HEALTH_LABEL[computed.health]}</span>
             )}
           </div>
-          {status.note && <p className="snapshot-note">{status.note}</p>}
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            From the latest check-in, {fmtLongDate(status.at)}
-          </p>
+          {computed && healthReasonsLine(computed.reasons) && (
+            <p className="snapshot-reasons" style={{ margin: "4px 0 0" }}>{healthReasonsLine(computed.reasons)}</p>
+          )}
+          {status && (status.health || status.note) && (
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
+              Latest check-in: {status.health ? HEALTH_LABEL[status.health] : ""}{status.health && status.note ? " — " : ""}{status.note ?? ""} ({fmtLongDate(status.at)})
+            </p>
+          )}
         </section>
       )}
 

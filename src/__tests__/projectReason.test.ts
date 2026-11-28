@@ -8,12 +8,28 @@ const base: PortfolioProjectSummary = {
 };
 
 describe("projectReason", () => {
+  // R3: the health parts are phrased from the engine's reason codes on
+  // the payload (healthReasons), not re-derived from the raw counts —
+  // the fixtures carry the codes the server would send for these counts.
   it("names the two most important problems, most urgent first", () => {
-    expect(projectReason({ ...base, overdueTasks: 3, highIssues: 2, highRisks: 1 })).toBe("3 tasks overdue, 2 high or critical issues");
-    expect(projectReason({ ...base, escalations: ["Budget"], overdueTasks: 1 })).toBe("Needs escalation, 1 task overdue");
+    expect(projectReason({
+      ...base, overdueTasks: 3, highIssues: 2, highRisks: 1,
+      healthReasons: [
+        { code: "overdue_tasks", count: 3 },
+        { code: "high_issues", count: 2 },
+        { code: "high_risks", count: 1 },
+      ],
+    })).toBe("3 tasks overdue, 2 high issues");
+    expect(projectReason({
+      ...base, escalations: ["Budget"], overdueTasks: 1,
+      healthReasons: [{ code: "overdue_tasks", count: 1 }],
+    })).toBe("Needs escalation, 1 task overdue");
   });
   it("uses singular wording for one", () => {
-    expect(projectReason({ ...base, highRisks: 1 }, 1)).toBe("1 high risk, 1 decision waiting");
+    expect(projectReason({
+      ...base, highRisks: 1,
+      healthReasons: [{ code: "high_risks", count: 1 }],
+    }, 1)).toBe("1 high risk, 1 decision waiting");
   });
   it("falls back to the health verdict when no specific signal exists", () => {
     expect(projectReason({ ...base, health: "at_risk" })).toBe("Health score is at risk");

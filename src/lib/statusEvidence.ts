@@ -1,10 +1,15 @@
-// The evidence line under the Feed composer's status pills (v143): why the
-// suggested status is what it is, as plain counts from the project's own
-// data. Pure assembly only -- the counts are computed by the caller from
-// data it already loads, and a phrase is claimed ONLY when its count is
-// actually known. A null input means "unknown" and is silently omitted; a
-// known zero is also omitted (there is nothing to point at). This never
-// invents a reason the data does not support.
+// The check-in composer's stated-status vocabulary (v143): the pills a
+// member picks when THEY state a status. The labels are healthLabels'
+// HEALTH_LABEL — a stated value and a computed verdict share words; what
+// differs is who is speaking, and the surfaces keep that straight.
+//
+// R3 removed this module's old second job: statusEvidence() assembled
+// the composer's evidence-line phrases from counts the caller
+// re-derived client-side — including blocked-task and quiet-day counts
+// that are NOT engine inputs (plan §2.3 C5's closed list), counted
+// against a UTC "today". The composer's phrases now come from the
+// engine's reason codes on the portfolio payload (healthLabels'
+// healthReasonPhrase/healthReasonsLine), like every other surface.
 
 import { HEALTH_LABEL } from "./healthLabels";
 
@@ -19,39 +24,3 @@ export const STATED_HEALTH_PILL: Record<StatedHealth, string> = {
 };
 
 export const STATED_HEALTH_VALUES: StatedHealth[] = ["on_track", "at_risk", "off_track"];
-
-export type StatusEvidenceInput = {
-  /** Open tasks past their due date. */
-  overdueTasks: number | null;
-  /** Open tasks waiting on at least one unfinished dependency. */
-  blockedTasks: number | null;
-  /** Open issues with high or critical severity. */
-  openHighIssues: number | null;
-  /** Open risks with high probability or impact. */
-  openHighRisks: number | null;
-  /** Whole days since the project's most recent status update. */
-  daysSinceLastUpdate: number | null;
-};
-
-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-
-/** Short evidence phrases, in reading order, claiming only known facts. */
-export function statusEvidence(input: StatusEvidenceInput): string[] {
-  const phrases: string[] = [];
-  if (input.overdueTasks !== null && input.overdueTasks > 0) {
-    phrases.push(`${input.overdueTasks} ${plural(input.overdueTasks, "task", "tasks")} overdue`);
-  }
-  if (input.blockedTasks !== null && input.blockedTasks > 0) {
-    phrases.push(`${input.blockedTasks} blocked`);
-  }
-  if (input.openHighIssues !== null && input.openHighIssues > 0) {
-    phrases.push(`${input.openHighIssues} high or critical ${plural(input.openHighIssues, "issue", "issues")}`);
-  }
-  if (input.openHighRisks !== null && input.openHighRisks > 0) {
-    phrases.push(`${input.openHighRisks} high ${plural(input.openHighRisks, "risk", "risks")}`);
-  }
-  if (input.daysSinceLastUpdate !== null && input.daysSinceLastUpdate >= 1) {
-    phrases.push(`no update in ${input.daysSinceLastUpdate} ${plural(input.daysSinceLastUpdate, "day", "days")}`);
-  }
-  return phrases;
-}

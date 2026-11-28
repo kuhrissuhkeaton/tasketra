@@ -8,12 +8,11 @@ import { StatusExplainer } from "../components/StatusExplainer";
 import { SyncBulletEditor } from "../components/SyncBulletEditor";
 import { localDateKey } from "../lib/today";
 import { daysBetween } from "../lib/calendarItems";
-import { evidenceChallenge, headlineHealth, type HealthValue } from "../lib/healthLabels";
+import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, type HealthValue } from "../lib/healthLabels";
 import { buildRecap, buildSyncSections, formatDateKey, projectStatusLine } from "../lib/syncRecap";
 import { useDelight } from "../lib/delight";
 
-const HEALTH_LOWER: Record<HealthValue, string> = { on_track: "on track", at_risk: "at risk", off_track: "off track" };
-const HEALTH_LABEL: Record<HealthValue, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track" };
+// R3: this page's duplicate label maps folded into healthLabels.ts.
 
 const CONTEXT_LIMIT = 140;
 
@@ -61,17 +60,18 @@ function weekKeys(todayKey: string): { mon: string; fri: string } {
 }
 
 /**
- * The recap card's "Checked in" prose: the projects grouped by headline
- * health, one sentence per group ("Website Relaunch is on track. Office
+ * The recap card's "Checked in" prose: the projects grouped by ENGINE
+ * VERDICT, one sentence per group ("Website Relaunch is on track. Office
  * Move is off track."). The same grouping the copied recap counts by,
- * so the card and the clipboard can never disagree.
+ * so the card and the clipboard can never disagree. (R3: the grouping
+ * counted the stated headline before; verdicts only now.)
  */
 function checkedInProse(projects: WeeklySyncProject[]): string {
   const sentences: string[] = [];
   for (const h of ["on_track", "at_risk", "off_track"] as HealthValue[]) {
-    const names = projects.filter((p) => headlineHealth(p) === h).map((p) => p.name);
+    const names = projects.filter((p) => p.health === h).map((p) => p.name);
     if (names.length === 0) continue;
-    sentences.push(`${names.join(", ")} ${names.length === 1 ? "is" : "are"} ${HEALTH_LOWER[h]}.`);
+    sentences.push(`${names.join(", ")} ${names.length === 1 ? "is" : "are"} ${HEALTH_LABEL_LOWERCASE[h]}.`);
   }
   return sentences.join(" ");
 }
@@ -128,15 +128,18 @@ export default function WeeklySync() {
     ? { wins: sections.wins.join("\n"), blockers: sections.blockers.join("\n"), nextWeek: sections.nextWeek.join("\n") }
     : undefined;
   const recap = data ? buildRecap(data, todayKey, recapSections, { delight }) : "";
-  // v159 (F-03): the header states the counts the way the recap counts
-  // them -- by the headline (stated) health -- so the two never disagree.
-  const statedCounts = data
+  // The header states the counts the way the recap counts them -- by
+  // the engine verdict (R3; v159's rule was the stated headline) -- so
+  // the two never disagree. The variable and the header label both say
+  // what is counted now: the verdicts ("by the numbers"), not what was
+  // stated.
+  const verdictCounts = data
     ? (["on_track", "at_risk", "off_track"] as HealthValue[])
-        .map((h) => ({ h, n: data.projects.filter((p) => headlineHealth(p) === h).length }))
+        .map((h) => ({ h, n: data.projects.filter((p) => p.health === h).length }))
         .filter(({ n }) => n > 0)
-        .map(({ h, n }) => `${n} ${HEALTH_LOWER[h]}`)
+        .map(({ h, n }) => `${n} ${HEALTH_LABEL_LOWERCASE[h]}`)
     : [];
-  const anyChallenged = data?.projects.some((p) => evidenceChallenge(p)) ?? false;
+  const anyChallenged = data?.projects.some((p) => p.statedHealth && p.statedHealth !== p.health) ?? false;
 
   // v167 stat strip: every number is counted from the same payload (and
   // the same editable drafts) the rest of the page shows.
@@ -171,13 +174,13 @@ export default function WeeklySync() {
   }
 
   return (
-    <div className="project-shell">
+    <div className="project-shell r3-sync">
       <AppSidebar />
       <main id="main-content" className="project-main">
         <PageHeader
           title="Weekly sync"
           subtitle={data
-            ? `${data.projects.length} ${plural(data.projects.length, "project", "projects")} · ${data.asks.length} ${plural(data.asks.length, "ask", "asks")} waiting${statedCounts.length > 0 ? ` · as stated: ${statedCounts.join(", ")}` : ""}`
+            ? `${data.projects.length} ${plural(data.projects.length, "project", "projects")} · ${data.asks.length} ${plural(data.asks.length, "ask", "asks")} waiting${verdictCounts.length > 0 ? ` · by the numbers: ${verdictCounts.join(", ")}` : ""}`
             : "Loading your sync..."}
         />
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -228,21 +231,18 @@ export default function WeeklySync() {
                 ) : (
                   <ul className="sync-checkins">
                     {data.projects.map((p) => {
-                      const challenge = evidenceChallenge(p);
-                      const headline = headlineHealth(p);
                       return (
                         <li className="sync-checkin" key={p.id}>
                           <Link className="sync-checkin-link" to={`/app/projects/${p.id}`}>
                             <span className="sync-checkin-main">
                               <span className="sync-name">{p.name}</span>
                               <span className="sync-line">
-                                {challenge && <span className={`evidence-dot evidence-${challenge}`} aria-hidden="true" />}
                                 {projectStatusLine(p, todayKey)}
                               </span>
                             </span>
-                            <span className={`sync-health-chip tone-${headline}`}>
+                            <span className={`sync-health-chip tone-${p.health}`}>
                               <span className="sync-health-dot" aria-hidden="true" />
-                              {HEALTH_LABEL[headline]}
+                              {HEALTH_LABEL[p.health]}
                             </span>
                           </Link>
                         </li>

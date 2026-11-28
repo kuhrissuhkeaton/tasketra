@@ -1,6 +1,7 @@
-// The stated-vs-evidence explainer (v159, F-03): a one-line explanation of
-// the status model, shown at a user's first encounter with a stated status
-// that disagrees with the evidence, dismissible, and remembered per user.
+// The stated-vs-evidence explainer (v159, F-03; wording reversed in R3):
+// a one-line explanation of the status model, shown at a user's first
+// encounter with a stated status that disagrees with the evidence,
+// dismissible, and remembered per user.
 // There is no per-user settings store on the server (see firstRun.ts), so
 // the dismissal lives in this browser's storage keyed by user id, exactly
 // like the first-run checklist.
@@ -26,4 +27,4 @@ export function dismissStatusExplainer(userId: string | null | undefined): void 
 }
 
 export const STATUS_EXPLAINER_TEXT =
-  "Your call leads. Evidence is what the numbers say; when they disagree, both show.";
+  "The headline is what the project's own numbers say. Your check-in is quoted beneath it, with its date; when the two disagree, both show.";

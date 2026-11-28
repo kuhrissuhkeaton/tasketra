@@ -84,7 +84,7 @@ export function StatusTier({
 
   return (
     <section className="card status-tier" aria-label="Project status">
-      <HealthStrip projectId={projectId} refreshKey={refreshKey} onOpenTab={onOpenTab} bare />
+      <HealthStrip projectId={projectId} refreshKey={refreshKey} onOpenTab={onOpenTab} bare isOwner={isOwner} />
 
       {taskStats && taskStats.total > 0 && (
         <div className="status-progress-row">

@@ -3,9 +3,8 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
-import { computeEvmMetrics } from "../lib/evm.ts";
 import { objectiveProgress } from "../lib/okr.ts";
-import { projectHealth } from "../lib/portfolioHealth.ts";
+import { gatherHealthInputs } from "../lib/healthInputs.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { evaluateTolerances, sanitizeTolerances } from "../lib/tolerances.ts";
 import { isStage, stageChecklist } from "../lib/stageChecklist.ts";
@@ -86,10 +85,6 @@ export default withSentry(async (req: Request) => {
     projects,
     taskStatusRows,
     issueSeverityRows,
-    perProjectTaskRows,
-    perProjectBudgetRows,
-    perProjectRiskRows,
-    perProjectIssueRows,
     objectiveRows,
     milestoneRows,
     undatedMilestoneRows,
@@ -100,7 +95,8 @@ export default withSentry(async (req: Request) => {
     openIssueRows,
   ] = await Promise.all([
     database.sql`
-      SELECT p.id, p.name, p.created_at, p.stage, p.tolerances, p.closed_at
+      SELECT p.id, p.name, p.created_at, p.stage, p.tolerances, p.closed_at,
+        (p.owner_id = ${userId}) AS is_owner
       FROM projects p
       WHERE p.archived = false
         AND (p.owner_id = ${userId}
@@ -135,68 +131,6 @@ export default withSentry(async (req: Request) => {
             AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
         )
       GROUP BY i.severity
-    `,
-    database.sql`
-      SELECT t.project_id,
-        count(*)::int AS total_tasks,
-        count(*) FILTER (WHERE t.status = 'done')::int AS done_tasks,
-        count(*) FILTER (WHERE t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < now()::date)::int AS overdue_tasks,
-        count(*) FILTER (
-          WHERE t.due_date IS NOT NULL AND t.due_date <= CURRENT_DATE
-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
-        )::int AS leaf_due_tasks,
-        count(*) FILTER (
-          WHERE t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
-        )::int AS leaf_total_tasks,
-        count(*) FILTER (
-          WHERE t.status = 'done'
-            AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
-        )::int AS leaf_done_tasks
-      FROM tasks t
-      WHERE t.deleted_at IS NULL
-        AND t.project_id IN (
-          SELECT p.id FROM projects p
-          WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-            AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
-        )
-      GROUP BY t.project_id
-    `,
-    database.sql`
-      SELECT p.id AS project_id, p.budget_at_completion,
-        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
-      FROM projects p
-      WHERE p.archived = false
-        AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-        AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
-    `,
-    database.sql`
-      SELECT r.project_id,
-        count(*) FILTER (WHERE r.status = 'open')::int AS open_count,
-        count(*) FILTER (WHERE r.status != 'resolved' AND (CASE WHEN r.probability_score IS NOT NULL AND r.impact_score IS NOT NULL THEN r.probability_score * r.impact_score >= 12 OR r.impact_score = 5 ELSE r.probability = 'high' AND r.impact = 'high' END))::int AS high_count
-      FROM risks r
-      WHERE r.deleted_at IS NULL
-        AND r.project_id IN (
-          SELECT p.id FROM projects p
-          WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-            AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
-        )
-      GROUP BY r.project_id
-    `,
-    database.sql`
-      SELECT i.project_id,
-        count(*) FILTER (WHERE i.status != 'resolved')::int AS open_count,
-        count(*) FILTER (WHERE i.status != 'resolved' AND i.severity IN ('high', 'critical'))::int AS high_count
-      FROM issues i
-      WHERE i.deleted_at IS NULL
-        AND i.project_id IN (
-          SELECT p.id FROM projects p
-          WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
-            AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
-        )
-      GROUP BY i.project_id
     `,
     database.sql`
       SELECT o.id, o.project_id, o.title, o.status,
@@ -343,10 +277,11 @@ export default withSentry(async (req: Request) => {
 
   const statedById = new Map((statedRows as any[]).map((r) => [r.project_id, r]));
   const windowById = new Map((roadmapWindowRows as any[]).map((r) => [r.project_id, r]));
-  const taskById = new Map(perProjectTaskRows.map((r: any) => [r.project_id, r]));
-  const budgetById = new Map(perProjectBudgetRows.map((r: any) => [r.project_id, r]));
-  const riskById = new Map(perProjectRiskRows.map((r: any) => [r.project_id, r]));
-  const issueById = new Map(perProjectIssueRows.map((r: any) => [r.project_id, r]));
+
+  // Status verdicts from the one shared input assembly
+  // (netlify/lib/healthInputs.ts) — the counts the summaries display
+  // below are the very counts the verdict was computed from.
+  const gathered = await gatherHealthInputs(database, (projects as any[]).map((p) => p.id));
 
   const objectivesByProject = new Map<string, any[]>();
   for (const o of objectiveRows as any[]) {
@@ -374,67 +309,53 @@ export default withSentry(async (req: Request) => {
   }));
 
   const projectSummaries = (projects as any[]).map((p) => {
-    const taskRow = taskById.get(p.id) || { total_tasks: 0, done_tasks: 0, overdue_tasks: 0, leaf_total_tasks: 0, leaf_done_tasks: 0, leaf_due_tasks: 0 };
-    const budgetRow = budgetById.get(p.id);
-    const riskRow = riskById.get(p.id) || { open_count: 0, high_count: 0 };
-    const issueRow = issueById.get(p.id) || { open_count: 0, high_count: 0 };
+    const g = gathered.get(p.id)!;
+    const c = g.counts;
     const objectives = objectivesByProject.get(p.id) || [];
 
-    const bac = budgetRow?.budget_at_completion !== null && budgetRow?.budget_at_completion !== undefined ? Number(budgetRow.budget_at_completion) : null;
-    const ac = budgetRow ? Number(budgetRow.ac) : 0;
-    const evm = computeEvmMetrics({
-      bac, ac,
-      totalTasks: Number(taskRow.leaf_total_tasks) || 0,
-      doneTasks: Number(taskRow.leaf_done_tasks) || 0,
-      dueTasks: Number(taskRow.leaf_due_tasks) || 0,
-    });
-
-    const offTrackObjectives = objectives.filter((o) => o.status === "off_track").length;
-    const atRiskObjectives = objectives.filter((o) => o.status === "at_risk").length;
     const avgObjectiveProgress = objectives.length > 0
       ? Math.round((objectives.reduce((sum, o) => sum + (o.progress ?? 0), 0) / objectives.length) * 10) / 10
       : null;
-
-    const health = projectHealth({
-      overdueTasks: Number(taskRow.overdue_tasks) || 0,
-      highRisks: riskRow.high_count,
-      highIssues: issueRow.high_count,
-      cpi: evm.cpi,
-      spi: evm.spi,
-      offTrackObjectives,
-      atRiskObjectives,
-    });
 
     return {
       id: p.id,
       name: p.name,
       stage: p.stage,
+      // R3: whether the viewer owns this project — line 2's attribution
+      // ("You said" vs "Stated by the project owner") depends on it.
+      isOwner: Boolean(p.is_owner),
       closed_at: p.closed_at ?? null,
       nextUp: nextUpByProject.get(p.id)?.title ?? null,
       nextUpTab: nextUpByProject.get(p.id)?.tab ?? null,
       escalations: evaluateTolerances(sanitizeTolerances(p.tolerances), {
-        cpi: evm.cpi, spi: evm.spi, overdueTasks: Number(taskRow.overdue_tasks) || 0, highRisks: riskRow.high_count,
+        cpi: c.cpi, spi: c.spi, overdueTasks: c.overdueTasks, highRisks: c.highRisks,
       }),
-      totalTasks: Number(taskRow.total_tasks) || 0,
-      doneTasks: Number(taskRow.done_tasks) || 0,
-      overdueTasks: Number(taskRow.overdue_tasks) || 0,
-      openRisks: riskRow.open_count,
-      highRisks: riskRow.high_count,
-      openIssues: issueRow.open_count,
-      highIssues: issueRow.high_count,
-      cpi: evm.cpi,
-      spi: evm.spi,
+      totalTasks: c.totalTasks,
+      doneTasks: c.doneTasks,
+      overdueTasks: c.overdueTasks,
+      openRisks: c.openRisks,
+      highRisks: c.highRisks,
+      openIssues: c.openIssues,
+      highIssues: c.highIssues,
+      cpi: c.cpi,
+      spi: c.spi,
       // v164: the raw budget figures behind the EVM ratios, and the
       // roadmap window, for the Dashboard's variance bars and Time Used
       // gauge. bac is null when no budget was set; plannedStart/End are
       // null when the roadmap carries no dates.
-      bac,
-      ac,
+      bac: c.bac,
+      ac: c.ac,
       plannedStart: windowById.get(p.id)?.planned_start ?? null,
       plannedEnd: windowById.get(p.id)?.planned_end ?? null,
       objectivesCount: objectives.length,
       avgObjectiveProgress,
-      health,
+      // The engine verdict leads every surface now (plan §2.3 C1): the
+      // verdict, its score, and the reason codes it was computed from.
+      // The member's stated check-in status rides alongside, labelled,
+      // in statedHealth/statedAt — it never outranks the verdict.
+      health: g.health,
+      healthScore: g.score,
+      healthReasons: g.reasons,
       statedHealth: statedById.get(p.id)?.stated_health ?? null,
       statedAt: statedById.get(p.id)?.stated_at ?? null,
     };
