@@ -70,6 +70,17 @@ export default withSentry(async (req: Request) => {
     const objective = await loadObjectiveForAccess(database, existing.objective_id, userId);
     if (!objective) return json({ error: "Not found" }, { status: 404 });
 
+    // Wave 2 (M3): restore from Trash, the same { restore: true } branch
+    // every other register's PATCH carries. loadObjectiveForAccess above
+    // requires the objective to be live, which matches the Trash listing:
+    // a key result only sits in Trash under a live objective (one deleted
+    // with its objective returns via the objective's own restore).
+    if (body.restore) {
+      await database.sql`UPDATE key_results SET deleted_at = NULL WHERE id = ${id}`;
+      await logActivity(database, { projectId: objective.project_id, entityType: "key_result", entityId: id, entityTitle: `${objective.title}: ${existing.title}`, action: "restored" });
+      return json({ ok: true });
+    }
+
     if (body.metricType && !VALID_METRIC_TYPES.includes(body.metricType)) {
       return json({ error: "Invalid metric type." }, { status: 400 });
     }

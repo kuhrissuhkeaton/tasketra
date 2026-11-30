@@ -84,6 +84,13 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid severity." }, { status: 400 });
     }
 
+    // Wave 2 (M5 rider): resolution is set-or-clear -- an explicit null
+    // clears it, a value sets it, an absent key leaves it alone. The
+    // COALESCE it used before made null mean "keep", so a resolution,
+    // once typed, could never be removed.
+    const hasResolution = "resolution" in body;
+    const nextResolution: string | null = hasResolution ? (body.resolution ?? null) : null;
+
     const [issue] = await database.sql`
       UPDATE issues SET
         title = COALESCE(${body.title ?? null}, title),
@@ -91,7 +98,7 @@ export default withSentry(async (req: Request) => {
         severity = COALESCE(${body.severity ?? null}, severity),
         status = COALESCE(${body.status ?? null}, status),
         owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
-        resolution = COALESCE(${body.resolution ?? null}, resolution),
+        resolution = CASE WHEN ${hasResolution} THEN ${nextResolution} ELSE resolution END,
         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
         updated_at = now()
       WHERE id = ${id}
@@ -100,7 +107,7 @@ export default withSentry(async (req: Request) => {
 
     const summary = diffSummary(existing, {
       title: body.title, description: body.description, severity: body.severity,
-      status: body.status, owner_name: body.ownerName, resolution: body.resolution,
+      status: body.status, owner_name: body.ownerName, resolution: hasResolution ? nextResolution : undefined,
     }, ISSUE_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "issue", entityId: id, entityTitle: issue.title, action: "updated", summary });
 

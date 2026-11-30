@@ -43,7 +43,7 @@ export default withSentry(async (req: Request) => {
       jsonb_build_object('chosenOption', rec.chosen_option, 'responderName', rec.responder_name) AS meta, NULL AS health
     FROM decision_records rec
     JOIN decision_requests dr ON dr.id = rec.decision_request_id
-    WHERE dr.project_id = ${projectId} AND dr.deleted_at IS NULL
+    WHERE dr.project_id = ${projectId} AND dr.deleted_at IS NULL AND rec.deleted_at IS NULL
 
     UNION ALL
 

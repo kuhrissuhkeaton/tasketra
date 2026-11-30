@@ -71,7 +71,7 @@ export default withSentry(async (req: Request) => {
     FROM decision_records rec
     JOIN decision_requests dr ON dr.id = rec.decision_request_id
     JOIN projects p ON p.id = dr.project_id
-    WHERE dr.deleted_at IS NULL AND p.deleted_at IS NULL
+    WHERE dr.deleted_at IS NULL AND p.deleted_at IS NULL AND rec.deleted_at IS NULL
       AND rec.responded_at > now() - ${WINDOW}::interval
       AND (
         p.owner_id = ${userId}

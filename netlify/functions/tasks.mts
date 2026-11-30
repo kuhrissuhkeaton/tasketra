@@ -125,7 +125,29 @@ export default withSentry(async (req: Request) => {
     }
 
     if (body.restore) {
-      await database.sql`UPDATE tasks SET deleted_at = NULL WHERE id = ${id}`;
+      // Wave 2 (M4): restore brings back what the delete took -- the task
+      // plus exactly the descendants deleted with it. One delete stamps a
+      // single transaction timestamp on the whole subtree, so the rows to
+      // revive are the subtree rows whose deleted_at equals this task's
+      // own. A sub-task deleted individually earlier carries an earlier
+      // timestamp and stays in Trash. The comparison happens in SQL (the
+      // subquery reads this task's stored deleted_at) so no timestamp ever
+      // round-trips through JS, where it would lose precision. The CTE
+      // walks the whole subtree regardless of state, like the delete's;
+      // the timestamp filter picks the rows. Restoring a live task matches
+      // nothing (its deleted_at is NULL, and NULL never equals NULL here).
+      await database.sql`
+        UPDATE tasks SET deleted_at = NULL
+        WHERE id IN (
+          WITH RECURSIVE d AS (
+            SELECT id, deleted_at FROM tasks WHERE id = ${id}
+            UNION ALL
+            SELECT t.id, t.deleted_at FROM tasks t JOIN d ON t.parent_task_id = d.id
+          )
+          SELECT id FROM d
+          WHERE d.deleted_at = (SELECT t0.deleted_at FROM tasks t0 WHERE t0.id = ${id})
+        )
+      `;
       await logActivity(database, { projectId: existing.project_id, entityType: "task", entityId: id, entityTitle: existing.title, action: "restored" });
       return json({ ok: true });
     }
@@ -142,11 +164,28 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid priority." }, { status: 400 });
     }
 
-    if (body.parentTaskId) {
-      if (body.parentTaskId === id) {
+    // Wave 2 (M5): start_date, due_date, owner_name, description and
+    // parent_task_id join phase/stakeholder/priority in the set-or-clear
+    // family (v162): a value sets the field, an explicit null clears it,
+    // and leaving the key out changes nothing. The COALESCE these fields
+    // used before made null mean "keep", so a date or owner, once set,
+    // could never be removed -- and a task could never be un-parented.
+    const hasStartDate = "startDate" in body;
+    const nextStartDate: string | null = hasStartDate ? (body.startDate || null) : null;
+    const hasDueDate = "dueDate" in body;
+    const nextDueDate: string | null = hasDueDate ? (body.dueDate || null) : null;
+    const hasOwnerName = "ownerName" in body;
+    const nextOwnerName: string | null = hasOwnerName ? (body.ownerName || null) : null;
+    const hasDescription = "description" in body;
+    const nextDescription: string | null = hasDescription ? (body.description || null) : null;
+    const hasParent = "parentTaskId" in body;
+    const nextParentId: string | null = hasParent ? (body.parentTaskId || null) : null;
+
+    if (nextParentId) {
+      if (nextParentId === id) {
         return json({ error: "A task can't be its own sub-task." }, { status: 400 });
       }
-      const [parent] = await database.sql`SELECT project_id FROM tasks WHERE id = ${body.parentTaskId}`;
+      const [parent] = await database.sql`SELECT project_id FROM tasks WHERE id = ${nextParentId}`;
       if (!parent || parent.project_id !== existing.project_id) {
         return json({ error: "Parent task not found in this project." }, { status: 400 });
       }
@@ -155,7 +194,7 @@ export default withSentry(async (req: Request) => {
       const allTasks = await database.sql`
         SELECT id, parent_task_id FROM tasks WHERE project_id = ${existing.project_id} AND deleted_at IS NULL
       ` as unknown as { id: string; parent_task_id: string | null }[];
-      if (findDescendantIds(allTasks, id).has(body.parentTaskId)) {
+      if (findDescendantIds(allTasks, id).has(nextParentId)) {
         return json({ error: "Can't move a task under one of its own sub-tasks." }, { status: 400 });
       }
     }
@@ -185,12 +224,12 @@ export default withSentry(async (req: Request) => {
     const [task] = await database.sql`
       UPDATE tasks SET
         title = COALESCE(${body.title ?? null}, title),
-        description = COALESCE(${body.description ?? null}, description),
+        description = CASE WHEN ${hasDescription} THEN ${nextDescription} ELSE description END,
         status = COALESCE(${body.status ?? null}, status),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
-        start_date = COALESCE(${body.startDate ?? null}, start_date),
-        due_date = COALESCE(${body.dueDate ?? null}, due_date),
-        parent_task_id = COALESCE(${body.parentTaskId ?? null}, parent_task_id),
+        owner_name = CASE WHEN ${hasOwnerName} THEN ${nextOwnerName} ELSE owner_name END,
+        start_date = CASE WHEN ${hasStartDate} THEN ${nextStartDate} ELSE start_date END,
+        due_date = CASE WHEN ${hasDueDate} THEN ${nextDueDate} ELSE due_date END,
+        parent_task_id = CASE WHEN ${hasParent} THEN ${nextParentId}::uuid ELSE parent_task_id END,
         roadmap_item_id = CASE WHEN ${hasPhase} THEN ${nextPhaseId}::uuid ELSE roadmap_item_id END,
         stakeholder_id = CASE WHEN ${hasStakeholder} THEN ${nextStakeholderId}::uuid ELSE stakeholder_id END,
         priority = CASE WHEN ${hasPriority} THEN ${nextPriority}::text ELSE priority END,
@@ -200,8 +239,11 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      title: body.title, status: body.status, owner_name: body.ownerName,
-      start_date: body.startDate, due_date: body.dueDate, description: body.description,
+      title: body.title, status: body.status,
+      owner_name: hasOwnerName ? nextOwnerName : undefined,
+      start_date: hasStartDate ? nextStartDate : undefined,
+      due_date: hasDueDate ? nextDueDate : undefined,
+      description: hasDescription ? nextDescription : undefined,
       priority: hasPriority ? nextPriority : undefined,
     }, TASK_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "task", entityId: id, entityTitle: task.title, action: "updated", summary });
@@ -237,16 +279,20 @@ export default withSentry(async (req: Request) => {
     // This recursive CTE implements the same "walk down from id" contract as
     // findDescendantIds (lib/taskTree.ts, unit tested), kept as raw SQL here
     // since it's a single proven bulk UPDATE rather than a row-by-row loop.
+    // Wave 2 (M4): only rows not already deleted are stamped. A sub-task
+    // deleted individually earlier keeps its own earlier timestamp, which
+    // is what lets restore tell "deleted with this parent" apart from
+    // "deleted on its own, before" (see the restore branch in PATCH).
     await database.sql`
       UPDATE tasks SET deleted_at = now()
-      WHERE id = ${id} OR id IN (
+      WHERE deleted_at IS NULL AND (id = ${id} OR id IN (
         WITH RECURSIVE d AS (
           SELECT id FROM tasks WHERE parent_task_id = ${id}
           UNION ALL
           SELECT t.id FROM tasks t JOIN d ON t.parent_task_id = d.id
         )
         SELECT id FROM d
-      )
+      ))
     `;
     await logActivity(database, { projectId: existing.project_id, entityType: "task", entityId: id, entityTitle: existing.title, action: "deleted" });
     return json({ ok: true });

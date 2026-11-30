@@ -97,12 +97,19 @@ export default withSentry(async (req: Request) => {
     const hasStartDate = "startDate" in body;
     const hasEndDate = "endDate" in body;
     const hasDescription = "description" in body;
+    // Wave 2 (M5 rider): swimlane is set-or-clear like the dates. The
+    // column is NOT NULL DEFAULT 'General', so "cleared" means back to
+    // the default lane -- an explicit null (or an empty string) lands on
+    // 'General' instead of silently keeping the old lane, which is what
+    // the COALESCE here did before.
+    const hasSwimlane = "swimlane" in body;
+    const nextSwimlane: string | null = hasSwimlane ? (body.swimlane?.trim() || null) : null;
 
     const [item] = await database.sql`
       UPDATE roadmap_items SET
         title = COALESCE(${body.title?.trim() || null}, title),
         type = COALESCE(${body.type ?? null}, type),
-        swimlane = COALESCE(${body.swimlane?.trim() || null}, swimlane),
+        swimlane = CASE WHEN ${hasSwimlane} THEN COALESCE(${nextSwimlane}, 'General') ELSE swimlane END,
         status = COALESCE(${body.status ?? null}, status),
         description = CASE WHEN ${hasDescription} THEN ${hasDescription ? (body.description || null) : null} ELSE description END,
         start_date = CASE WHEN ${hasStartDate} THEN ${hasStartDate ? (body.startDate || null) : null} ELSE start_date END,
@@ -113,7 +120,7 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      title: body.title, type: body.type, swimlane: body.swimlane,
+      title: body.title, type: body.type, swimlane: hasSwimlane ? (nextSwimlane ?? "General") : undefined,
       start_date: hasStartDate ? body.startDate : undefined,
       end_date: hasEndDate ? body.endDate : undefined,
       status: body.status,

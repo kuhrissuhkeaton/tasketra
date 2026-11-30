@@ -1,0 +1,13 @@
+-- Correction paths, wave 2 (M2): decision responses become correctable.
+-- Additive only: one nullable column, no existing row's values change.
+--
+--   deleted_at -- soft delete, the same pattern as every register: NULL on
+--                 every existing response, set when the owner removes a
+--                 stray or duplicate response from an open decision, and
+--                 every reader of decision_records excludes rows whose
+--                 deleted_at is set. Removed responses do NOT go to Trash
+--                 (a response is not a standalone item; its decision is)
+--                 and are not restorable from the UI -- the row survives
+--                 for the record, and the removal is activity-logged with
+--                 the responder's name and chosen option.
+ALTER TABLE decision_records ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;

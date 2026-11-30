@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, Fragment } from "react";
 import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
-import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
+import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type DecisionRecord, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ShareBox } from "../components/ShareBox";
 import { QuickAddForm } from "../components/QuickAddForm";
@@ -1274,7 +1274,7 @@ function TrashTab({ projectId }: { projectId: string }) {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 16 }}>
         <p className="muted" style={{ margin: 0 }}>
-          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, roadmap items, logged costs, and check-ins land here. Restore them any time, or empty the trash to delete them for good.
+          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, roadmap items, logged costs, check-ins, and key results land here. Restore them any time, or empty the trash to delete them for good.
         </p>
         {!loading && items.length > 0 && (
           <button className="btn btn-danger" type="button" disabled={emptying} onClick={emptyTrash} style={{ flexShrink: 0 }}>
@@ -1407,6 +1407,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   const [editStart, setEditStart] = useState("");
   const [editDue, setEditDue] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editParent, setEditParent] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   // Sort (remembered in this browser only) and which groups are open. All
@@ -1540,6 +1541,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     setEditStart((t.start_date || "").slice(0, 10));
     setEditDue((t.due_date || "").slice(0, 10));
     setEditDescription(t.description || "");
+    setEditParent(t.parent_task_id || "");
     setEditPhase(t.roadmap_item_id || "");
     setEditPriority(t.priority || "");
     setEditStakeholder(t.stakeholder_id || "");
@@ -1558,10 +1560,16 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     const phaseChanged = editPhase !== (taskById.get(drawerTaskId)?.roadmap_item_id || "");
     const priorityChanged = editPriority !== (taskById.get(drawerTaskId)?.priority || "");
     const stakeholderChanged = editStakeholder !== (taskById.get(drawerTaskId)?.stakeholder_id || "");
+    const parentChanged = editParent !== (taskById.get(drawerTaskId)?.parent_task_id || "");
     await api.updateTask(drawerTaskId, {
-      title: editTitle.trim(), owner_name: editOwner || undefined,
-      start_date: editStart || undefined, due_date: editDue || undefined,
-      description: editDescription || undefined,
+      // Wave 2 (M5): emptied fields now send an explicit null so the
+      // server clears them -- before, they were dropped from the request
+      // and the old date/owner/notes silently stayed.
+      title: editTitle.trim(), owner_name: editOwner || null,
+      start_date: editStart || null, due_date: editDue || null,
+      description: editDescription || null,
+      // Only sent when it changed, like the phase link below.
+      ...(parentChanged ? { parent_task_id: editParent || null } : {}),
       ...(phaseChanged ? { roadmap_item_id: editPhase || null } : {}),
       // Only sent when it changed, so saving other fields never touches it.
       ...(priorityChanged ? { priority: (editPriority || null) as Task["priority"] } : {}),
@@ -1595,6 +1603,36 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   }
   const taskGroupList = groupTasks(tasks, sortBy);
   const drawerTask = drawerTaskId ? taskById.get(drawerTaskId) || null : null;
+  // Wave 2 (M5): the Parent picker's options -- every other task except
+  // this task's own descendants, which the server would reject as a cycle
+  // anyway (it re-checks; this just keeps the impossible choices out of
+  // the list).
+  const drawerDescendantIds = (() => {
+    const found = new Set<string>();
+    if (!drawerTaskId) return found;
+    const children = new Map<string, string[]>();
+    for (const t of tasks) {
+      if (t.parent_task_id) {
+        const list = children.get(t.parent_task_id) ?? [];
+        list.push(t.id);
+        children.set(t.parent_task_id, list);
+      }
+    }
+    const queue = [drawerTaskId];
+    while (queue.length) {
+      const cur = queue.pop()!;
+      for (const childId of children.get(cur) ?? []) {
+        if (!found.has(childId)) {
+          found.add(childId);
+          queue.push(childId);
+        }
+      }
+    }
+    return found;
+  })();
+  const parentOptions = drawerTaskId
+    ? tasks.filter((t) => t.id !== drawerTaskId && !drawerDescendantIds.has(t.id))
+    : [];
   // A task's "blocked by" list -- risks/issues that named this task via the
   // Blocks-tasks control in their own drawer. Linking only happens from the
   // risk/issue side; this is a read-only (but unlinkable) reflection of it.
@@ -1957,6 +1995,15 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               </div>
             )}
             <div className="drawer-field">
+              <label htmlFor="f-task-parent">Parent task</label>
+              <select id="f-task-parent" value={editParent} onChange={(e) => setEditParent(e.target.value)}>
+                <option value="">No parent</option>
+                {parentOptions.map((t) => (
+                  <option key={t.id} value={t.id}>{t.title}</option>
+                ))}
+              </select>
+            </div>
+            <div className="drawer-field">
               <label htmlFor="f-projecthome-1322">Notes</label>
               <textarea id="f-projecthome-1322"
                 rows={5}
@@ -2247,7 +2294,8 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
     await api.updateIssue(drawerIssueId, {
       title: editTitle.trim(), description: editDescription || undefined,
       severity: editSeverity, owner_name: editOwner || undefined,
-      resolution: editResolution || undefined,
+      // Wave 2 (M5 rider): an emptied resolution clears it (explicit null).
+      resolution: editResolution || null,
     } as any);
     closeDrawer();
     load();
@@ -2665,7 +2713,8 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
       title: editTitle.trim(), description: editDescription || undefined,
       probability_score: editProbabilityScore === "" ? null : Number(editProbabilityScore),
       impact_score: editImpactScore === "" ? null : Number(editImpactScore),
-      mitigation: editMitigation || undefined, owner_name: editOwner || undefined,
+      // Wave 2 (M5 rider): an emptied mitigation clears it (explicit null).
+      mitigation: editMitigation || null, owner_name: editOwner || undefined,
     } as any);
     closeDrawer();
     load();
@@ -5014,7 +5063,9 @@ function RoadmapTab({ projectId, isOwner, showBudget }: { projectId: string; isO
     await api.updateRoadmapItem(id, {
       type: editType,
       title: editTitle.trim(),
-      swimlane: editSwimlane.trim() || "General",
+      // Wave 2 (M5 rider): an emptied swimlane sends null; the server puts
+      // the item back in the default "General" lane.
+      swimlane: editSwimlane.trim() || null,
       startDate: editStart || null,
       endDate: editEnd || null,
       status: editStatus,
@@ -6066,6 +6117,16 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [nudgedId, setNudgedId] = useState<string | null>(null);
   const [ownOption, setOwnOption] = useState<Record<string, string>>({});
+  // Wave 2 (M1/M2): the in-place edit of an open decision -- the create
+  // form's fields, prefilled -- plus reopen and per-response removal.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContext, setEditContext] = useState("");
+  const [editOptions, setEditOptions] = useState("");
+  const [editDeadline, setEditDeadline] = useState("");
+  const [editRecipients, setEditRecipients] = useState<string[]>([]);
+  const [editOwner, setEditOwner] = useState("");
+  const [editError, setEditError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -6203,12 +6264,138 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
     load();
   }
 
+  // Wave 2 (M1): open the edit form prefilled from the decision. The
+  // public link is untouched by an edit -- that is the point of having one.
+  function startEditDecision(d: Decision) {
+    setEditingId(d.id);
+    setEditTitle(d.title);
+    setEditContext(d.context || "");
+    setEditOptions((d.options ?? []).join(", "));
+    setEditDeadline((d.deadline || "").slice(0, 10));
+    setEditRecipients((d.recipients ?? []).map((r) => r.id));
+    setEditOwner(d.owner_stakeholder_id || "");
+    setEditError("");
+  }
+
+  async function saveEditDecision(d: Decision) {
+    const opts = editOptions.split(",").map((o) => o.trim()).filter(Boolean);
+    if (!editTitle.trim()) {
+      setEditError("A title is required.");
+      return;
+    }
+    if (opts.length < 2) {
+      setEditError("Add at least two options, separated by commas.");
+      return;
+    }
+    setEditError("");
+    try {
+      await api.updateDecision(d.id, {
+        title: editTitle.trim(),
+        context: editContext.trim() || null,
+        options: opts,
+        deadline: editDeadline || null,
+        stakeholderIds: editRecipients,
+        ownerStakeholderId: editOwner || null,
+      });
+      setEditingId(null);
+      announce("Decision updated.");
+      noteProjectChanged(projectId);
+      load();
+    } catch (err: any) {
+      // The server's plain messages land here -- e.g. an option that
+      // already has a response can't be removed or renamed.
+      setEditError(err.message || "Couldn't save those changes. Try again.");
+    }
+  }
+
+  // Wave 2 (M2): reopen a decided decision. The confirm says exactly what
+  // happens: the confirmed outcome is cleared and the same link accepts
+  // responses again.
+  async function reopenDecision(d: Decision) {
+    if (!(await confirmDialog("Reopen this decision? The confirmed outcome will be cleared, the response stays as a normal response, and the decision will accept responses again at the same link.", "Reopen decision"))) return;
+    try {
+      await api.reopenDecision(d.id);
+      announce("Decision reopened.");
+      noteProjectChanged(projectId);
+      load();
+    } catch {
+      setError("Could not reopen that decision. Try again.");
+    }
+  }
+
+  // Wave 2 (M2): remove one response from an open decision -- the fix for
+  // a stray click or a duplicate.
+  async function removeResponse(d: Decision, r: DecisionRecord) {
+    if (!(await confirmDialog(`Remove response from ${r.responder_name}? They answered "${r.chosen_option}". This takes it out of the responses and the count.`, "Remove response"))) return;
+    try {
+      await api.deleteDecisionRecord(d.id, r.id);
+      announce("Response removed.");
+      noteProjectChanged(projectId);
+      load();
+    } catch {
+      setError("Could not remove that response. Try again.");
+    }
+  }
+
+  // The edit form: the create form's exact fields, prefilled. Rendered in
+  // place of the decision's card while it is being edited.
+  const editDecisionForm = (d: Decision) => (
+    <AddForm className="stacked-form" onSubmit={(e) => { e.preventDefault(); saveEditDecision(d); }}>
+      <label htmlFor={`f-decision-edit-title-${d.id}`}>Title</label>
+      <input id={`f-decision-edit-title-${d.id}`} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} aria-required="true" autoFocus />
+      <label htmlFor={`f-decision-edit-context-${d.id}`}>Context</label>
+      <textarea id={`f-decision-edit-context-${d.id}`} value={editContext} onChange={(e) => setEditContext(e.target.value)} rows={3} />
+      <label htmlFor={`f-decision-edit-options-${d.id}`}>Options (comma separated)</label>
+      <input id={`f-decision-edit-options-${d.id}`} value={editOptions} onChange={(e) => { setEditOptions(e.target.value); if (editError) setEditError(""); }} aria-required="true" />
+      <p className="muted" style={{ fontSize: 13 }}>
+        An option that already has a response can't be removed or renamed -- remove that response first, or keep the option.
+      </p>
+      <label htmlFor={`f-decision-edit-deadline-${d.id}`}>Deadline (optional)</label>
+      <DateField id={`f-decision-edit-deadline-${d.id}`} value={editDeadline} onChange={setEditDeadline} />
+      <label>Send to</label>
+      <div className="checkbox-list">
+        {stakeholders.map((s) => (
+          <label key={s.id} className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={editRecipients.includes(s.id)}
+              onChange={(e) => {
+                setEditRecipients((prev) =>
+                  e.target.checked ? [...prev, s.id] : prev.filter((id) => id !== s.id)
+                );
+              }}
+            />
+            {s.name}
+          </label>
+        ))}
+        {stakeholders.length === 0 && <p className="muted">Add stakeholders first to route this to someone.</p>}
+      </div>
+      <label htmlFor={`f-decision-edit-owner-${d.id}`}>Decision owner (optional)</label>
+      <select id={`f-decision-edit-owner-${d.id}`} value={editOwner} onChange={(e) => setEditOwner(e.target.value)}>
+        <option value="">No owner</option>
+        {stakeholders.map((s) => (
+          <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
+        ))}
+      </select>
+      <div>
+        <button className="btn btn-primary" type="submit">Save changes</button>{" "}
+        <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
+      </div>
+      {editError && <p className="form-error" role="alert">{editError}</p>}
+    </AddForm>
+  );
+
   // v172 (Plan A): the list leads with what is still waiting; decided
   // requests drop into a collapsed Decided group below it. decisionCard
   // is the one card renderer both lists share.
   const openDecisions = decisions.filter((d) => d.status === "open");
   const decidedDecisions = decisions.filter((d) => d.status !== "open");
   const decisionCard = (d: Decision) => (
+    editingId === d.id ? (
+      <div key={d.id} className={`decision-card ${d.status}`}>
+        {editDecisionForm(d)}
+      </div>
+    ) : (
           <div key={d.id} className={`decision-card ${d.status}`}>
             <div className="decision-card-head">
               <h4>{d.title}</h4>
@@ -6279,7 +6466,8 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
                       {(d.records ?? []).map((r) => (
                         <li key={r.id}>
                           <strong>{r.chosen_option}</strong> · {r.responder_name}{" "}
-                          <button className="btn-link" type="button" onClick={() => confirmResponse(d, r.id)}>Confirm as the decision</button>
+                          <button className="btn-link" type="button" onClick={() => confirmResponse(d, r.id)}>Confirm as the decision</button>{" "}
+                          <button className="btn-link btn-link-danger" type="button" onClick={() => removeResponse(d, r)}>Remove</button>
                         </li>
                       ))}
                     </ul>
@@ -6333,9 +6521,15 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
               </div>
             )}
             <div className="row-actions" style={{ marginTop: 10 }}>
+              {d.status === "open" ? (
+                <button className="btn-link" type="button" onClick={() => startEditDecision(d)}>Edit</button>
+              ) : (
+                <button className="btn-link" type="button" onClick={() => reopenDecision(d)}>Reopen decision</button>
+              )}
               <button className="btn-link btn-link-danger" type="button" onClick={() => removeDecision(d.id, d.title)}>Delete</button>
             </div>
           </div>
+    )
   );
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;

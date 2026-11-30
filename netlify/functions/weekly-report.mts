@@ -88,10 +88,11 @@ export default withSentry(async (req: Request) => {
         AND COALESCE(rec.confirmed_at, rec.responded_at) >= now() - interval '7 days'
         -- v151: only the OUTCOME record is a decision made (confirmed, or a
         -- pre-v151 single record). Collected responses are not outcomes.
+        AND rec.deleted_at IS NULL
         AND (rec.confirmed_at IS NOT NULL
              OR (dr.status = 'resolved' AND NOT EXISTS (
                    SELECT 1 FROM decision_records c
-                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
+                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
       ORDER BY COALESCE(rec.confirmed_at, rec.responded_at) DESC
     `,
     database.sql`
@@ -117,10 +118,11 @@ export default withSentry(async (req: Request) => {
       FROM projects p
       LEFT JOIN decision_requests dr ON dr.id = p.charter_decision_id AND dr.deleted_at IS NULL
       LEFT JOIN decision_records rec ON rec.decision_request_id = dr.id
+        AND rec.deleted_at IS NULL
         AND (rec.confirmed_at IS NOT NULL
              OR (dr.status = 'resolved' AND NOT EXISTS (
                    SELECT 1 FROM decision_records c
-                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
+                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
       WHERE p.id = ${projectId}
     `,
     database.sql`SELECT budget_at_completion FROM projects WHERE id = ${projectId}`,

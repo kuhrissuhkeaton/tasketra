@@ -163,10 +163,11 @@ export default withSentry(async (req: Request) => {
           SELECT r.chosen_option, r.responder_name, r.responded_at
           FROM decision_records r
           WHERE r.decision_request_id = dr.id
+            AND r.deleted_at IS NULL
             AND (r.confirmed_at IS NOT NULL
                  OR (dr.status = 'resolved' AND NOT EXISTS (
                        SELECT 1 FROM decision_records c
-                       WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
+                       WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
           ORDER BY r.confirmed_at DESC NULLS LAST, r.responded_at DESC
           LIMIT 1
         ) rec ON true

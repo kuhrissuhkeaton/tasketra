@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v181",
+    date: "Nov 30, 2026",
+    title: "More mistakes you can fix: decisions, key results, and task dates.",
+    body: "The fix-it coverage that reached logged costs and check-ins now extends to the rest of the record. A decision request can be edited while it is still open: fix a typo in the title or an option, move or clear the deadline, or change who it was sent to, and the link your stakeholders already have keeps working and shows the edit. If you confirm the wrong outcome, a decided decision can be reopened, which clears the confirmation and lets it collect responses again; and a stray or duplicate response on an open decision can be removed. Deleted key results now land in Trash like everything else, ready to restore, instead of vanishing, and restoring a task from Trash brings back the sub-tasks that were deleted with it. In the task drawer, a start date, due date or owner can now be cleared instead of only changed, and a task can be moved under a different parent, or out from under one.",
+  },
+  {
     version: "v180",
     date: "Nov 30, 2026",
     title: "You can now edit or delete a logged cost and a status check-in.",

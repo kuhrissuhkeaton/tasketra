@@ -24,10 +24,11 @@ async function readApproval(database: ReturnType<typeof db>, projectId: string) 
     -- v151: join only the OUTCOME record (confirmed, or a pre-v151 single
     -- record) -- responses that merely collected must not read as approval.
     LEFT JOIN decision_records rec ON rec.decision_request_id = dr.id
+      AND rec.deleted_at IS NULL
       AND (rec.confirmed_at IS NOT NULL
            OR (dr.status = 'resolved' AND NOT EXISTS (
                  SELECT 1 FROM decision_records c
-                 WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
+                 WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
     WHERE p.id = ${projectId}
   `;
   if (!row) return null;

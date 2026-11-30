@@ -1,0 +1,1651 @@
+diff --git a/netlify/database/migrations/20261130120200_add_decision_record_soft_delete/migration.sql b/netlify/database/migrations/20261130120200_add_decision_record_soft_delete/migration.sql
+new file mode 100644
+index 0000000..5fca7f6
+--- /dev/null
++++ b/netlify/database/migrations/20261130120200_add_decision_record_soft_delete/migration.sql
+@@ -0,0 +1,13 @@
++-- Correction paths, wave 2 (M2): decision responses become correctable.
++-- Additive only: one nullable column, no existing row's values change.
++--
++--   deleted_at -- soft delete, the same pattern as every register: NULL on
++--                 every existing response, set when the owner removes a
++--                 stray or duplicate response from an open decision, and
++--                 every reader of decision_records excludes rows whose
++--                 deleted_at is set. Removed responses do NOT go to Trash
++--                 (a response is not a standalone item; its decision is)
++--                 and are not restorable from the UI -- the row survives
++--                 for the record, and the removal is activity-logged with
++--                 the responder's name and chosen option.
++ALTER TABLE decision_records ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+diff --git a/netlify/functions/__tests__/correction-paths-wave2.integration.test.ts b/netlify/functions/__tests__/correction-paths-wave2.integration.test.ts
+new file mode 100644
+index 0000000..82893f6
+--- /dev/null
++++ b/netlify/functions/__tests__/correction-paths-wave2.integration.test.ts
+@@ -0,0 +1,520 @@
++import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
++import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
++import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
++import { db } from "../../lib/db.ts";
++import tasksHandler from "../tasks.mts";
++import todayHandler from "../today.mts";
++import objectivesHandler from "../objectives.mts";
++import keyResultsHandler from "../key-results.mts";
++import trashHandler from "../trash.mts";
++import decisionsHandler from "../decisions.mts";
++import decisionPublicHandler from "../decision-public.mts";
++import feedHandler from "../feed.mts";
++import stakeholdersHandler from "../stakeholders.mts";
++import roadmapHandler from "../roadmap.mts";
++import risksHandler from "../risks.mts";
++import issuesHandler from "../issues.mts";
++
++// Correction paths, wave 2 (audit M1, M2, M3, M4, M5 + the A-3 rider):
++// the second mistake pass. Decisions can be edited while open and
++// reopened when decided wrong; a stray response can be removed; deleted
++// key results land in Trash like everything else; restoring a task
++// brings back the sub-tasks deleted with it (and only those); task
++// dates, owner, description and parent can be cleared or changed, not
++// just set; and the same set-or-clear reaches roadmap swimlane, risk
++// mitigation and issue resolution.
++
++const TASKS = "https://tasketra.com/api/tasks";
++const DECISIONS = "https://tasketra.com/api/decisions";
++const PUBLIC = "https://tasketra.com/api/decision-public";
++
++const getTrash = async (user: { cookie: string }, projectId: string) =>
++  jsonBody<any>(await trashHandler(asUser(user, { method: "GET", url: `https://tasketra.com/api/trash?projectId=${projectId}` })));
++const emptyTrash = (user: { cookie: string }, projectId: string) =>
++  trashHandler(asUser(user, { method: "DELETE", url: `https://tasketra.com/api/trash?projectId=${projectId}` }));
++
++const postTask = async (user: { cookie: string }, body: unknown) =>
++  jsonBody<any>(await tasksHandler(asUser(user, { method: "POST", url: TASKS, body })));
++const patchTask = (user: { cookie: string }, body: unknown) =>
++  tasksHandler(asUser(user, { method: "PATCH", url: TASKS, body }));
++const listTasks = async (user: { cookie: string }, projectId: string) =>
++  (await jsonBody<any>(await tasksHandler(asUser(user, { method: "GET", url: `${TASKS}?projectId=${projectId}` })))).tasks;
++
++async function makeObjective(user: { cookie: string }, projectId: string, title = "Grow the thing") {
++  const res = await objectivesHandler(asUser(user, { method: "POST", url: "https://tasketra.com/api/objectives", body: { projectId, title } }));
++  expect(res.status).toBe(201);
++  return (await jsonBody<any>(res)).objective;
++}
++async function makeKeyResult(user: { cookie: string }, objectiveId: string, title: string) {
++  const res = await keyResultsHandler(asUser(user, { method: "POST", url: "https://tasketra.com/api/key-results", body: { objectiveId, title } }));
++  expect(res.status).toBe(201);
++  return (await jsonBody<any>(res)).keyResult;
++}
++const listObjectives = async (user: { cookie: string }, projectId: string) =>
++  (await jsonBody<any>(await objectivesHandler(asUser(user, { method: "GET", url: `https://tasketra.com/api/objectives?projectId=${projectId}` })))).objectives;
++
++async function makeStakeholder(user: { cookie: string }, projectId: string, name: string) {
++  const res = await stakeholdersHandler(asUser(user, { method: "POST", url: "https://tasketra.com/api/stakeholders", body: { projectId, name } }));
++  expect(res.status).toBe(201);
++  return (await jsonBody<any>(res)).stakeholder;
++}
++async function makeDecision(user: { cookie: string }, projectId: string, body: Record<string, unknown> = {}) {
++  const res = await decisionsHandler(asUser(user, {
++    method: "POST", url: DECISIONS,
++    body: { projectId, title: "Which date works best?", options: ["Nov 20", "Nov 27"], stakeholderIds: [], ...body },
++  }));
++  expect(res.status).toBe(201);
++  return (await jsonBody<any>(res)).decision;
++}
++const respond = (token: string, chosenOption: string, responderName: string) =>
++  decisionPublicHandler(new Request(PUBLIC, {
++    method: "POST", headers: { "content-type": "application/json" },
++    body: JSON.stringify({ token, chosenOption, responderName }),
++  }));
++const publicGet = async (token: string) =>
++  jsonBody<any>(await decisionPublicHandler(new Request(PUBLIC + "?token=" + token)));
++const listDecisions = async (user: { cookie: string }, projectId: string) =>
++  (await jsonBody<any>(await decisionsHandler(asUser(user, { method: "GET", url: `${DECISIONS}?projectId=${projectId}` })))).decisions;
++const patchDecision = (user: { cookie: string }, body: unknown) =>
++  decisionsHandler(asUser(user, { method: "PATCH", url: DECISIONS, body }));
++
++describe("correction paths wave 2: key results join Trash (M3)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  it("mistake pass: a deleted key result sits in Trash, restores under its objective, and empty trash removes it for good", async () => {
++    const user = await createTestUser("kr-trash@example.com");
++    const project = await createTestProject(user.id);
++    const objective = await makeObjective(user, project.id);
++    const kr = await makeKeyResult(user, objective.id, "New signups");
++
++    let objectives = await listObjectives(user, project.id);
++    expect(objectives[0].key_results.map((k: any) => k.id)).toEqual([kr.id]);
++
++    const del = await keyResultsHandler(asUser(user, { method: "DELETE", url: `https://tasketra.com/api/key-results?id=${kr.id}` }));
++    expect(del.status).toBe(200);
++    objectives = await listObjectives(user, project.id);
++    expect(objectives[0].key_results).toEqual([]);
++
++    // Before wave 2 the row went nowhere from here. Now it is in Trash.
++    let trash = await getTrash(user, project.id);
++    const trashed = trash.items.filter((i: any) => i.entity_type === "key_result");
++    expect(trashed).toHaveLength(1);
++    expect(trashed[0].id).toBe(kr.id);
++    expect(trashed[0].title).toBe("New signups");
++
++    const restore = await keyResultsHandler(asUser(user, { method: "PATCH", url: "https://tasketra.com/api/key-results", body: { id: kr.id, restore: true } }));
++    expect(restore.status).toBe(200);
++    objectives = await listObjectives(user, project.id);
++    expect(objectives[0].key_results.map((k: any) => k.id)).toEqual([kr.id]);
++    trash = await getTrash(user, project.id);
++    expect(trash.items.filter((i: any) => i.entity_type === "key_result")).toHaveLength(0);
++
++    // Delete again and empty the trash: the row is really gone.
++    await keyResultsHandler(asUser(user, { method: "DELETE", url: `https://tasketra.com/api/key-results?id=${kr.id}` }));
++    const emptied = await emptyTrash(user, project.id);
++    expect((await jsonBody<any>(emptied)).deleted).toBe(1);
++    const rows = await db().sql`SELECT id FROM key_results WHERE id = ${kr.id}`;
++    expect(rows).toHaveLength(0);
++  });
++
++  it("a key result deleted with its objective is not its own Trash row and returns with the objective", async () => {
++    const user = await createTestUser("kr-cascade@example.com");
++    const project = await createTestProject(user.id);
++    const objective = await makeObjective(user, project.id);
++    const kr = await makeKeyResult(user, objective.id, "Churn down");
++
++    const del = await objectivesHandler(asUser(user, { method: "DELETE", url: `https://tasketra.com/api/objectives?id=${objective.id}` }));
++    expect(del.status).toBe(200);
++
++    const trash = await getTrash(user, project.id);
++    expect(trash.items.filter((i: any) => i.entity_type === "objective").map((i: any) => i.id)).toEqual([objective.id]);
++    expect(trash.items.filter((i: any) => i.entity_type === "key_result")).toHaveLength(0);
++
++    const restore = await objectivesHandler(asUser(user, { method: "PATCH", url: "https://tasketra.com/api/objectives", body: { id: objective.id, restore: true } }));
++    expect(restore.status).toBe(200);
++    const objectives = await listObjectives(user, project.id);
++    expect(objectives).toHaveLength(1);
++    expect(objectives[0].key_results.map((k: any) => k.id)).toEqual([kr.id]);
++  });
++
++  it("404s a key result restore for someone without project access", async () => {
++    const owner = await createTestUser("kr-owner@example.com");
++    const stranger = await createTestUser("kr-stranger@example.com");
++    const project = await createTestProject(owner.id);
++    const objective = await makeObjective(owner, project.id);
++    const kr = await makeKeyResult(owner, objective.id, "Private KR");
++    await keyResultsHandler(asUser(owner, { method: "DELETE", url: `https://tasketra.com/api/key-results?id=${kr.id}` }));
++
++    const res = await keyResultsHandler(asUser(stranger, { method: "PATCH", url: "https://tasketra.com/api/key-results", body: { id: kr.id, restore: true } }));
++    expect(res.status).toBe(404);
++    const trash = await getTrash(owner, project.id);
++    expect(trash.items.filter((i: any) => i.entity_type === "key_result")).toHaveLength(1);
++  });
++});
++
++describe("correction paths wave 2: task restore cascades (M4)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  it("mistake pass: restoring a parent brings back the sub-tasks deleted with it, and only those", async () => {
++    const user = await createTestUser("task-restore@example.com");
++    const project = await createTestProject(user.id);
++    const { task: parent } = await postTask(user, { projectId: project.id, title: "Parent" });
++    const { task: childA } = await postTask(user, { projectId: project.id, title: "Child A", parentTaskId: parent.id });
++    const { task: grandchild } = await postTask(user, { projectId: project.id, title: "Grandchild", parentTaskId: childA.id });
++    const { task: childB } = await postTask(user, { projectId: project.id, title: "Child B", parentTaskId: parent.id });
++
++    // Child B is deleted on its own, first -- a deliberate, separate delete.
++    expect((await tasksHandler(asUser(user, { method: "DELETE", url: `${TASKS}?id=${childB.id}` }))).status).toBe(200);
++    // Then the parent goes, taking A and the grandchild with it.
++    expect((await tasksHandler(asUser(user, { method: "DELETE", url: `${TASKS}?id=${parent.id}` }))).status).toBe(200);
++    expect(await listTasks(user, project.id)).toEqual([]);
++
++    let trash = await getTrash(user, project.id);
++    expect(trash.items.filter((i: any) => i.entity_type === "task").map((i: any) => i.id).sort())
++      .toEqual([parent.id, childA.id, grandchild.id, childB.id].sort());
++
++    const restore = await patchTask(user, { id: parent.id, restore: true });
++    expect(restore.status).toBe(200);
++
++    // The whole subtree the delete took is back; B is not -- it was
++    // deleted on purpose, separately, and stays in Trash.
++    const tasks = await listTasks(user, project.id);
++    expect(tasks.map((t: any) => t.id).sort()).toEqual([parent.id, childA.id, grandchild.id].sort());
++    const restoredChild = tasks.find((t: any) => t.id === childA.id);
++    expect(restoredChild.parent_task_id).toBe(parent.id);
++    trash = await getTrash(user, project.id);
++    expect(trash.items.filter((i: any) => i.entity_type === "task").map((i: any) => i.id)).toEqual([childB.id]);
++
++    // Emptying the trash now removes only B; nothing live is stranded.
++    const emptied = await emptyTrash(user, project.id);
++    expect((await jsonBody<any>(emptied)).deleted).toBe(1);
++    expect((await listTasks(user, project.id)).map((t: any) => t.id).sort())
++      .toEqual([parent.id, childA.id, grandchild.id].sort());
++    const rows = await db().sql`SELECT id FROM tasks WHERE id = ${childB.id}`;
++    expect(rows).toHaveLength(0);
++  });
++});
++
++describe("correction paths wave 2: task fields clear and re-parent (M5)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
++  const daysAhead = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
++  const getToday = async (user: { cookie: string }, projectId: string) =>
++    jsonBody<any>(await todayHandler(asUser(user, { method: "GET", url: `https://tasketra.com/api/today?projectId=${projectId}` })));
++
++  it("mistake pass: a wrong due date drives overdue; clearing the date, start, owner and notes takes them back out", async () => {
++    const user = await createTestUser("task-clear@example.com");
++    const project = await createTestProject(user.id);
++    const { task } = await postTask(user, {
++      projectId: project.id, title: "Dated task",
++      startDate: daysAgo(5), dueDate: daysAgo(3), ownerName: "Sam", description: "Some notes",
++    });
++
++    let today = await getToday(user, project.id);
++    expect(today.overdueTasks.map((t: any) => t.id)).toEqual([task.id]);
++    expect(today.datedTaskCount).toBe(1);
++
++    // Clear the due date: overdue and the dated count follow at once.
++    const clearedDue = await patchTask(user, { id: task.id, dueDate: null });
++    expect(clearedDue.status).toBe(200);
++    expect((await jsonBody<any>(clearedDue)).task.due_date).toBeNull();
++    today = await getToday(user, project.id);
++    expect(today.overdueTasks).toEqual([]);
++    expect(today.datedTaskCount).toBe(0);
++
++    // Clear the rest.
++    const cleared = await patchTask(user, { id: task.id, startDate: null, ownerName: null, description: null });
++    expect(cleared.status).toBe(200);
++    const clearedTask = (await jsonBody<any>(cleared)).task;
++    expect(clearedTask.start_date).toBeNull();
++    expect(clearedTask.owner_name).toBeNull();
++    expect(clearedTask.description).toBeNull();
++
++    // Setting works again, and a patch that doesn't mention the fields
++    // leaves them exactly as they are.
++    const set = await patchTask(user, { id: task.id, dueDate: daysAhead(10), ownerName: "Priya" });
++    expect(set.status).toBe(200);
++    const renamed = await patchTask(user, { id: task.id, title: "Renamed task" });
++    const renamedTask = (await jsonBody<any>(renamed)).task;
++    expect(String(renamedTask.due_date).slice(0, 10)).toBe(daysAhead(10));
++    expect(renamedTask.owner_name).toBe("Priya");
++  });
++
++  it("re-parenting: a task moves under another parent and back out; cycles and foreign parents are rejected", async () => {
++    const user = await createTestUser("task-reparent@example.com");
++    const project = await createTestProject(user.id);
++    const otherProject = await createTestProject(user.id, "Other Project");
++    const { task: p1 } = await postTask(user, { projectId: project.id, title: "Parent one" });
++    const { task: p2 } = await postTask(user, { projectId: project.id, title: "Parent two" });
++    const { task: child } = await postTask(user, { projectId: project.id, title: "Child", parentTaskId: p1.id });
++    const { task: foreign } = await postTask(user, { projectId: otherProject.id, title: "Foreign task" });
++
++    const moved = await patchTask(user, { id: child.id, parentTaskId: p2.id });
++    expect(moved.status).toBe(200);
++    expect((await jsonBody<any>(moved)).task.parent_task_id).toBe(p2.id);
++
++    const unparented = await patchTask(user, { id: child.id, parentTaskId: null });
++    expect(unparented.status).toBe(200);
++    expect((await jsonBody<any>(unparented)).task.parent_task_id).toBeNull();
++
++    // A task can't be its own parent, can't move under its own sub-task,
++    // and can't take a parent from another project.
++    expect((await patchTask(user, { id: p1.id, parentTaskId: p1.id })).status).toBe(400);
++    await patchTask(user, { id: child.id, parentTaskId: p1.id });
++    expect((await patchTask(user, { id: p1.id, parentTaskId: child.id })).status).toBe(400);
++    expect((await patchTask(user, { id: child.id, parentTaskId: foreign.id })).status).toBe(400);
++
++    const tasks = await listTasks(user, project.id);
++    expect(tasks.find((t: any) => t.id === child.id).parent_task_id).toBe(p1.id);
++    expect(tasks.find((t: any) => t.id === p1.id).parent_task_id).toBeNull();
++  });
++});
++
++describe("correction paths wave 2: decision edit (M1)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  it("mistake pass: a decision with a typo is edited in place and the same public link shows the fix", async () => {
++    const owner = await createTestUser("dec-edit@example.com");
++    const project = await createTestProject(owner.id);
++    const s1 = await makeStakeholder(owner, project.id, "Sponsor One");
++    const s2 = await makeStakeholder(owner, project.id, "Sponsor Two");
++    const decision = await makeDecision(owner, project.id, {
++      title: "Decison on the vendor", context: "Pick one",
++      options: ["Alpha", "Beta", "Gamma"], deadline: "2026-12-20",
++      stakeholderIds: [s1.id], ownerStakeholderId: s1.id,
++    });
++    const token = decision.public_token;
++
++    expect((await respond(token, "Alpha", "Responder One")).status).toBe(201);
++
++    const edit = await patchDecision(owner, {
++      id: decision.id, action: "edit",
++      title: "Decision on the vendor", context: "Pick one, please",
++      options: ["Alpha", "Beta", "Delta"], deadline: null,
++      stakeholderIds: [s2.id], ownerStakeholderId: s2.id,
++    });
++    expect(edit.status).toBe(200);
++
++    // The same token serves the corrected decision -- the link never moved.
++    const pub = await publicGet(token);
++    expect(pub.decision.title).toBe("Decision on the vendor");
++    expect(pub.decision.context).toBe("Pick one, please");
++    expect(pub.decision.options).toEqual(["Alpha", "Beta", "Delta"]);
++    expect(pub.decision.deadline).toBeNull();
++
++    const [d] = await listDecisions(owner, project.id);
++    expect(d.title).toBe("Decision on the vendor");
++    expect(d.recipients.map((r: any) => r.id)).toEqual([s2.id]);
++    expect(d.owner_stakeholder_id).toBe(s2.id);
++    // The response collected before the edit is still there.
++    expect(d.records).toHaveLength(1);
++    expect(d.records[0].chosen_option).toBe("Alpha");
++  });
++
++  it("an option with a response can't be removed or renamed; an unresponded one can", async () => {
++    const owner = await createTestUser("dec-freeze@example.com");
++    const project = await createTestProject(owner.id);
++    const decision = await makeDecision(owner, project.id, { options: ["Yes", "No", "Maybe"] });
++    expect((await respond(decision.public_token, "Yes", "Responder One")).status).toBe(201);
++
++    const removeUsed = await patchDecision(owner, { id: decision.id, action: "edit", options: ["No", "Maybe"] });
++    expect(removeUsed.status).toBe(400);
++    expect((await jsonBody<any>(removeUsed)).error).toContain("Yes");
++
++    const renameUsed = await patchDecision(owner, { id: decision.id, action: "edit", options: ["Yes please", "No", "Maybe"] });
++    expect(renameUsed.status).toBe(400);
++    expect((await jsonBody<any>(renameUsed)).error).toContain("Yes");
++
++    const removeUnused = await patchDecision(owner, { id: decision.id, action: "edit", options: ["Yes", "No"] });
++    expect(removeUnused.status).toBe(200);
++    const [d] = await listDecisions(owner, project.id);
++    expect(d.options).toEqual(["Yes", "No"]);
++    expect(d.records).toHaveLength(1);
++  });
++
++  it("editing a resolved decision returns 409", async () => {
++    const owner = await createTestUser("dec-resolved@example.com");
++    const project = await createTestProject(owner.id);
++    const decision = await makeDecision(owner, project.id);
++    expect((await respond(decision.public_token, "Nov 20", "Sponsor One")).status).toBe(201);
++    const [d] = await listDecisions(owner, project.id);
++    expect((await patchDecision(owner, { id: decision.id, action: "confirm", recordId: d.records[0].id })).status).toBe(200);
++
++    const edit = await patchDecision(owner, { id: decision.id, action: "edit", title: "Too late" });
++    expect(edit.status).toBe(409);
++    expect((await jsonBody<any>(edit)).error).toContain("Reopen");
++  });
++});
++
++describe("correction paths wave 2: response removal and reopen (M2)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  it("mistake pass: a duplicate response is removed and stops counting everywhere", async () => {
++    const owner = await createTestUser("dec-dup@example.com");
++    const stranger = await createTestUser("dec-dup-stranger@example.com");
++    const project = await createTestProject(owner.id);
++    const decision = await makeDecision(owner, project.id);
++
++    // The same person answers twice -- the classic stray record.
++    expect((await respond(decision.public_token, "Nov 20", "Sponsor One")).status).toBe(201);
++    expect((await respond(decision.public_token, "Nov 20", "Sponsor One")).status).toBe(201);
++
++    let [d] = await listDecisions(owner, project.id);
++    expect(d.records).toHaveLength(2);
++    const firstRecordId = d.records[0].id;
++    const feed = await jsonBody<any>(await feedHandler(asUser(owner, { method: "GET", url: `https://tasketra.com/api/feed?projectId=${project.id}` })));
++    expect(feed.feed.filter((i: any) => i.type === "decision_record")).toHaveLength(2);
++
++    // Someone without project access can't remove it.
++    const strangerTry = await decisionsHandler(asUser(stranger, {
++      method: "DELETE", url: `${DECISIONS}?id=${decision.id}&recordId=${d.records[1].id}`,
++    }));
++    expect(strangerTry.status).toBe(404);
++
++    const remove = await decisionsHandler(asUser(owner, {
++      method: "DELETE", url: `${DECISIONS}?id=${decision.id}&recordId=${d.records[1].id}`,
++    }));
++    expect(remove.status).toBe(200);
++
++    [d] = await listDecisions(owner, project.id);
++    expect(d.records).toHaveLength(1);
++    expect(d.records[0].id).toBe(firstRecordId);
++    const feedAfter = await jsonBody<any>(await feedHandler(asUser(owner, { method: "GET", url: `https://tasketra.com/api/feed?projectId=${project.id}` })));
++    expect(feedAfter.feed.filter((i: any) => i.type === "decision_record")).toHaveLength(1);
++
++    // Soft, not gone: the row survives with deleted_at set.
++    const rows = await db().sql`SELECT deleted_at FROM decision_records WHERE decision_request_id = ${decision.id}`;
++    expect(rows).toHaveLength(2);
++    expect(rows.filter((r: any) => r.deleted_at !== null)).toHaveLength(1);
++  });
++
++  it("a confirmed outcome can be reopened: status, confirmation, and the public page all go back", async () => {
++    const owner = await createTestUser("dec-reopen@example.com");
++    const project = await createTestProject(owner.id);
++    const decision = await makeDecision(owner, project.id);
++    expect((await respond(decision.public_token, "Nov 27", "Stakeholder Two")).status).toBe(201);
++    let [d] = await listDecisions(owner, project.id);
++    const recordId = d.records[0].id;
++    expect((await patchDecision(owner, { id: decision.id, action: "confirm", recordId })).status).toBe(200);
++
++    let pub = await publicGet(decision.public_token);
++    expect(pub.decision.status).toBe("resolved");
++    expect(pub.record.chosen_option).toBe("Nov 27");
++    expect((await respond(decision.public_token, "Nov 20", "Latecomer")).status).toBe(409);
++
++    // While resolved, the confirmed response can't be removed either.
++    const removeWhileResolved = await decisionsHandler(asUser(owner, {
++      method: "DELETE", url: `${DECISIONS}?id=${decision.id}&recordId=${recordId}`,
++    }));
++    expect(removeWhileResolved.status).toBe(409);
++
++    const reopen = await patchDecision(owner, { id: decision.id, action: "reopen" });
++    expect(reopen.status).toBe(200);
++
++    [d] = await listDecisions(owner, project.id);
++    expect(d.status).toBe("open");
++    expect(d.chosen_option).toBeNull();
++    // The previously confirmed record is a normal response again (A-5).
++    expect(d.records).toHaveLength(1);
++    expect(d.records[0].id).toBe(recordId);
++    expect(d.records[0].confirmed_at).toBeNull();
++
++    pub = await publicGet(decision.public_token);
++    expect(pub.decision.status).toBe("open");
++    expect(pub.record).toBeNull();
++    // And the link accepts responses again.
++    expect((await respond(decision.public_token, "Nov 20", "Latecomer")).status).toBe(201);
++
++    // Reopening an already-open decision is a conflict, not a no-op.
++    expect((await patchDecision(owner, { id: decision.id, action: "reopen" })).status).toBe(409);
++  });
++});
++
++describe("correction paths wave 2: set-or-clear rider (roadmap, risks, issues)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  it("risk mitigation can be set, cleared with an explicit null, and left alone", async () => {
++    const user = await createTestUser("rider-risk@example.com");
++    const project = await createTestProject(user.id);
++    const created = await risksHandler(asUser(user, {
++      method: "POST", url: "https://tasketra.com/api/risks",
++      body: { projectId: project.id, title: "Vendor slips", mitigation: "Plan B" },
++    }));
++    expect(created.status).toBe(201);
++    const { risk } = await jsonBody<any>(created);
++    expect(risk.mitigation).toBe("Plan B");
++
++    const patch = (body: unknown) => risksHandler(asUser(user, { method: "PATCH", url: "https://tasketra.com/api/risks", body }));
++    const cleared = await patch({ id: risk.id, mitigation: null });
++    expect(cleared.status).toBe(200);
++    expect((await jsonBody<any>(cleared)).risk.mitigation).toBeNull();
++
++    const set = await patch({ id: risk.id, mitigation: "Plan C" });
++    expect((await jsonBody<any>(set)).risk.mitigation).toBe("Plan C");
++
++    const untouched = await patch({ id: risk.id, status: "monitoring" });
++    expect((await jsonBody<any>(untouched)).risk.mitigation).toBe("Plan C");
++  });
++
++  it("issue resolution can be set, cleared with an explicit null, and left alone", async () => {
++    const user = await createTestUser("rider-issue@example.com");
++    const project = await createTestProject(user.id);
++    const created = await issuesHandler(asUser(user, {
++      method: "POST", url: "https://tasketra.com/api/issues",
++      body: { projectId: project.id, title: "Access blocked" },
++    }));
++    expect(created.status).toBe(201);
++    const { issue } = await jsonBody<any>(created);
++
++    const patch = (body: unknown) => issuesHandler(asUser(user, { method: "PATCH", url: "https://tasketra.com/api/issues", body }));
++    const set = await patch({ id: issue.id, resolution: "Fixed by IT" });
++    expect((await jsonBody<any>(set)).issue.resolution).toBe("Fixed by IT");
++
++    const cleared = await patch({ id: issue.id, resolution: null });
++    expect(cleared.status).toBe(200);
++    expect((await jsonBody<any>(cleared)).issue.resolution).toBeNull();
++
++    const reset = await patch({ id: issue.id, resolution: "Reopened and refixed" });
++    expect((await jsonBody<any>(reset)).issue.resolution).toBe("Reopened and refixed");
++    const untouched = await patch({ id: issue.id, severity: "high" });
++    expect((await jsonBody<any>(untouched)).issue.resolution).toBe("Reopened and refixed");
++  });
++
++  it("roadmap swimlane can be changed, cleared back to the default lane, and left alone", async () => {
++    const user = await createTestUser("rider-roadmap@example.com");
++    const project = await createTestProject(user.id);
++    const created = await roadmapHandler(asUser(user, {
++      method: "POST", url: "https://tasketra.com/api/roadmap",
++      body: { projectId: project.id, type: "milestone", title: "Beta launch", swimlane: "Delivery" },
++    }));
++    expect(created.status).toBe(201);
++    const { item } = await jsonBody<any>(created);
++    expect(item.swimlane).toBe("Delivery");
++
++    const patch = (body: unknown) => roadmapHandler(asUser(user, { method: "PATCH", url: "https://tasketra.com/api/roadmap", body }));
++    // The swimlane column is NOT NULL DEFAULT 'General': clearing means
++    // returning to the default lane, not a NULL.
++    const cleared = await patch({ id: item.id, swimlane: null });
++    expect(cleared.status).toBe(200);
++    expect((await jsonBody<any>(cleared)).item.swimlane).toBe("General");
++
++    const set = await patch({ id: item.id, swimlane: "Ops" });
++    expect((await jsonBody<any>(set)).item.swimlane).toBe("Ops");
++
++    const untouched = await patch({ id: item.id, title: "Beta launch v2" });
++    expect((await jsonBody<any>(untouched)).item.swimlane).toBe("Ops");
++  });
++});
+diff --git a/netlify/functions/admin-project-view.mts b/netlify/functions/admin-project-view.mts
+index 4410496..c35a535 100644
+--- a/netlify/functions/admin-project-view.mts
++++ b/netlify/functions/admin-project-view.mts
+@@ -163,10 +163,11 @@ export default withSentry(async (req: Request) => {
+           SELECT r.chosen_option, r.responder_name, r.responded_at
+           FROM decision_records r
+           WHERE r.decision_request_id = dr.id
++            AND r.deleted_at IS NULL
+             AND (r.confirmed_at IS NOT NULL
+                  OR (dr.status = 'resolved' AND NOT EXISTS (
+                        SELECT 1 FROM decision_records c
+-                       WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
++                       WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
+           ORDER BY r.confirmed_at DESC NULLS LAST, r.responded_at DESC
+           LIMIT 1
+         ) rec ON true
+diff --git a/netlify/functions/charter-approval.mts b/netlify/functions/charter-approval.mts
+index 8d4d12c..6d531fa 100644
+--- a/netlify/functions/charter-approval.mts
++++ b/netlify/functions/charter-approval.mts
+@@ -24,10 +24,11 @@ async function readApproval(database: ReturnType<typeof db>, projectId: string)
+     -- v151: join only the OUTCOME record (confirmed, or a pre-v151 single
+     -- record) -- responses that merely collected must not read as approval.
+     LEFT JOIN decision_records rec ON rec.decision_request_id = dr.id
++      AND rec.deleted_at IS NULL
+       AND (rec.confirmed_at IS NOT NULL
+            OR (dr.status = 'resolved' AND NOT EXISTS (
+                  SELECT 1 FROM decision_records c
+-                 WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
++                 WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
+     WHERE p.id = ${projectId}
+   `;
+   if (!row) return null;
+diff --git a/netlify/functions/decision-public.mts b/netlify/functions/decision-public.mts
+index 28b548a..ae29b39 100644
+--- a/netlify/functions/decision-public.mts
++++ b/netlify/functions/decision-public.mts
+@@ -57,10 +57,12 @@ export default withSentry(async (req: Request) => {
+         SELECT chosen_option, responder_name, responded_at, confirmed_at
+         FROM decision_records rec
+         WHERE rec.decision_request_id = ${row.id}
++          AND rec.deleted_at IS NULL
+           AND (rec.confirmed_at IS NOT NULL
+                OR NOT EXISTS (SELECT 1 FROM decision_records c
+                               WHERE c.decision_request_id = rec.decision_request_id
+-                                AND c.confirmed_at IS NOT NULL))
++                                AND c.confirmed_at IS NOT NULL
++                                AND c.deleted_at IS NULL))
+         ORDER BY rec.confirmed_at DESC NULLS LAST, rec.responded_at DESC
+         LIMIT 1
+       `;
+diff --git a/netlify/functions/decisions.mts b/netlify/functions/decisions.mts
+index 21c04ea..aec2028 100644
+--- a/netlify/functions/decisions.mts
++++ b/netlify/functions/decisions.mts
+@@ -4,13 +4,20 @@ import { db } from "../lib/db.ts";
+ import { getUserIdFromRequest } from "../lib/auth.ts";
+ import { hasProjectAccess } from "../lib/ownership.ts";
+ import { json } from "../lib/http.ts";
+-import { logActivity } from "../lib/activity.ts";
++import { logActivity, diffSummary } from "../lib/activity.ts";
+ import { withSentry } from "../lib/sentry.ts";
+ 
+-// Decisions don't get a general edit endpoint: once a decision has been sent
+-// (or answered) via its public link, retroactively changing the title or
+-// options gets semantically messy. Delete/restore is supported like every
+-// other entity; editing is deliberately out of scope for now.
++// Decisions were write-once until wave 2 of the correction-paths work
++// (M1/M2): a typo meant delete-and-recreate, a new public link, and any
++// responses discarded. Now an OPEN request can be edited in place (PATCH
++// action "edit" -- the public token never changes), a stray or duplicate
++// response can be removed while the request is open (DELETE with a
++// recordId -- soft delete, see the migration), and a resolved request can
++// be reopened (PATCH action "reopen"), which clears the confirmation and
++// makes it editable and answerable again. The one hard rule the edit
++// carries: an option whose text already has a live response cannot be
++// removed or renamed, because responses store the chosen option as text --
++// every collected response must keep pointing at a real ballot choice.
+ //
+ // v151 (Part D, Option 1): public responses COLLECT as responses -- they no
+ // longer resolve the request. The owner confirms one response as the
+@@ -49,7 +56,7 @@ export default withSentry(async (req: Request) => {
+               'responded_at', rec.responded_at, 'confirmed_at', rec.confirmed_at
+             ) ORDER BY rec.responded_at ASC)
+              FROM decision_records rec
+-             WHERE rec.decision_request_id = dr.id),
++             WHERE rec.decision_request_id = dr.id AND rec.deleted_at IS NULL),
+           '[]'
+         ) AS records,
+         COALESCE(
+@@ -64,10 +71,11 @@ export default withSentry(async (req: Request) => {
+         SELECT rec.chosen_option, rec.responder_name, rec.responded_at, rec.confirmed_at
+         FROM decision_records rec
+         WHERE rec.decision_request_id = dr.id
++          AND rec.deleted_at IS NULL
+           AND (rec.confirmed_at IS NOT NULL
+                OR (dr.status = 'resolved' AND NOT EXISTS (
+                      SELECT 1 FROM decision_records c
+-                     WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
++                     WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
+         ORDER BY rec.confirmed_at DESC NULLS LAST, rec.responded_at DESC
+         LIMIT 1
+       ) outcome ON true
+@@ -127,7 +135,7 @@ export default withSentry(async (req: Request) => {
+     const body = await req.json().catch(() => null) as any;
+     const id = body?.id;
+     if (!id) return json({ error: "id required" }, { status: 400 });
+-    const [existing] = await database.sql`SELECT project_id, title, status, options, deleted_at FROM decision_requests WHERE id = ${id}`;
++    const [existing] = await database.sql`SELECT project_id, title, context, options, deadline, status, owner_stakeholder_id, deleted_at FROM decision_requests WHERE id = ${id}`;
+     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
+       return json({ error: "Not found" }, { status: 404 });
+     }
+@@ -146,7 +154,7 @@ export default withSentry(async (req: Request) => {
+       if (body?.recordId) {
+         const [record] = await database.sql`
+           SELECT id, chosen_option FROM decision_records
+-          WHERE id = ${body.recordId} AND decision_request_id = ${id}
++          WHERE id = ${body.recordId} AND decision_request_id = ${id} AND deleted_at IS NULL
+         `;
+         if (!record) return json({ error: "That response was not found." }, { status: 404 });
+         await database.sql`UPDATE decision_records SET confirmed_at = now() WHERE id = ${record.id}`;
+@@ -176,6 +184,139 @@ export default withSentry(async (req: Request) => {
+       return json({ ok: true });
+     }
+ 
++    // Wave 2 (M1): edit an OPEN request in place -- title, context,
++    // options, deadline, recipients, owner. The public token never
++    // changes, so the link already sent out keeps working and shows the
++    // edit live. A resolved request must be reopened first (below).
++    if (body?.action === "edit") {
++      if (existing.deleted_at) return json({ error: "Not found" }, { status: 404 });
++      if (existing.status === "resolved") {
++        return json({ error: "Reopen this decision before editing it." }, { status: 409 });
++      }
++
++      let nextTitle = existing.title as string;
++      if ("title" in body) {
++        nextTitle = (typeof body.title === "string" ? body.title : "").trim();
++        if (!nextTitle) return json({ error: "A title is required." }, { status: 400 });
++      }
++
++      let nextOptions: string[] = existing.options ?? [];
++      if ("options" in body) {
++        nextOptions = Array.isArray(body.options)
++          ? body.options.map((o: unknown) => (typeof o === "string" ? o.trim() : "")).filter(Boolean)
++          : [];
++        if (nextOptions.length < 2) {
++          return json({ error: "At least two options are required." }, { status: 400 });
++        }
++        // Option freeze: responses store the chosen option as text, so an
++        // option that already has a live response cannot be removed or
++        // renamed -- the response would point at a choice that no longer
++        // exists. Options nobody picked can change freely.
++        const removed = (existing.options ?? []).filter((o: string) => !nextOptions.includes(o));
++        if (removed.length) {
++          const responded = await database.sql`
++            SELECT DISTINCT chosen_option FROM decision_records
++            WHERE decision_request_id = ${id} AND deleted_at IS NULL
++          `;
++          const respondedOptions = new Set(responded.map((r: any) => r.chosen_option));
++          const frozen = removed.find((o: string) => respondedOptions.has(o));
++          if (frozen) {
++            return json({ error: `"${frozen}" already has a response, so it can't be removed or renamed. Remove that response first, or keep the option.` }, { status: 400 });
++          }
++        }
++      }
++
++      const nextContext = "context" in body ? (body.context || null) : existing.context;
++      const nextDeadline = "deadline" in body ? (body.deadline || null) : existing.deadline;
++
++      let nextOwnerId = existing.owner_stakeholder_id as string | null;
++      if ("ownerStakeholderId" in body) {
++        nextOwnerId = body.ownerStakeholderId || null;
++        if (nextOwnerId) {
++          const [owner] = await database.sql`
++            SELECT project_id FROM stakeholders WHERE id = ${nextOwnerId} AND deleted_at IS NULL
++          `;
++          if (!owner || owner.project_id !== existing.project_id) {
++            return json({ error: "Stakeholder not found in this project." }, { status: 400 });
++          }
++        }
++      }
++
++      await database.sql`
++        UPDATE decision_requests SET
++          title = ${nextTitle}, context = ${nextContext}, options = ${JSON.stringify(nextOptions)},
++          deadline = ${nextDeadline}, owner_stakeholder_id = ${nextOwnerId}
++        WHERE id = ${id}
++      `;
++
++      // Recipients are replaced wholesale, like the create form's Send-to
++      // list. Responses already collected from someone no longer listed
++      // are records and stay (removing a response is the DELETE below).
++      let recipientsChanged = false;
++      if (Array.isArray(body?.stakeholderIds)) {
++        const current = await database.sql`
++          SELECT stakeholder_id FROM decision_request_recipients WHERE decision_request_id = ${id}
++        `;
++        const currentIds = current.map((r: any) => r.stakeholder_id).sort();
++        const nextIds = [...body.stakeholderIds].sort();
++        recipientsChanged = JSON.stringify(currentIds) !== JSON.stringify(nextIds);
++        if (recipientsChanged) {
++          await database.sql`DELETE FROM decision_request_recipients WHERE decision_request_id = ${id}`;
++          for (const stakeholderId of body.stakeholderIds) {
++            await database.sql`
++              INSERT INTO decision_request_recipients (decision_request_id, stakeholder_id)
++              VALUES (${id}, ${stakeholderId})
++            `;
++          }
++        }
++      }
++
++      const watched = diffSummary(
++        { title: existing.title, context: existing.context, deadline: existing.deadline },
++        {
++          title: "title" in body ? nextTitle : undefined,
++          context: "context" in body ? nextContext : undefined,
++          deadline: "deadline" in body ? nextDeadline : undefined,
++        },
++        [
++          { key: "title", label: "title" },
++          { key: "context", label: "context" },
++          { key: "deadline", label: "deadline" },
++        ]
++      );
++      const extras: string[] = [];
++      if (JSON.stringify(existing.options ?? []) !== JSON.stringify(nextOptions)) extras.push("options updated");
++      if (recipientsChanged) extras.push("recipients updated");
++      if (nextOwnerId !== existing.owner_stakeholder_id) extras.push("owner updated");
++      const parts = [watched !== "details updated" ? watched : null, ...extras].filter(Boolean);
++      await logActivity(database, {
++        projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: nextTitle,
++        action: "updated", summary: parts.length ? parts.join("; ") : "details updated",
++      });
++      return json({ ok: true });
++    }
++
++    // Wave 2 (M2): reopen a resolved request. The confirmation is cleared
++    // (the confirmed record returns to being an ordinary response -- it is
++    // NOT removed; the responder really made it) and the request goes back
++    // to open under the same public link, answerable and editable again.
++    if (body?.action === "reopen") {
++      if (existing.deleted_at) return json({ error: "Not found" }, { status: 404 });
++      if (existing.status !== "resolved") {
++        return json({ error: "This decision is still open." }, { status: 409 });
++      }
++      await database.sql`
++        UPDATE decision_records SET confirmed_at = NULL
++        WHERE decision_request_id = ${id} AND confirmed_at IS NOT NULL
++      `;
++      await database.sql`UPDATE decision_requests SET status = 'open' WHERE id = ${id}`;
++      await logActivity(database, {
++        projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title,
++        action: "updated", summary: "Decision reopened: the confirmed outcome was cleared",
++      });
++      return json({ ok: true });
++    }
++
+     // v175: "Stop sharing." The owner rotates the public token: the old
+     // link dies immediately and the decision gets a fresh one, the same
+     // one-action revoke-and-regenerate the share_links system uses. A
+@@ -200,10 +341,37 @@ export default withSentry(async (req: Request) => {
+   if (req.method === "DELETE") {
+     const id = url.searchParams.get("id");
+     if (!id) return json({ error: "id required" }, { status: 400 });
+-    const [existing] = await database.sql`SELECT project_id, title FROM decision_requests WHERE id = ${id}`;
++    const [existing] = await database.sql`SELECT project_id, title, status, deleted_at FROM decision_requests WHERE id = ${id}`;
+     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
+       return json({ error: "Not found" }, { status: 404 });
+     }
++
++    // Wave 2 (M2): with a recordId, this deletes ONE response, not the
++    // decision -- the fix for a stray click or a duplicate response. Only
++    // while the request is open: a confirmed record exists only on a
++    // resolved request, so a confirmation can never be deleted out from
++    // under the outcome (reopen first, then remove). Soft delete: the row
++    // survives for the record, every reader excludes it, it does not go
++    // to Trash, and the removal is activity-logged with who answered what.
++    const recordId = url.searchParams.get("recordId");
++    if (recordId) {
++      if (existing.deleted_at) return json({ error: "Not found" }, { status: 404 });
++      if (existing.status !== "open") {
++        return json({ error: "Responses can only be removed while the decision is open. Reopen it first." }, { status: 409 });
++      }
++      const [record] = await database.sql`
++        SELECT id, chosen_option, responder_name FROM decision_records
++        WHERE id = ${recordId} AND decision_request_id = ${id} AND deleted_at IS NULL
++      `;
++      if (!record) return json({ error: "That response was not found." }, { status: 404 });
++      await database.sql`UPDATE decision_records SET deleted_at = now() WHERE id = ${recordId}`;
++      await logActivity(database, {
++        projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title,
++        action: "updated", summary: `Response removed: ${record.responder_name} answered "${record.chosen_option}"`,
++      });
++      return json({ ok: true });
++    }
++
+     await database.sql`UPDATE decision_requests SET deleted_at = now() WHERE id = ${id}`;
+     await logActivity(database, { projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title, action: "deleted" });
+     return json({ ok: true });
+diff --git a/netlify/functions/feed.mts b/netlify/functions/feed.mts
+index 1d777ac..7c825fb 100644
+--- a/netlify/functions/feed.mts
++++ b/netlify/functions/feed.mts
+@@ -43,7 +43,7 @@ export default withSentry(async (req: Request) => {
+       jsonb_build_object('chosenOption', rec.chosen_option, 'responderName', rec.responder_name) AS meta, NULL AS health
+     FROM decision_records rec
+     JOIN decision_requests dr ON dr.id = rec.decision_request_id
+-    WHERE dr.project_id = ${projectId} AND dr.deleted_at IS NULL
++    WHERE dr.project_id = ${projectId} AND dr.deleted_at IS NULL AND rec.deleted_at IS NULL
+ 
+     UNION ALL
+ 
+diff --git a/netlify/functions/issues.mts b/netlify/functions/issues.mts
+index 4724381..848bd21 100644
+--- a/netlify/functions/issues.mts
++++ b/netlify/functions/issues.mts
+@@ -84,6 +84,13 @@ export default withSentry(async (req: Request) => {
+       return json({ error: "Invalid severity." }, { status: 400 });
+     }
+ 
++    // Wave 2 (M5 rider): resolution is set-or-clear -- an explicit null
++    // clears it, a value sets it, an absent key leaves it alone. The
++    // COALESCE it used before made null mean "keep", so a resolution,
++    // once typed, could never be removed.
++    const hasResolution = "resolution" in body;
++    const nextResolution: string | null = hasResolution ? (body.resolution ?? null) : null;
++
+     const [issue] = await database.sql`
+       UPDATE issues SET
+         title = COALESCE(${body.title ?? null}, title),
+@@ -91,7 +98,7 @@ export default withSentry(async (req: Request) => {
+         severity = COALESCE(${body.severity ?? null}, severity),
+         status = COALESCE(${body.status ?? null}, status),
+         owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
+-        resolution = COALESCE(${body.resolution ?? null}, resolution),
++        resolution = CASE WHEN ${hasResolution} THEN ${nextResolution} ELSE resolution END,
+         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
+         updated_at = now()
+       WHERE id = ${id}
+@@ -100,7 +107,7 @@ export default withSentry(async (req: Request) => {
+ 
+     const summary = diffSummary(existing, {
+       title: body.title, description: body.description, severity: body.severity,
+-      status: body.status, owner_name: body.ownerName, resolution: body.resolution,
++      status: body.status, owner_name: body.ownerName, resolution: hasResolution ? nextResolution : undefined,
+     }, ISSUE_FIELDS);
+     await logActivity(database, { projectId: existing.project_id, entityType: "issue", entityId: id, entityTitle: issue.title, action: "updated", summary });
+ 
+diff --git a/netlify/functions/key-results.mts b/netlify/functions/key-results.mts
+index 0ce773f..981c55e 100644
+--- a/netlify/functions/key-results.mts
++++ b/netlify/functions/key-results.mts
+@@ -70,6 +70,17 @@ export default withSentry(async (req: Request) => {
+     const objective = await loadObjectiveForAccess(database, existing.objective_id, userId);
+     if (!objective) return json({ error: "Not found" }, { status: 404 });
+ 
++    // Wave 2 (M3): restore from Trash, the same { restore: true } branch
++    // every other register's PATCH carries. loadObjectiveForAccess above
++    // requires the objective to be live, which matches the Trash listing:
++    // a key result only sits in Trash under a live objective (one deleted
++    // with its objective returns via the objective's own restore).
++    if (body.restore) {
++      await database.sql`UPDATE key_results SET deleted_at = NULL WHERE id = ${id}`;
++      await logActivity(database, { projectId: objective.project_id, entityType: "key_result", entityId: id, entityTitle: `${objective.title}: ${existing.title}`, action: "restored" });
++      return json({ ok: true });
++    }
++
+     if (body.metricType && !VALID_METRIC_TYPES.includes(body.metricType)) {
+       return json({ error: "Invalid metric type." }, { status: 400 });
+     }
+diff --git a/netlify/functions/notifications.mts b/netlify/functions/notifications.mts
+index fbc575a..5b66591 100644
+--- a/netlify/functions/notifications.mts
++++ b/netlify/functions/notifications.mts
+@@ -71,7 +71,7 @@ export default withSentry(async (req: Request) => {
+     FROM decision_records rec
+     JOIN decision_requests dr ON dr.id = rec.decision_request_id
+     JOIN projects p ON p.id = dr.project_id
+-    WHERE dr.deleted_at IS NULL AND p.deleted_at IS NULL
++    WHERE dr.deleted_at IS NULL AND p.deleted_at IS NULL AND rec.deleted_at IS NULL
+       AND rec.responded_at > now() - ${WINDOW}::interval
+       AND (
+         p.owner_id = ${userId}
+diff --git a/netlify/functions/risks.mts b/netlify/functions/risks.mts
+index a345412..b503e5b 100644
+--- a/netlify/functions/risks.mts
++++ b/netlify/functions/risks.mts
+@@ -145,6 +145,13 @@ export default withSentry(async (req: Request) => {
+     // the same request); present-and-null clears the scores and leaves the
+     // bands to the body's band fields, if any; absent leaves both alone, so
+     // a status-only patch never disturbs them.
++    // Wave 2 (M5 rider): mitigation is set-or-clear -- an explicit null
++    // clears it, a value sets it, an absent key leaves it alone. The
++    // COALESCE it used before made null mean "keep", so a mitigation,
++    // once typed, could never be removed.
++    const hasMitigation = "mitigation" in body;
++    const nextMitigation: string | null = hasMitigation ? (body.mitigation ?? null) : null;
++
+     const parsedScores = parseScores(body);
+     if ("error" in parsedScores) return json({ error: parsedScores.error }, { status: 400 });
+     const hasScores = parsedScores.present;
+@@ -161,7 +168,7 @@ export default withSentry(async (req: Request) => {
+         impact = COALESCE(${effImpact}, impact),
+         probability_score = CASE WHEN ${hasScores} THEN ${nextProbabilityScore} ELSE probability_score END,
+         impact_score = CASE WHEN ${hasScores} THEN ${nextImpactScore} ELSE impact_score END,
+-        mitigation = COALESCE(${body.mitigation ?? null}, mitigation),
++        mitigation = CASE WHEN ${hasMitigation} THEN ${nextMitigation} ELSE mitigation END,
+         owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
+         status = COALESCE(${body.status ?? null}, status),
+         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
+@@ -175,7 +182,7 @@ export default withSentry(async (req: Request) => {
+       impact: effImpact ?? undefined,
+       probability_score: hasScores ? nextProbabilityScore : undefined,
+       impact_score: hasScores ? nextImpactScore : undefined,
+-      mitigation: body.mitigation, owner_name: body.ownerName, status: body.status,
++      mitigation: hasMitigation ? nextMitigation : undefined, owner_name: body.ownerName, status: body.status,
+     }, RISK_FIELDS);
+     await logActivity(database, { projectId: existing.project_id, entityType: "risk", entityId: id, entityTitle: risk.title, action: "updated", summary });
+ 
+diff --git a/netlify/functions/roadmap.mts b/netlify/functions/roadmap.mts
+index 60f0c68..4504fb6 100644
+--- a/netlify/functions/roadmap.mts
++++ b/netlify/functions/roadmap.mts
+@@ -97,12 +97,19 @@ export default withSentry(async (req: Request) => {
+     const hasStartDate = "startDate" in body;
+     const hasEndDate = "endDate" in body;
+     const hasDescription = "description" in body;
++    // Wave 2 (M5 rider): swimlane is set-or-clear like the dates. The
++    // column is NOT NULL DEFAULT 'General', so "cleared" means back to
++    // the default lane -- an explicit null (or an empty string) lands on
++    // 'General' instead of silently keeping the old lane, which is what
++    // the COALESCE here did before.
++    const hasSwimlane = "swimlane" in body;
++    const nextSwimlane: string | null = hasSwimlane ? (body.swimlane?.trim() || null) : null;
+ 
+     const [item] = await database.sql`
+       UPDATE roadmap_items SET
+         title = COALESCE(${body.title?.trim() || null}, title),
+         type = COALESCE(${body.type ?? null}, type),
+-        swimlane = COALESCE(${body.swimlane?.trim() || null}, swimlane),
++        swimlane = CASE WHEN ${hasSwimlane} THEN COALESCE(${nextSwimlane}, 'General') ELSE swimlane END,
+         status = COALESCE(${body.status ?? null}, status),
+         description = CASE WHEN ${hasDescription} THEN ${hasDescription ? (body.description || null) : null} ELSE description END,
+         start_date = CASE WHEN ${hasStartDate} THEN ${hasStartDate ? (body.startDate || null) : null} ELSE start_date END,
+@@ -113,7 +120,7 @@ export default withSentry(async (req: Request) => {
+     `;
+ 
+     const summary = diffSummary(existing, {
+-      title: body.title, type: body.type, swimlane: body.swimlane,
++      title: body.title, type: body.type, swimlane: hasSwimlane ? (nextSwimlane ?? "General") : undefined,
+       start_date: hasStartDate ? body.startDate : undefined,
+       end_date: hasEndDate ? body.endDate : undefined,
+       status: body.status,
+diff --git a/netlify/functions/stage-gate.mts b/netlify/functions/stage-gate.mts
+index 6c4ae1e..0cab00c 100644
+--- a/netlify/functions/stage-gate.mts
++++ b/netlify/functions/stage-gate.mts
+@@ -24,10 +24,11 @@ async function readGate(database: ReturnType<typeof db>, projectId: string) {
+     -- v151: join only the OUTCOME record (confirmed, or a pre-v151 single
+     -- record) -- responses that merely collected must not read as approval.
+     LEFT JOIN decision_records rec ON rec.decision_request_id = dr.id
++      AND rec.deleted_at IS NULL
+       AND (rec.confirmed_at IS NOT NULL
+            OR (dr.status = 'resolved' AND NOT EXISTS (
+                  SELECT 1 FROM decision_records c
+-                 WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
++                 WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
+     WHERE p.id = ${projectId}
+   `;
+   const ref = row ? parseGateRef(row.stage_gate) : null;
+diff --git a/netlify/functions/tasks.mts b/netlify/functions/tasks.mts
+index 6c48352..9518ea0 100644
+--- a/netlify/functions/tasks.mts
++++ b/netlify/functions/tasks.mts
+@@ -125,7 +125,29 @@ export default withSentry(async (req: Request) => {
+     }
+ 
+     if (body.restore) {
+-      await database.sql`UPDATE tasks SET deleted_at = NULL WHERE id = ${id}`;
++      // Wave 2 (M4): restore brings back what the delete took -- the task
++      // plus exactly the descendants deleted with it. One delete stamps a
++      // single transaction timestamp on the whole subtree, so the rows to
++      // revive are the subtree rows whose deleted_at equals this task's
++      // own. A sub-task deleted individually earlier carries an earlier
++      // timestamp and stays in Trash. The comparison happens in SQL (the
++      // subquery reads this task's stored deleted_at) so no timestamp ever
++      // round-trips through JS, where it would lose precision. The CTE
++      // walks the whole subtree regardless of state, like the delete's;
++      // the timestamp filter picks the rows. Restoring a live task matches
++      // nothing (its deleted_at is NULL, and NULL never equals NULL here).
++      await database.sql`
++        UPDATE tasks SET deleted_at = NULL
++        WHERE id IN (
++          WITH RECURSIVE d AS (
++            SELECT id, deleted_at FROM tasks WHERE id = ${id}
++            UNION ALL
++            SELECT t.id, t.deleted_at FROM tasks t JOIN d ON t.parent_task_id = d.id
++          )
++          SELECT id FROM d
++          WHERE d.deleted_at = (SELECT t0.deleted_at FROM tasks t0 WHERE t0.id = ${id})
++        )
++      `;
+       await logActivity(database, { projectId: existing.project_id, entityType: "task", entityId: id, entityTitle: existing.title, action: "restored" });
+       return json({ ok: true });
+     }
+@@ -142,11 +164,28 @@ export default withSentry(async (req: Request) => {
+       return json({ error: "Invalid priority." }, { status: 400 });
+     }
+ 
+-    if (body.parentTaskId) {
+-      if (body.parentTaskId === id) {
++    // Wave 2 (M5): start_date, due_date, owner_name, description and
++    // parent_task_id join phase/stakeholder/priority in the set-or-clear
++    // family (v162): a value sets the field, an explicit null clears it,
++    // and leaving the key out changes nothing. The COALESCE these fields
++    // used before made null mean "keep", so a date or owner, once set,
++    // could never be removed -- and a task could never be un-parented.
++    const hasStartDate = "startDate" in body;
++    const nextStartDate: string | null = hasStartDate ? (body.startDate || null) : null;
++    const hasDueDate = "dueDate" in body;
++    const nextDueDate: string | null = hasDueDate ? (body.dueDate || null) : null;
++    const hasOwnerName = "ownerName" in body;
++    const nextOwnerName: string | null = hasOwnerName ? (body.ownerName || null) : null;
++    const hasDescription = "description" in body;
++    const nextDescription: string | null = hasDescription ? (body.description || null) : null;
++    const hasParent = "parentTaskId" in body;
++    const nextParentId: string | null = hasParent ? (body.parentTaskId || null) : null;
++
++    if (nextParentId) {
++      if (nextParentId === id) {
+         return json({ error: "A task can't be its own sub-task." }, { status: 400 });
+       }
+-      const [parent] = await database.sql`SELECT project_id FROM tasks WHERE id = ${body.parentTaskId}`;
++      const [parent] = await database.sql`SELECT project_id FROM tasks WHERE id = ${nextParentId}`;
+       if (!parent || parent.project_id !== existing.project_id) {
+         return json({ error: "Parent task not found in this project." }, { status: 400 });
+       }
+@@ -155,7 +194,7 @@ export default withSentry(async (req: Request) => {
+       const allTasks = await database.sql`
+         SELECT id, parent_task_id FROM tasks WHERE project_id = ${existing.project_id} AND deleted_at IS NULL
+       ` as unknown as { id: string; parent_task_id: string | null }[];
+-      if (findDescendantIds(allTasks, id).has(body.parentTaskId)) {
++      if (findDescendantIds(allTasks, id).has(nextParentId)) {
+         return json({ error: "Can't move a task under one of its own sub-tasks." }, { status: 400 });
+       }
+     }
+@@ -185,12 +224,12 @@ export default withSentry(async (req: Request) => {
+     const [task] = await database.sql`
+       UPDATE tasks SET
+         title = COALESCE(${body.title ?? null}, title),
+-        description = COALESCE(${body.description ?? null}, description),
++        description = CASE WHEN ${hasDescription} THEN ${nextDescription} ELSE description END,
+         status = COALESCE(${body.status ?? null}, status),
+-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
+-        start_date = COALESCE(${body.startDate ?? null}, start_date),
+-        due_date = COALESCE(${body.dueDate ?? null}, due_date),
+-        parent_task_id = COALESCE(${body.parentTaskId ?? null}, parent_task_id),
++        owner_name = CASE WHEN ${hasOwnerName} THEN ${nextOwnerName} ELSE owner_name END,
++        start_date = CASE WHEN ${hasStartDate} THEN ${nextStartDate} ELSE start_date END,
++        due_date = CASE WHEN ${hasDueDate} THEN ${nextDueDate} ELSE due_date END,
++        parent_task_id = CASE WHEN ${hasParent} THEN ${nextParentId}::uuid ELSE parent_task_id END,
+         roadmap_item_id = CASE WHEN ${hasPhase} THEN ${nextPhaseId}::uuid ELSE roadmap_item_id END,
+         stakeholder_id = CASE WHEN ${hasStakeholder} THEN ${nextStakeholderId}::uuid ELSE stakeholder_id END,
+         priority = CASE WHEN ${hasPriority} THEN ${nextPriority}::text ELSE priority END,
+@@ -200,8 +239,11 @@ export default withSentry(async (req: Request) => {
+     `;
+ 
+     const summary = diffSummary(existing, {
+-      title: body.title, status: body.status, owner_name: body.ownerName,
+-      start_date: body.startDate, due_date: body.dueDate, description: body.description,
++      title: body.title, status: body.status,
++      owner_name: hasOwnerName ? nextOwnerName : undefined,
++      start_date: hasStartDate ? nextStartDate : undefined,
++      due_date: hasDueDate ? nextDueDate : undefined,
++      description: hasDescription ? nextDescription : undefined,
+       priority: hasPriority ? nextPriority : undefined,
+     }, TASK_FIELDS);
+     await logActivity(database, { projectId: existing.project_id, entityType: "task", entityId: id, entityTitle: task.title, action: "updated", summary });
+@@ -237,16 +279,20 @@ export default withSentry(async (req: Request) => {
+     // This recursive CTE implements the same "walk down from id" contract as
+     // findDescendantIds (lib/taskTree.ts, unit tested), kept as raw SQL here
+     // since it's a single proven bulk UPDATE rather than a row-by-row loop.
++    // Wave 2 (M4): only rows not already deleted are stamped. A sub-task
++    // deleted individually earlier keeps its own earlier timestamp, which
++    // is what lets restore tell "deleted with this parent" apart from
++    // "deleted on its own, before" (see the restore branch in PATCH).
+     await database.sql`
+       UPDATE tasks SET deleted_at = now()
+-      WHERE id = ${id} OR id IN (
++      WHERE deleted_at IS NULL AND (id = ${id} OR id IN (
+         WITH RECURSIVE d AS (
+           SELECT id FROM tasks WHERE parent_task_id = ${id}
+           UNION ALL
+           SELECT t.id FROM tasks t JOIN d ON t.parent_task_id = d.id
+         )
+         SELECT id FROM d
+-      )
++      ))
+     `;
+     await logActivity(database, { projectId: existing.project_id, entityType: "task", entityId: id, entityTitle: existing.title, action: "deleted" });
+     return json({ ok: true });
+diff --git a/netlify/functions/trash.mts b/netlify/functions/trash.mts
+index d6b5270..3e7d9bf 100644
+--- a/netlify/functions/trash.mts
++++ b/netlify/functions/trash.mts
+@@ -12,6 +12,16 @@ import { documentsStore } from "../lib/blobs.ts";
+ // DELETE empties the trash: every soft-deleted row in the project is
+ // permanently removed (child rows cascade, links null out, per the schema),
+ // and trashed documents lose their stored file as well.
++//
++// Wave 2 (M3): key results join the trash. They have no project_id of their
++// own -- they reach their project through their objective -- so the list,
++// the count, and the purge all join through objectives. A key result is
++// listed (and counted) only while its objective is live: one deleted with
++// its objective belongs to the objective's row and returns with it. The
++// purge still removes every soft-deleted key result in the project,
++// including those under a trashed objective (the objective purge's cascade
++// would take them anyway; doing it explicitly keeps the result the same
++// regardless of statement order).
+ 
+ export default withSentry(async (req: Request) => {
+   const userId = await getUserIdFromRequest(req);
+@@ -46,6 +56,7 @@ export default withSentry(async (req: Request) => {
+         (SELECT COUNT(*) FROM comm_plan_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+         (SELECT COUNT(*) FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+         (SELECT COUNT(*) FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
++        (SELECT COUNT(*) FROM key_results kr JOIN objectives o ON o.id = kr.objective_id WHERE o.project_id = ${projectId} AND kr.deleted_at IS NOT NULL AND o.deleted_at IS NULL) +
+         (SELECT COUNT(*) FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+         (SELECT COUNT(*) FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL)
+         AS total
+@@ -70,6 +81,7 @@ export default withSentry(async (req: Request) => {
+     await database.sql`DELETE FROM procurement_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+     await database.sql`DELETE FROM comm_plan_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+     await database.sql`DELETE FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
++    await database.sql`DELETE FROM key_results kr USING objectives o WHERE kr.objective_id = o.id AND o.project_id = ${projectId} AND kr.deleted_at IS NOT NULL`;
+     await database.sql`DELETE FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+     await database.sql`DELETE FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+     await database.sql`DELETE FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+@@ -130,6 +142,8 @@ export default withSentry(async (req: Request) => {
+     UNION ALL
+     SELECT 'objective' AS entity_type, id, title, deleted_at FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+     UNION ALL
++    SELECT 'key_result' AS entity_type, kr.id, kr.title, kr.deleted_at FROM key_results kr JOIN objectives o ON o.id = kr.objective_id WHERE o.project_id = ${projectId} AND kr.deleted_at IS NOT NULL AND o.deleted_at IS NULL
++    UNION ALL
+     SELECT 'cost_entry' AS entity_type, id, description AS title, deleted_at FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+     UNION ALL
+     SELECT 'status_update' AS entity_type, id, body AS title, deleted_at FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+diff --git a/netlify/functions/weekly-report.mts b/netlify/functions/weekly-report.mts
+index 746b1df..0b996d7 100644
+--- a/netlify/functions/weekly-report.mts
++++ b/netlify/functions/weekly-report.mts
+@@ -88,10 +88,11 @@ export default withSentry(async (req: Request) => {
+         AND COALESCE(rec.confirmed_at, rec.responded_at) >= now() - interval '7 days'
+         -- v151: only the OUTCOME record is a decision made (confirmed, or a
+         -- pre-v151 single record). Collected responses are not outcomes.
++        AND rec.deleted_at IS NULL
+         AND (rec.confirmed_at IS NOT NULL
+              OR (dr.status = 'resolved' AND NOT EXISTS (
+                    SELECT 1 FROM decision_records c
+-                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
++                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
+       ORDER BY COALESCE(rec.confirmed_at, rec.responded_at) DESC
+     `,
+     database.sql`
+@@ -117,10 +118,11 @@ export default withSentry(async (req: Request) => {
+       FROM projects p
+       LEFT JOIN decision_requests dr ON dr.id = p.charter_decision_id AND dr.deleted_at IS NULL
+       LEFT JOIN decision_records rec ON rec.decision_request_id = dr.id
++        AND rec.deleted_at IS NULL
+         AND (rec.confirmed_at IS NOT NULL
+              OR (dr.status = 'resolved' AND NOT EXISTS (
+                    SELECT 1 FROM decision_records c
+-                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
++                   WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
+       WHERE p.id = ${projectId}
+     `,
+     database.sql`SELECT budget_at_completion FROM projects WHERE id = ${projectId}`,
+diff --git a/src/__tests__/batchC.test.tsx b/src/__tests__/batchC.test.tsx
+index cc2c235..811e532 100644
+--- a/src/__tests__/batchC.test.tsx
++++ b/src/__tests__/batchC.test.tsx
+@@ -69,7 +69,7 @@ const projectHome = Object.values(sources)[0] as string;
+ describe("row actions pattern (static)", () => {
+   it("only the single-action rows keep an inline Delete link", () => {
+     const inline = [...projectHome.matchAll(/<button className="btn-link btn-link-danger"[^>]*onClick=\{\(\) => (\w+)\(/g)].map((m) => m[1]).sort();
+-    expect(inline).toEqual(["remove", "removeDecision", "removeDocument", "removeMeeting"]);
++    expect(inline).toEqual(["remove", "removeDecision", "removeDocument", "removeMeeting", "removeResponse"]);
+   });
+   it("the converted rows put Delete in a labelled row menu", () => {
+     for (const fn of ["removeAssumption", "removeDependency", "removeObjective", "removeKeyResult", "removeStakeholder", "removeChangeRequest", "removeLesson"]) {
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 0758131..dbdc98a 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -664,7 +664,7 @@ export type FeedItem = {
+ };
+ 
+ export type TrashItem = {
+-  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "cost_entry" | "status_update";
++  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "cost_entry" | "status_update";
+   id: string;
+   title: string;
+   deleted_at: string;
+@@ -1393,6 +1393,27 @@ export const api = {
+       method: "PATCH",
+       body: JSON.stringify({ id, action: "rotate-share" }),
+     }),
++  // Wave 2 (M1): edit an open decision in place -- the public token never
++  // changes. deadline/ownerStakeholderId accept an explicit null to clear.
++  updateDecision: (
++    id: string,
++    patch: { title?: string; context?: string | null; options?: string[]; deadline?: string | null; stakeholderIds?: string[]; ownerStakeholderId?: string | null }
++  ) =>
++    request<{ ok: true }>("/decisions", {
++      method: "PATCH",
++      body: JSON.stringify({ id, action: "edit", ...patch }),
++    }),
++  // Wave 2 (M2): reopen a decided decision -- clears the confirmed outcome
++  // and makes it answerable and editable again under the same link.
++  reopenDecision: (id: string) =>
++    request<{ ok: true }>("/decisions", {
++      method: "PATCH",
++      body: JSON.stringify({ id, action: "reopen" }),
++    }),
++  // Wave 2 (M2): remove one response from an open decision (a stray click
++  // or a duplicate). Soft delete server-side; the decision itself stays.
++  deleteDecisionRecord: (id: string, recordId: string) =>
++    request<{ ok: true }>(`/decisions?id=${id}&recordId=${recordId}`, { method: "DELETE" }),
+ 
+   listIssues: (projectId: string) => request<{ issues: Issue[] }>(`/issues?projectId=${projectId}`),
+   createIssue: (projectId: string, title: string, description?: string, severity?: Issue["severity"], ownerName?: string, status?: Issue["status"]) =>
+@@ -1454,7 +1475,7 @@ export const api = {
+       change_request: "/change-requests", lesson: "/lessons", meeting: "/meetings", document: "/documents",
+       roadmap_item: "/roadmap", quality_item: "/quality", procurement_item: "/procurement",
+       comm_plan_item: "/communications", compliance_item: "/compliance", objective: "/objectives",
+-      cost_entry: "/budget", status_update: "/status-updates",
++      key_result: "/key-results", cost_entry: "/budget", status_update: "/status-updates",
+     };
+     return request<{ ok: true }>(path[entityType], { method: "PATCH", body: JSON.stringify({ id, restore: true }) });
+   },
+@@ -1724,7 +1745,7 @@ export const api = {
+   ) => request<{ item: RoadmapItem }>("/roadmap", { method: "POST", body: JSON.stringify({ projectId, ...item }) }),
+   updateRoadmapItem: (
+     id: string,
+-    patch: { type?: RoadmapItemType; title?: string; description?: string; swimlane?: string; startDate?: string | null; endDate?: string | null; status?: RoadmapItem["status"] }
++    patch: { type?: RoadmapItemType; title?: string; description?: string; swimlane?: string | null; startDate?: string | null; endDate?: string | null; status?: RoadmapItem["status"] }
+   ) => request<{ item: RoadmapItem }>("/roadmap", { method: "PATCH", body: JSON.stringify({ id, ...patch }) }),
+   deleteRoadmapItem: (id: string) => request<{ ok: true }>(`/roadmap?id=${id}`, { method: "DELETE" }),
+ 
+diff --git a/src/lib/whatsNewData.ts b/src/lib/whatsNewData.ts
+index 3cb08e0..8403d85 100644
+--- a/src/lib/whatsNewData.ts
++++ b/src/lib/whatsNewData.ts
+@@ -9,6 +9,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body:
+ // about; skip pure bug fixes and internal refactors that don't change what
+ // they can do.
+ export const CHANGES: ChangeEntry[] = [
++  {
++    version: "v181",
++    date: "Nov 30, 2026",
++    title: "More mistakes you can fix: decisions, key results, and task dates.",
++    body: "The fix-it coverage that reached logged costs and check-ins now extends to the rest of the record. A decision request can be edited while it is still open: fix a typo in the title or an option, move or clear the deadline, or change who it was sent to, and the link your stakeholders already have keeps working and shows the edit. If you confirm the wrong outcome, a decided decision can be reopened, which clears the confirmation and lets it collect responses again; and a stray or duplicate response on an open decision can be removed. Deleted key results now land in Trash like everything else, ready to restore, instead of vanishing, and restoring a task from Trash brings back the sub-tasks that were deleted with it. In the task drawer, a start date, due date or owner can now be cleared instead of only changed, and a task can be moved under a different parent, or out from under one.",
++  },
+   {
+     version: "v180",
+     date: "Nov 30, 2026",
+diff --git a/src/pages/ProjectHome.tsx b/src/pages/ProjectHome.tsx
+index 6bc235b..42afb41 100644
+--- a/src/pages/ProjectHome.tsx
++++ b/src/pages/ProjectHome.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useState, useRef, Fragment } from "react";
+ import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
+-import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
++import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type DecisionRecord, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
+ import { RowActionsMenu } from "../components/RowActionsMenu";
+ import { ShareBox } from "../components/ShareBox";
+ import { QuickAddForm } from "../components/QuickAddForm";
+@@ -1274,7 +1274,7 @@ function TrashTab({ projectId }: { projectId: string }) {
+     <div>
+       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 16 }}>
+         <p className="muted" style={{ margin: 0 }}>
+-          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, roadmap items, logged costs, and check-ins land here. Restore them any time, or empty the trash to delete them for good.
++          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, roadmap items, logged costs, check-ins, and key results land here. Restore them any time, or empty the trash to delete them for good.
+         </p>
+         {!loading && items.length > 0 && (
+           <button className="btn btn-danger" type="button" disabled={emptying} onClick={emptyTrash} style={{ flexShrink: 0 }}>
+@@ -1407,6 +1407,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
+   const [editStart, setEditStart] = useState("");
+   const [editDue, setEditDue] = useState("");
+   const [editDescription, setEditDescription] = useState("");
++  const [editParent, setEditParent] = useState("");
+   const [loading, setLoading] = useState(true);
+   const [error, setError] = useState("");
+   // Sort (remembered in this browser only) and which groups are open. All
+@@ -1540,6 +1541,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
+     setEditStart((t.start_date || "").slice(0, 10));
+     setEditDue((t.due_date || "").slice(0, 10));
+     setEditDescription(t.description || "");
++    setEditParent(t.parent_task_id || "");
+     setEditPhase(t.roadmap_item_id || "");
+     setEditPriority(t.priority || "");
+     setEditStakeholder(t.stakeholder_id || "");
+@@ -1558,10 +1560,16 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
+     const phaseChanged = editPhase !== (taskById.get(drawerTaskId)?.roadmap_item_id || "");
+     const priorityChanged = editPriority !== (taskById.get(drawerTaskId)?.priority || "");
+     const stakeholderChanged = editStakeholder !== (taskById.get(drawerTaskId)?.stakeholder_id || "");
++    const parentChanged = editParent !== (taskById.get(drawerTaskId)?.parent_task_id || "");
+     await api.updateTask(drawerTaskId, {
+-      title: editTitle.trim(), owner_name: editOwner || undefined,
+-      start_date: editStart || undefined, due_date: editDue || undefined,
+-      description: editDescription || undefined,
++      // Wave 2 (M5): emptied fields now send an explicit null so the
++      // server clears them -- before, they were dropped from the request
++      // and the old date/owner/notes silently stayed.
++      title: editTitle.trim(), owner_name: editOwner || null,
++      start_date: editStart || null, due_date: editDue || null,
++      description: editDescription || null,
++      // Only sent when it changed, like the phase link below.
++      ...(parentChanged ? { parent_task_id: editParent || null } : {}),
+       ...(phaseChanged ? { roadmap_item_id: editPhase || null } : {}),
+       // Only sent when it changed, so saving other fields never touches it.
+       ...(priorityChanged ? { priority: (editPriority || null) as Task["priority"] } : {}),
+@@ -1595,6 +1603,36 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
+   }
+   const taskGroupList = groupTasks(tasks, sortBy);
+   const drawerTask = drawerTaskId ? taskById.get(drawerTaskId) || null : null;
++  // Wave 2 (M5): the Parent picker's options -- every other task except
++  // this task's own descendants, which the server would reject as a cycle
++  // anyway (it re-checks; this just keeps the impossible choices out of
++  // the list).
++  const drawerDescendantIds = (() => {
++    const found = new Set<string>();
++    if (!drawerTaskId) return found;
++    const children = new Map<string, string[]>();
++    for (const t of tasks) {
++      if (t.parent_task_id) {
++        const list = children.get(t.parent_task_id) ?? [];
++        list.push(t.id);
++        children.set(t.parent_task_id, list);
++      }
++    }
++    const queue = [drawerTaskId];
++    while (queue.length) {
++      const cur = queue.pop()!;
++      for (const childId of children.get(cur) ?? []) {
++        if (!found.has(childId)) {
++          found.add(childId);
++          queue.push(childId);
++        }
++      }
++    }
++    return found;
++  })();
++  const parentOptions = drawerTaskId
++    ? tasks.filter((t) => t.id !== drawerTaskId && !drawerDescendantIds.has(t.id))
++    : [];
+   // A task's "blocked by" list -- risks/issues that named this task via the
+   // Blocks-tasks control in their own drawer. Linking only happens from the
+   // risk/issue side; this is a read-only (but unlinkable) reflection of it.
+@@ -1956,6 +1994,15 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
+                 </p>
+               </div>
+             )}
++            <div className="drawer-field">
++              <label htmlFor="f-task-parent">Parent task</label>
++              <select id="f-task-parent" value={editParent} onChange={(e) => setEditParent(e.target.value)}>
++                <option value="">No parent</option>
++                {parentOptions.map((t) => (
++                  <option key={t.id} value={t.id}>{t.title}</option>
++                ))}
++              </select>
++            </div>
+             <div className="drawer-field">
+               <label htmlFor="f-projecthome-1322">Notes</label>
+               <textarea id="f-projecthome-1322"
+@@ -2247,7 +2294,8 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
+     await api.updateIssue(drawerIssueId, {
+       title: editTitle.trim(), description: editDescription || undefined,
+       severity: editSeverity, owner_name: editOwner || undefined,
+-      resolution: editResolution || undefined,
++      // Wave 2 (M5 rider): an emptied resolution clears it (explicit null).
++      resolution: editResolution || null,
+     } as any);
+     closeDrawer();
+     load();
+@@ -2665,7 +2713,8 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
+       title: editTitle.trim(), description: editDescription || undefined,
+       probability_score: editProbabilityScore === "" ? null : Number(editProbabilityScore),
+       impact_score: editImpactScore === "" ? null : Number(editImpactScore),
+-      mitigation: editMitigation || undefined, owner_name: editOwner || undefined,
++      // Wave 2 (M5 rider): an emptied mitigation clears it (explicit null).
++      mitigation: editMitigation || null, owner_name: editOwner || undefined,
+     } as any);
+     closeDrawer();
+     load();
+@@ -5014,7 +5063,9 @@ function RoadmapTab({ projectId, isOwner, showBudget }: { projectId: string; isO
+     await api.updateRoadmapItem(id, {
+       type: editType,
+       title: editTitle.trim(),
+-      swimlane: editSwimlane.trim() || "General",
++      // Wave 2 (M5 rider): an emptied swimlane sends null; the server puts
++      // the item back in the default "General" lane.
++      swimlane: editSwimlane.trim() || null,
+       startDate: editStart || null,
+       endDate: editEnd || null,
+       status: editStatus,
+@@ -6066,6 +6117,16 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+   const [copiedId, setCopiedId] = useState<string | null>(null);
+   const [nudgedId, setNudgedId] = useState<string | null>(null);
+   const [ownOption, setOwnOption] = useState<Record<string, string>>({});
++  // Wave 2 (M1/M2): the in-place edit of an open decision -- the create
++  // form's fields, prefilled -- plus reopen and per-response removal.
++  const [editingId, setEditingId] = useState<string | null>(null);
++  const [editTitle, setEditTitle] = useState("");
++  const [editContext, setEditContext] = useState("");
++  const [editOptions, setEditOptions] = useState("");
++  const [editDeadline, setEditDeadline] = useState("");
++  const [editRecipients, setEditRecipients] = useState<string[]>([]);
++  const [editOwner, setEditOwner] = useState("");
++  const [editError, setEditError] = useState("");
+   const [loading, setLoading] = useState(true);
+   const [error, setError] = useState("");
+ 
+@@ -6203,12 +6264,138 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+     load();
+   }
+ 
++  // Wave 2 (M1): open the edit form prefilled from the decision. The
++  // public link is untouched by an edit -- that is the point of having one.
++  function startEditDecision(d: Decision) {
++    setEditingId(d.id);
++    setEditTitle(d.title);
++    setEditContext(d.context || "");
++    setEditOptions((d.options ?? []).join(", "));
++    setEditDeadline((d.deadline || "").slice(0, 10));
++    setEditRecipients((d.recipients ?? []).map((r) => r.id));
++    setEditOwner(d.owner_stakeholder_id || "");
++    setEditError("");
++  }
++
++  async function saveEditDecision(d: Decision) {
++    const opts = editOptions.split(",").map((o) => o.trim()).filter(Boolean);
++    if (!editTitle.trim()) {
++      setEditError("A title is required.");
++      return;
++    }
++    if (opts.length < 2) {
++      setEditError("Add at least two options, separated by commas.");
++      return;
++    }
++    setEditError("");
++    try {
++      await api.updateDecision(d.id, {
++        title: editTitle.trim(),
++        context: editContext.trim() || null,
++        options: opts,
++        deadline: editDeadline || null,
++        stakeholderIds: editRecipients,
++        ownerStakeholderId: editOwner || null,
++      });
++      setEditingId(null);
++      announce("Decision updated.");
++      noteProjectChanged(projectId);
++      load();
++    } catch (err: any) {
++      // The server's plain messages land here -- e.g. an option that
++      // already has a response can't be removed or renamed.
++      setEditError(err.message || "Couldn't save those changes. Try again.");
++    }
++  }
++
++  // Wave 2 (M2): reopen a decided decision. The confirm says exactly what
++  // happens: the confirmed outcome is cleared and the same link accepts
++  // responses again.
++  async function reopenDecision(d: Decision) {
++    if (!(await confirmDialog("Reopen this decision? The confirmed outcome will be cleared, the response stays as a normal response, and the decision will accept responses again at the same link.", "Reopen decision"))) return;
++    try {
++      await api.reopenDecision(d.id);
++      announce("Decision reopened.");
++      noteProjectChanged(projectId);
++      load();
++    } catch {
++      setError("Could not reopen that decision. Try again.");
++    }
++  }
++
++  // Wave 2 (M2): remove one response from an open decision -- the fix for
++  // a stray click or a duplicate.
++  async function removeResponse(d: Decision, r: DecisionRecord) {
++    if (!(await confirmDialog(`Remove response from ${r.responder_name}? They answered "${r.chosen_option}". This takes it out of the responses and the count.`, "Remove response"))) return;
++    try {
++      await api.deleteDecisionRecord(d.id, r.id);
++      announce("Response removed.");
++      noteProjectChanged(projectId);
++      load();
++    } catch {
++      setError("Could not remove that response. Try again.");
++    }
++  }
++
++  // The edit form: the create form's exact fields, prefilled. Rendered in
++  // place of the decision's card while it is being edited.
++  const editDecisionForm = (d: Decision) => (
++    <AddForm className="stacked-form" onSubmit={(e) => { e.preventDefault(); saveEditDecision(d); }}>
++      <label htmlFor={`f-decision-edit-title-${d.id}`}>Title</label>
++      <input id={`f-decision-edit-title-${d.id}`} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} aria-required="true" autoFocus />
++      <label htmlFor={`f-decision-edit-context-${d.id}`}>Context</label>
++      <textarea id={`f-decision-edit-context-${d.id}`} value={editContext} onChange={(e) => setEditContext(e.target.value)} rows={3} />
++      <label htmlFor={`f-decision-edit-options-${d.id}`}>Options (comma separated)</label>
++      <input id={`f-decision-edit-options-${d.id}`} value={editOptions} onChange={(e) => { setEditOptions(e.target.value); if (editError) setEditError(""); }} aria-required="true" />
++      <p className="muted" style={{ fontSize: 13 }}>
++        An option that already has a response can't be removed or renamed -- remove that response first, or keep the option.
++      </p>
++      <label htmlFor={`f-decision-edit-deadline-${d.id}`}>Deadline (optional)</label>
++      <DateField id={`f-decision-edit-deadline-${d.id}`} value={editDeadline} onChange={setEditDeadline} />
++      <label>Send to</label>
++      <div className="checkbox-list">
++        {stakeholders.map((s) => (
++          <label key={s.id} className="checkbox-row">
++            <input
++              type="checkbox"
++              checked={editRecipients.includes(s.id)}
++              onChange={(e) => {
++                setEditRecipients((prev) =>
++                  e.target.checked ? [...prev, s.id] : prev.filter((id) => id !== s.id)
++                );
++              }}
++            />
++            {s.name}
++          </label>
++        ))}
++        {stakeholders.length === 0 && <p className="muted">Add stakeholders first to route this to someone.</p>}
++      </div>
++      <label htmlFor={`f-decision-edit-owner-${d.id}`}>Decision owner (optional)</label>
++      <select id={`f-decision-edit-owner-${d.id}`} value={editOwner} onChange={(e) => setEditOwner(e.target.value)}>
++        <option value="">No owner</option>
++        {stakeholders.map((s) => (
++          <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
++        ))}
++      </select>
++      <div>
++        <button className="btn btn-primary" type="submit">Save changes</button>{" "}
++        <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
++      </div>
++      {editError && <p className="form-error" role="alert">{editError}</p>}
++    </AddForm>
++  );
++
+   // v172 (Plan A): the list leads with what is still waiting; decided
+   // requests drop into a collapsed Decided group below it. decisionCard
+   // is the one card renderer both lists share.
+   const openDecisions = decisions.filter((d) => d.status === "open");
+   const decidedDecisions = decisions.filter((d) => d.status !== "open");
+   const decisionCard = (d: Decision) => (
++    editingId === d.id ? (
++      <div key={d.id} className={`decision-card ${d.status}`}>
++        {editDecisionForm(d)}
++      </div>
++    ) : (
+           <div key={d.id} className={`decision-card ${d.status}`}>
+             <div className="decision-card-head">
+               <h4>{d.title}</h4>
+@@ -6279,7 +6466,8 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+                       {(d.records ?? []).map((r) => (
+                         <li key={r.id}>
+                           <strong>{r.chosen_option}</strong> · {r.responder_name}{" "}
+-                          <button className="btn-link" type="button" onClick={() => confirmResponse(d, r.id)}>Confirm as the decision</button>
++                          <button className="btn-link" type="button" onClick={() => confirmResponse(d, r.id)}>Confirm as the decision</button>{" "}
++                          <button className="btn-link btn-link-danger" type="button" onClick={() => removeResponse(d, r)}>Remove</button>
+                         </li>
+                       ))}
+                     </ul>
+@@ -6333,9 +6521,15 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+               </div>
+             )}
+             <div className="row-actions" style={{ marginTop: 10 }}>
++              {d.status === "open" ? (
++                <button className="btn-link" type="button" onClick={() => startEditDecision(d)}>Edit</button>
++              ) : (
++                <button className="btn-link" type="button" onClick={() => reopenDecision(d)}>Reopen decision</button>
++              )}
+               <button className="btn-link btn-link-danger" type="button" onClick={() => removeDecision(d.id, d.title)}>Delete</button>
+             </div>
+           </div>
++    )
+   );
+ 
+   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
+diff --git a/src/pages/legal/Privacy.tsx b/src/pages/legal/Privacy.tsx
+index e14bca4..006105f 100644
+--- a/src/pages/legal/Privacy.tsx
++++ b/src/pages/legal/Privacy.tsx
+@@ -123,8 +123,8 @@ export default function Privacy() {
+       <h2>5. Data retention</h2>
+       <p>
+         We keep your account and project information for as long as your account is active. When you delete an
+-        item, it moves to a recoverable Trash for a limited period so you can undo mistakes, then it's permanently
+-        removed. When you delete your account, we delete your personal data from our live systems right away
++        item, it moves to a recoverable Trash so you can undo mistakes. Items stay in the Trash until you empty
++        it; emptying the Trash removes them permanently. When you delete your account, we delete your personal data from our live systems right away
+         (and no later than 30 days). Encrypted off-site backups are kept on a rolling schedule and are overwritten
+         within about 90 days, so a copy may remain in a backup until then. Some information may be retained
+         longer where we're required to by law or for legitimate business records (e.g., fraud prevention).

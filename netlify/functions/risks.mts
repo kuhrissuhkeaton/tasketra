@@ -145,6 +145,13 @@ export default withSentry(async (req: Request) => {
     // the same request); present-and-null clears the scores and leaves the
     // bands to the body's band fields, if any; absent leaves both alone, so
     // a status-only patch never disturbs them.
+    // Wave 2 (M5 rider): mitigation is set-or-clear -- an explicit null
+    // clears it, a value sets it, an absent key leaves it alone. The
+    // COALESCE it used before made null mean "keep", so a mitigation,
+    // once typed, could never be removed.
+    const hasMitigation = "mitigation" in body;
+    const nextMitigation: string | null = hasMitigation ? (body.mitigation ?? null) : null;
+
     const parsedScores = parseScores(body);
     if ("error" in parsedScores) return json({ error: parsedScores.error }, { status: 400 });
     const hasScores = parsedScores.present;
@@ -161,7 +168,7 @@ export default withSentry(async (req: Request) => {
         impact = COALESCE(${effImpact}, impact),
         probability_score = CASE WHEN ${hasScores} THEN ${nextProbabilityScore} ELSE probability_score END,
         impact_score = CASE WHEN ${hasScores} THEN ${nextImpactScore} ELSE impact_score END,
-        mitigation = COALESCE(${body.mitigation ?? null}, mitigation),
+        mitigation = CASE WHEN ${hasMitigation} THEN ${nextMitigation} ELSE mitigation END,
         owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
         status = COALESCE(${body.status ?? null}, status),
         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
@@ -175,7 +182,7 @@ export default withSentry(async (req: Request) => {
       impact: effImpact ?? undefined,
       probability_score: hasScores ? nextProbabilityScore : undefined,
       impact_score: hasScores ? nextImpactScore : undefined,
-      mitigation: body.mitigation, owner_name: body.ownerName, status: body.status,
+      mitigation: hasMitigation ? nextMitigation : undefined, owner_name: body.ownerName, status: body.status,
     }, RISK_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "risk", entityId: id, entityTitle: risk.title, action: "updated", summary });
 

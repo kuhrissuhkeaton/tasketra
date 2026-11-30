@@ -664,7 +664,7 @@ export type FeedItem = {
 };
 
 export type TrashItem = {
-  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "cost_entry" | "status_update";
+  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "cost_entry" | "status_update";
   id: string;
   title: string;
   deleted_at: string;
@@ -1393,6 +1393,27 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ id, action: "rotate-share" }),
     }),
+  // Wave 2 (M1): edit an open decision in place -- the public token never
+  // changes. deadline/ownerStakeholderId accept an explicit null to clear.
+  updateDecision: (
+    id: string,
+    patch: { title?: string; context?: string | null; options?: string[]; deadline?: string | null; stakeholderIds?: string[]; ownerStakeholderId?: string | null }
+  ) =>
+    request<{ ok: true }>("/decisions", {
+      method: "PATCH",
+      body: JSON.stringify({ id, action: "edit", ...patch }),
+    }),
+  // Wave 2 (M2): reopen a decided decision -- clears the confirmed outcome
+  // and makes it answerable and editable again under the same link.
+  reopenDecision: (id: string) =>
+    request<{ ok: true }>("/decisions", {
+      method: "PATCH",
+      body: JSON.stringify({ id, action: "reopen" }),
+    }),
+  // Wave 2 (M2): remove one response from an open decision (a stray click
+  // or a duplicate). Soft delete server-side; the decision itself stays.
+  deleteDecisionRecord: (id: string, recordId: string) =>
+    request<{ ok: true }>(`/decisions?id=${id}&recordId=${recordId}`, { method: "DELETE" }),
 
   listIssues: (projectId: string) => request<{ issues: Issue[] }>(`/issues?projectId=${projectId}`),
   createIssue: (projectId: string, title: string, description?: string, severity?: Issue["severity"], ownerName?: string, status?: Issue["status"]) =>
@@ -1454,7 +1475,7 @@ export const api = {
       change_request: "/change-requests", lesson: "/lessons", meeting: "/meetings", document: "/documents",
       roadmap_item: "/roadmap", quality_item: "/quality", procurement_item: "/procurement",
       comm_plan_item: "/communications", compliance_item: "/compliance", objective: "/objectives",
-      cost_entry: "/budget", status_update: "/status-updates",
+      key_result: "/key-results", cost_entry: "/budget", status_update: "/status-updates",
     };
     return request<{ ok: true }>(path[entityType], { method: "PATCH", body: JSON.stringify({ id, restore: true }) });
   },
@@ -1724,7 +1745,7 @@ export const api = {
   ) => request<{ item: RoadmapItem }>("/roadmap", { method: "POST", body: JSON.stringify({ projectId, ...item }) }),
   updateRoadmapItem: (
     id: string,
-    patch: { type?: RoadmapItemType; title?: string; description?: string; swimlane?: string; startDate?: string | null; endDate?: string | null; status?: RoadmapItem["status"] }
+    patch: { type?: RoadmapItemType; title?: string; description?: string; swimlane?: string | null; startDate?: string | null; endDate?: string | null; status?: RoadmapItem["status"] }
   ) => request<{ item: RoadmapItem }>("/roadmap", { method: "PATCH", body: JSON.stringify({ id, ...patch }) }),
   deleteRoadmapItem: (id: string) => request<{ ok: true }>(`/roadmap?id=${id}`, { method: "DELETE" }),
 

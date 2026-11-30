@@ -123,8 +123,8 @@ export default function Privacy() {
       <h2>5. Data retention</h2>
       <p>
         We keep your account and project information for as long as your account is active. When you delete an
-        item, it moves to a recoverable Trash for a limited period so you can undo mistakes, then it's permanently
-        removed. When you delete your account, we delete your personal data from our live systems right away
+        item, it moves to a recoverable Trash so you can undo mistakes. Items stay in the Trash until you empty
+        it; emptying the Trash removes them permanently. When you delete your account, we delete your personal data from our live systems right away
         (and no later than 30 days). Encrypted off-site backups are kept on a rolling schedule and are overwritten
         within about 90 days, so a copy may remain in a backup until then. Some information may be retained
         longer where we're required to by law or for legitimate business records (e.g., fraud prevention).

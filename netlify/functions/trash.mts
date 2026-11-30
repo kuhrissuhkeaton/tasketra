@@ -12,6 +12,16 @@ import { documentsStore } from "../lib/blobs.ts";
 // DELETE empties the trash: every soft-deleted row in the project is
 // permanently removed (child rows cascade, links null out, per the schema),
 // and trashed documents lose their stored file as well.
+//
+// Wave 2 (M3): key results join the trash. They have no project_id of their
+// own -- they reach their project through their objective -- so the list,
+// the count, and the purge all join through objectives. A key result is
+// listed (and counted) only while its objective is live: one deleted with
+// its objective belongs to the objective's row and returns with it. The
+// purge still removes every soft-deleted key result in the project,
+// including those under a trashed objective (the objective purge's cascade
+// would take them anyway; doing it explicitly keeps the result the same
+// regardless of statement order).
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
@@ -46,6 +56,7 @@ export default withSentry(async (req: Request) => {
         (SELECT COUNT(*) FROM comm_plan_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
         (SELECT COUNT(*) FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
         (SELECT COUNT(*) FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+        (SELECT COUNT(*) FROM key_results kr JOIN objectives o ON o.id = kr.objective_id WHERE o.project_id = ${projectId} AND kr.deleted_at IS NOT NULL AND o.deleted_at IS NULL) +
         (SELECT COUNT(*) FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
         (SELECT COUNT(*) FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL)
         AS total
@@ -70,6 +81,7 @@ export default withSentry(async (req: Request) => {
     await database.sql`DELETE FROM procurement_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
     await database.sql`DELETE FROM comm_plan_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
     await database.sql`DELETE FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+    await database.sql`DELETE FROM key_results kr USING objectives o WHERE kr.objective_id = o.id AND o.project_id = ${projectId} AND kr.deleted_at IS NOT NULL`;
     await database.sql`DELETE FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
     await database.sql`DELETE FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
     await database.sql`DELETE FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
@@ -129,6 +141,8 @@ export default withSentry(async (req: Request) => {
     SELECT 'compliance_item' AS entity_type, id, title, deleted_at FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
     UNION ALL
     SELECT 'objective' AS entity_type, id, title, deleted_at FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+    UNION ALL
+    SELECT 'key_result' AS entity_type, kr.id, kr.title, kr.deleted_at FROM key_results kr JOIN objectives o ON o.id = kr.objective_id WHERE o.project_id = ${projectId} AND kr.deleted_at IS NOT NULL AND o.deleted_at IS NULL
     UNION ALL
     SELECT 'cost_entry' AS entity_type, id, description AS title, deleted_at FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
     UNION ALL

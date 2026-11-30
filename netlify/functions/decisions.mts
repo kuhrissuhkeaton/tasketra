@@ -4,13 +4,20 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
-import { logActivity } from "../lib/activity.ts";
+import { logActivity, diffSummary } from "../lib/activity.ts";
 import { withSentry } from "../lib/sentry.ts";
 
-// Decisions don't get a general edit endpoint: once a decision has been sent
-// (or answered) via its public link, retroactively changing the title or
-// options gets semantically messy. Delete/restore is supported like every
-// other entity; editing is deliberately out of scope for now.
+// Decisions were write-once until wave 2 of the correction-paths work
+// (M1/M2): a typo meant delete-and-recreate, a new public link, and any
+// responses discarded. Now an OPEN request can be edited in place (PATCH
+// action "edit" -- the public token never changes), a stray or duplicate
+// response can be removed while the request is open (DELETE with a
+// recordId -- soft delete, see the migration), and a resolved request can
+// be reopened (PATCH action "reopen"), which clears the confirmation and
+// makes it editable and answerable again. The one hard rule the edit
+// carries: an option whose text already has a live response cannot be
+// removed or renamed, because responses store the chosen option as text --
+// every collected response must keep pointing at a real ballot choice.
 //
 // v151 (Part D, Option 1): public responses COLLECT as responses -- they no
 // longer resolve the request. The owner confirms one response as the
@@ -49,7 +56,7 @@ export default withSentry(async (req: Request) => {
               'responded_at', rec.responded_at, 'confirmed_at', rec.confirmed_at
             ) ORDER BY rec.responded_at ASC)
              FROM decision_records rec
-             WHERE rec.decision_request_id = dr.id),
+             WHERE rec.decision_request_id = dr.id AND rec.deleted_at IS NULL),
           '[]'
         ) AS records,
         COALESCE(
@@ -64,10 +71,11 @@ export default withSentry(async (req: Request) => {
         SELECT rec.chosen_option, rec.responder_name, rec.responded_at, rec.confirmed_at
         FROM decision_records rec
         WHERE rec.decision_request_id = dr.id
+          AND rec.deleted_at IS NULL
           AND (rec.confirmed_at IS NOT NULL
                OR (dr.status = 'resolved' AND NOT EXISTS (
                      SELECT 1 FROM decision_records c
-                     WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL)))
+                     WHERE c.decision_request_id = dr.id AND c.confirmed_at IS NOT NULL AND c.deleted_at IS NULL)))
         ORDER BY rec.confirmed_at DESC NULLS LAST, rec.responded_at DESC
         LIMIT 1
       ) outcome ON true
@@ -127,7 +135,7 @@ export default withSentry(async (req: Request) => {
     const body = await req.json().catch(() => null) as any;
     const id = body?.id;
     if (!id) return json({ error: "id required" }, { status: 400 });
-    const [existing] = await database.sql`SELECT project_id, title, status, options, deleted_at FROM decision_requests WHERE id = ${id}`;
+    const [existing] = await database.sql`SELECT project_id, title, context, options, deadline, status, owner_stakeholder_id, deleted_at FROM decision_requests WHERE id = ${id}`;
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
@@ -146,7 +154,7 @@ export default withSentry(async (req: Request) => {
       if (body?.recordId) {
         const [record] = await database.sql`
           SELECT id, chosen_option FROM decision_records
-          WHERE id = ${body.recordId} AND decision_request_id = ${id}
+          WHERE id = ${body.recordId} AND decision_request_id = ${id} AND deleted_at IS NULL
         `;
         if (!record) return json({ error: "That response was not found." }, { status: 404 });
         await database.sql`UPDATE decision_records SET confirmed_at = now() WHERE id = ${record.id}`;
@@ -176,6 +184,139 @@ export default withSentry(async (req: Request) => {
       return json({ ok: true });
     }
 
+    // Wave 2 (M1): edit an OPEN request in place -- title, context,
+    // options, deadline, recipients, owner. The public token never
+    // changes, so the link already sent out keeps working and shows the
+    // edit live. A resolved request must be reopened first (below).
+    if (body?.action === "edit") {
+      if (existing.deleted_at) return json({ error: "Not found" }, { status: 404 });
+      if (existing.status === "resolved") {
+        return json({ error: "Reopen this decision before editing it." }, { status: 409 });
+      }
+
+      let nextTitle = existing.title as string;
+      if ("title" in body) {
+        nextTitle = (typeof body.title === "string" ? body.title : "").trim();
+        if (!nextTitle) return json({ error: "A title is required." }, { status: 400 });
+      }
+
+      let nextOptions: string[] = existing.options ?? [];
+      if ("options" in body) {
+        nextOptions = Array.isArray(body.options)
+          ? body.options.map((o: unknown) => (typeof o === "string" ? o.trim() : "")).filter(Boolean)
+          : [];
+        if (nextOptions.length < 2) {
+          return json({ error: "At least two options are required." }, { status: 400 });
+        }
+        // Option freeze: responses store the chosen option as text, so an
+        // option that already has a live response cannot be removed or
+        // renamed -- the response would point at a choice that no longer
+        // exists. Options nobody picked can change freely.
+        const removed = (existing.options ?? []).filter((o: string) => !nextOptions.includes(o));
+        if (removed.length) {
+          const responded = await database.sql`
+            SELECT DISTINCT chosen_option FROM decision_records
+            WHERE decision_request_id = ${id} AND deleted_at IS NULL
+          `;
+          const respondedOptions = new Set(responded.map((r: any) => r.chosen_option));
+          const frozen = removed.find((o: string) => respondedOptions.has(o));
+          if (frozen) {
+            return json({ error: `"${frozen}" already has a response, so it can't be removed or renamed. Remove that response first, or keep the option.` }, { status: 400 });
+          }
+        }
+      }
+
+      const nextContext = "context" in body ? (body.context || null) : existing.context;
+      const nextDeadline = "deadline" in body ? (body.deadline || null) : existing.deadline;
+
+      let nextOwnerId = existing.owner_stakeholder_id as string | null;
+      if ("ownerStakeholderId" in body) {
+        nextOwnerId = body.ownerStakeholderId || null;
+        if (nextOwnerId) {
+          const [owner] = await database.sql`
+            SELECT project_id FROM stakeholders WHERE id = ${nextOwnerId} AND deleted_at IS NULL
+          `;
+          if (!owner || owner.project_id !== existing.project_id) {
+            return json({ error: "Stakeholder not found in this project." }, { status: 400 });
+          }
+        }
+      }
+
+      await database.sql`
+        UPDATE decision_requests SET
+          title = ${nextTitle}, context = ${nextContext}, options = ${JSON.stringify(nextOptions)},
+          deadline = ${nextDeadline}, owner_stakeholder_id = ${nextOwnerId}
+        WHERE id = ${id}
+      `;
+
+      // Recipients are replaced wholesale, like the create form's Send-to
+      // list. Responses already collected from someone no longer listed
+      // are records and stay (removing a response is the DELETE below).
+      let recipientsChanged = false;
+      if (Array.isArray(body?.stakeholderIds)) {
+        const current = await database.sql`
+          SELECT stakeholder_id FROM decision_request_recipients WHERE decision_request_id = ${id}
+        `;
+        const currentIds = current.map((r: any) => r.stakeholder_id).sort();
+        const nextIds = [...body.stakeholderIds].sort();
+        recipientsChanged = JSON.stringify(currentIds) !== JSON.stringify(nextIds);
+        if (recipientsChanged) {
+          await database.sql`DELETE FROM decision_request_recipients WHERE decision_request_id = ${id}`;
+          for (const stakeholderId of body.stakeholderIds) {
+            await database.sql`
+              INSERT INTO decision_request_recipients (decision_request_id, stakeholder_id)
+              VALUES (${id}, ${stakeholderId})
+            `;
+          }
+        }
+      }
+
+      const watched = diffSummary(
+        { title: existing.title, context: existing.context, deadline: existing.deadline },
+        {
+          title: "title" in body ? nextTitle : undefined,
+          context: "context" in body ? nextContext : undefined,
+          deadline: "deadline" in body ? nextDeadline : undefined,
+        },
+        [
+          { key: "title", label: "title" },
+          { key: "context", label: "context" },
+          { key: "deadline", label: "deadline" },
+        ]
+      );
+      const extras: string[] = [];
+      if (JSON.stringify(existing.options ?? []) !== JSON.stringify(nextOptions)) extras.push("options updated");
+      if (recipientsChanged) extras.push("recipients updated");
+      if (nextOwnerId !== existing.owner_stakeholder_id) extras.push("owner updated");
+      const parts = [watched !== "details updated" ? watched : null, ...extras].filter(Boolean);
+      await logActivity(database, {
+        projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: nextTitle,
+        action: "updated", summary: parts.length ? parts.join("; ") : "details updated",
+      });
+      return json({ ok: true });
+    }
+
+    // Wave 2 (M2): reopen a resolved request. The confirmation is cleared
+    // (the confirmed record returns to being an ordinary response -- it is
+    // NOT removed; the responder really made it) and the request goes back
+    // to open under the same public link, answerable and editable again.
+    if (body?.action === "reopen") {
+      if (existing.deleted_at) return json({ error: "Not found" }, { status: 404 });
+      if (existing.status !== "resolved") {
+        return json({ error: "This decision is still open." }, { status: 409 });
+      }
+      await database.sql`
+        UPDATE decision_records SET confirmed_at = NULL
+        WHERE decision_request_id = ${id} AND confirmed_at IS NOT NULL
+      `;
+      await database.sql`UPDATE decision_requests SET status = 'open' WHERE id = ${id}`;
+      await logActivity(database, {
+        projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title,
+        action: "updated", summary: "Decision reopened: the confirmed outcome was cleared",
+      });
+      return json({ ok: true });
+    }
+
     // v175: "Stop sharing." The owner rotates the public token: the old
     // link dies immediately and the decision gets a fresh one, the same
     // one-action revoke-and-regenerate the share_links system uses. A
@@ -200,10 +341,37 @@ export default withSentry(async (req: Request) => {
   if (req.method === "DELETE") {
     const id = url.searchParams.get("id");
     if (!id) return json({ error: "id required" }, { status: 400 });
-    const [existing] = await database.sql`SELECT project_id, title FROM decision_requests WHERE id = ${id}`;
+    const [existing] = await database.sql`SELECT project_id, title, status, deleted_at FROM decision_requests WHERE id = ${id}`;
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+
+    // Wave 2 (M2): with a recordId, this deletes ONE response, not the
+    // decision -- the fix for a stray click or a duplicate response. Only
+    // while the request is open: a confirmed record exists only on a
+    // resolved request, so a confirmation can never be deleted out from
+    // under the outcome (reopen first, then remove). Soft delete: the row
+    // survives for the record, every reader excludes it, it does not go
+    // to Trash, and the removal is activity-logged with who answered what.
+    const recordId = url.searchParams.get("recordId");
+    if (recordId) {
+      if (existing.deleted_at) return json({ error: "Not found" }, { status: 404 });
+      if (existing.status !== "open") {
+        return json({ error: "Responses can only be removed while the decision is open. Reopen it first." }, { status: 409 });
+      }
+      const [record] = await database.sql`
+        SELECT id, chosen_option, responder_name FROM decision_records
+        WHERE id = ${recordId} AND decision_request_id = ${id} AND deleted_at IS NULL
+      `;
+      if (!record) return json({ error: "That response was not found." }, { status: 404 });
+      await database.sql`UPDATE decision_records SET deleted_at = now() WHERE id = ${recordId}`;
+      await logActivity(database, {
+        projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title,
+        action: "updated", summary: `Response removed: ${record.responder_name} answered "${record.chosen_option}"`,
+      });
+      return json({ ok: true });
+    }
+
     await database.sql`UPDATE decision_requests SET deleted_at = now() WHERE id = ${id}`;
     await logActivity(database, { projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title, action: "deleted" });
     return json({ ok: true });
