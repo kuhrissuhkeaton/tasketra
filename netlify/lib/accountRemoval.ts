@@ -7,9 +7,10 @@
 //
 // Foreign keys from other tables to users either cascade, set null, or are
 // "no action". The no-action ones are the ones this file must clean up by
-// hand: projects.owner_id, documents.uploaded_by, users.referred_by and
-// roadmap_items.created_by. A test walks the live schema and fails if a new
-// table adds another no-action link to users without it being handled here.
+// hand: projects.owner_id, documents.uploaded_by, users.referred_by,
+// roadmap_items.created_by and (since the R5 migration) workspaces.created_by.
+// A test walks the live schema and fails if a new table adds another
+// no-action link to users without it being handled here.
 
 import { pgErrorCode, pgErrorConstraint } from "./pgError.ts";
 import { canonicalEmail } from "./accountRules.ts";
@@ -19,6 +20,7 @@ export const HANDLED_NO_ACTION_LINKS = [
   "documents.uploaded_by",
   "users.referred_by",
   "roadmap_items.created_by",
+  "workspaces.created_by",
 ];
 
 export type AdminIdentity = { id: string; email: string };
@@ -180,6 +182,16 @@ export async function deleteAccount(
 
   // 3. Their own projects (and, by cascade, everything inside them).
   await database.sql`DELETE FROM projects WHERE owner_id = ${targetId}`;
+
+  // 3b. Their workspace(s) (R5): the container dies with the account, and
+  //     its workspace_members rows cascade with it. This must happen by
+  //     hand — workspaces.created_by is a no-action link to users — and
+  //     it is safe here: the account's own projects, the only ones the
+  //     R5 backfill stamps into their workspace, were deleted in step 3,
+  //     so no surviving project still points at the workspace. The
+  //     account's memberships in OTHER people's workspaces need no step:
+  //     workspace_members.user_id cascades on the users delete in step 5.
+  await database.sql`DELETE FROM workspaces WHERE created_by = ${targetId}`;
 
   // 4. Plain references that should just become blank.
   await database.sql`UPDATE users SET referred_by = NULL WHERE referred_by = ${targetId}`;

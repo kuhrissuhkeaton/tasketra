@@ -1,0 +1,1522 @@
+diff --git a/netlify/database/migrations/20261130120300_add_workspaces/migration.sql b/netlify/database/migrations/20261130120300_add_workspaces/migration.sql
+new file mode 100644
+index 0000000..389456d
+--- /dev/null
++++ b/netlify/database/migrations/20261130120300_add_workspaces/migration.sql
+@@ -0,0 +1,63 @@
++-- R5 (Step 1 Foundation Plan §1.4, D1–D5 + Wren flag F-3 amendment):
++-- workspaces schema. Additive only: two new tables, three new columns
++-- (two nullable, one boolean with a false default), and indexes. No
++-- existing column changes, no existing row is rewritten, and NO
++-- application code reads or writes any of this in R5 — the backfill is a
++-- separate data-only job (scripts/backfill-workspaces.mjs) and access
++-- re-pointing is R6. This file, once applied, is never edited again
++-- (Netlify migration guard).
++--
++--   D1 workspaces          -- the team container; exactly one per account
++--                             at backfill time, created_by = the account's
++--                             user. name is NULL at migration (naming is
++--                             an R6 UI decision).
++--   D2 workspace_members   -- role (admin|member) governs team
++--                             administration only; project access stays
++--                             with project_members through Step 1.
++--                             The two partial unique indexes are the
++--                             backfill's dedupe targets: active rows key
++--                             by (workspace_id, user_id), invited rows by
++--                             (workspace_id, invited_email).
++--   D5 invite_token_hash   -- lands empty; written only by R6 invites.
++--   D3 projects.workspace_id -- nullable FK, stamped by the backfill
++--                             from projects.owner_id; nothing reads it
++--                             in R5.
++--   D4 tasks.owner_user_id -- nullable FK, ON DELETE SET NULL; stays
++--                             NULL on every row in R5 (values are R6's
++--                             §1.5 owner mapping).
++--   F-3 projects.is_example -- boolean marker for seeded example
++--                             projects, backfilled by the same job using
++--                             the example-data title-manifest match.
++
++CREATE TABLE workspaces (
++  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++  name       TEXT NULL,
++  created_by UUID NOT NULL REFERENCES users(id),
++  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
++);
++
++CREATE TABLE workspace_members (
++  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
++  workspace_id      UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
++  user_id           UUID NULL REFERENCES users(id) ON DELETE CASCADE,
++  invited_email     TEXT NULL,
++  role              TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
++  status            TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'active')),
++  invite_token_hash TEXT NULL,
++  invited_at        TIMESTAMPTZ DEFAULT now(),
++  joined_at         TIMESTAMPTZ NULL
++);
++
++CREATE UNIQUE INDEX workspace_members_workspace_user_key
++  ON workspace_members (workspace_id, user_id) WHERE user_id IS NOT NULL;
++CREATE UNIQUE INDEX workspace_members_workspace_email_key
++  ON workspace_members (workspace_id, invited_email) WHERE invited_email IS NOT NULL;
++CREATE INDEX workspace_members_user_id_idx ON workspace_members (user_id);
++
++ALTER TABLE projects ADD COLUMN workspace_id UUID NULL REFERENCES workspaces(id);
++CREATE INDEX projects_workspace_id_idx ON projects (workspace_id);
++
++ALTER TABLE tasks ADD COLUMN owner_user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL;
++CREATE INDEX tasks_owner_user_id_idx ON tasks (owner_user_id);
++
++ALTER TABLE projects ADD COLUMN is_example BOOLEAN NOT NULL DEFAULT false;
+diff --git a/netlify/functions/__tests__/access-characterisation.integration.test.ts b/netlify/functions/__tests__/access-characterisation.integration.test.ts
+new file mode 100644
+index 0000000..1e46fc0
+--- /dev/null
++++ b/netlify/functions/__tests__/access-characterisation.integration.test.ts
+@@ -0,0 +1,441 @@
++import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
++import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
++import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
++import { createApiToken } from "../../lib/apiTokens.ts";
++import { db } from "../../lib/db.ts";
++import tasksHandler from "../tasks.mts";
++import projectHandler from "../project.mts";
++import projectsHandler from "../projects.mts";
++import membersHandler from "../members.mts";
++import portfolioHandler from "../portfolio.mts";
++import myTodayHandler from "../my-today.mts";
++import myCalendarHandler from "../my-calendar.mts";
++import searchHandler from "../search.mts";
++import weeklySyncHandler from "../weekly-sync.mts";
++import workloadHandler from "../workload.mts";
++import notificationsHandler from "../notifications.mts";
++import myActivityHandler from "../my-activity.mts";
++import sharePublicHandler from "../share-public.mts";
++import decisionPublicHandler from "../decision-public.mts";
++import mcpHandler from "../mcp.mts";
++
++// R5 (Step 1 Foundation Plan §1, R5-PACKAGE §6): the access characterisation
++// matrix. R5 changes NO access behaviour — it adds workspace schema and
++// backfills it — so today's access outcomes are frozen here as tests and
++// must return identical results before M1, after M2, and into R6. In R6,
++// cells may change ONLY where the approved M3 widening report says they
++// widen.
++//
++// THE 70 CELLS — 5 personas × 14 surface groups.
++// Personas: O = project owner · M = active project member ·
++//           I = invited-not-active member · X = account holder, no
++//           relationship · V = signed-out visitor.
++// Groups 1–13 are persona-sensitive. Group 14 (public token surfaces)
++// collapses the persona axis to token-valid / token-revoked /
++// token-absent, per the package — a public link answers the same way no
++// matter who holds it, and the requests below are made signed-out.
++//
++// D = proven directly in this file · → = proven by the named existing
++// suite (referenced, not duplicated, per the R5 build brief).
++//
++//  #  Surface group            O    M    I    X    V
++//  1  Entity CRUD (tasks)      D    D    D    D    D   (+ full register CRUD: → correction-paths, correction-paths-wave2, role-owners, key-results, objectives, risks-scores, charter, stage-gate suites)
++//  2  Settings / lifecycle     D    D    D    D    D   (+ DELETE lifecycle: → project-access.integration.test.ts)
++//  3  Member admin             D    D    D    D    D
++//  4  Projects list            D    D    D    D    D
++//  5  Portfolio                D    D    D    D    D   (+ KPI/health cells: → portfolio.integration.test.ts, portfolioHealth.characterisation.test.ts)
++//  6  My Today                 D    D    D    D    D   (+ per-project Today: → today-next-step.integration.test.ts)
++//  7  My Calendar              D    D    D    D    D   (+ item-kind cells: → my-calendar.integration.test.ts)
++//  8  Search                   D    D    D    D    D   (+ result-shape cells: → search.integration.test.ts)
++//  9  Weekly Sync              D    D    D    D    D   (+ sync content cells: → weekly-sync coverage in correction-paths-wave2 / feed suites)
++// 10  Workload                 D    D    D    D    D   (+ owner-resolution cells: → workload.integration.test.ts, role-owners.integration.test.ts)
++// 11  Notifications            D    D    D    D    D   (status-level here; content cells: → notifications.integration.test.ts)
++// 12  My Activity              D    D    D    D    D   (+ feed-shape cells: → my-activity.integration.test.ts)
++// 13  MCP list + read + write  D    D    D    D    D   (token personas: O/M/I/X hold tokens; V = no token → 401. Full tool surface: → mcp.integration.test.ts)
++// 14  Public share + decision  token-valid D · token-revoked D · token-absent D
++//                              (+ payload-shape cells: → share-links.integration.test.ts, decision-link.integration.test.ts)
++//
++// Expected outcomes frozen here (today's behaviour):
++//  - hasProjectAccess surfaces: O/M in, I/X get 404 (existence is not
++//    leaked), V gets 401.
++//  - Owner-only surfaces: O in; M/I/X get 404 on invite/delete-style
++//    actions and 403 on the CCB flag PATCH (members.mts validates the
++//    body, then the owner gate, so its denial is a 403); V gets 401.
++//  - Aggregation surfaces (list/portfolio/today/calendar/search/sync/
++//    workload): every signed-in persona gets a 200 — the cell outcome is
++//    whether the project is VISIBLE in the payload. O/M see it; I/X don't.
++
++const BASE = "https://tasketra.com";
++
++type World = {
++  owner: Awaited<ReturnType<typeof createTestUser>>;
++  member: Awaited<ReturnType<typeof createTestUser>>;
++  invitee: Awaited<ReturnType<typeof createTestUser>>;
++  outsider: Awaited<ReturnType<typeof createTestUser>>;
++  project: { id: string; name: string };
++  taskTitle: string;
++};
++
++async function buildWorld(): Promise<World> {
++  const owner = await createTestUser("char-owner@example.com");
++  const member = await createTestUser("char-member@example.com");
++  const invitee = await createTestUser("char-invitee@example.com");
++  const outsider = await createTestUser("char-outsider@example.com");
++  const project = await createTestProject(owner.id, "Char Matrix Project");
++  const database = db();
++  await database.sql`
++    INSERT INTO project_members (project_id, user_id, invited_email, status, joined_at)
++    VALUES (${project.id}, ${member.id}, ${member.email}, 'active', now())
++  `;
++  await database.sql`
++    INSERT INTO project_members (project_id, user_id, invited_email, status)
++    VALUES (${project.id}, ${invitee.id}, ${invitee.email}, 'invited')
++  `;
++  const today = new Date().toISOString().slice(0, 10);
++  await database.sql`
++    INSERT INTO tasks (project_id, title, status, due_date, owner_name)
++    VALUES (${project.id}, 'Char matrix task', 'not_started', ${today}, 'Char Owner')
++  `;
++  await database.sql`
++    INSERT INTO decision_requests (project_id, title, context, deadline, status, options, public_token)
++    VALUES (${project.id}, 'Char matrix decision', 'Needs a call', NULL, 'open', '[]'::jsonb, 'char-decision-token')
++  `;
++  await database.sql`
++    INSERT INTO share_links (project_id, kind, token, created_by)
++    VALUES (${project.id}, 'snapshot', 'char-share-token', ${owner.id})
++  `;
++  return { owner, member, invitee, outsider, project, taskTitle: "Char matrix task" };
++}
++
++function anon(url: string): Request {
++  return new Request(url);
++}
++
++describe("access characterisation matrix (R5 baseline — must be zero-diff after M1+M2)", () => {
++  beforeAll(async () => {
++    await setupTestDb();
++  }, 30000);
++  afterAll(async () => {
++    await teardownTestDb();
++  });
++  beforeEach(async () => {
++    await resetTestDb();
++  });
++
++  describe("1 · entity CRUD via hasProjectAccess (tasks)", () => {
++    it("GET: owner and active member read; invited, outsider 404; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/tasks?projectId=${w.project.id}`;
++      expect((await tasksHandler(asUser(w.owner, { method: "GET", url }))).status).toBe(200);
++      expect((await tasksHandler(asUser(w.member, { method: "GET", url }))).status).toBe(200);
++      expect((await tasksHandler(asUser(w.invitee, { method: "GET", url }))).status).toBe(404);
++      expect((await tasksHandler(asUser(w.outsider, { method: "GET", url }))).status).toBe(404);
++      expect((await tasksHandler(anon(url))).status).toBe(401);
++    });
++
++    it("POST: owner and active member create; invited and outsider 404; signed-out 401", async () => {
++      const w = await buildWorld();
++      const mk = (u: any) =>
++        tasksHandler(asUser(u, { method: "POST", url: `${BASE}/api/tasks`, body: { projectId: w.project.id, title: "Char extra task" } }));
++      expect((await mk(w.owner)).status).toBe(201);
++      expect((await mk(w.member)).status).toBe(201);
++      expect((await mk(w.invitee)).status).toBe(404);
++      expect((await mk(w.outsider)).status).toBe(404);
++      expect(
++        (await tasksHandler(new Request(`${BASE}/api/tasks`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: w.project.id, title: "Anon task" }) }))).status
++      ).toBe(401);
++    });
++  });
++
++  describe("2 · project settings / lifecycle via isProjectOwner", () => {
++    it("PATCH rename: owner only; member, invited, outsider 404; signed-out 401", async () => {
++      const w = await buildWorld();
++      const mk = (u: any) =>
++        projectHandler(asUser(u, { method: "PATCH", url: `${BASE}/api/project`, body: { id: w.project.id, name: "Renamed" } }));
++      expect((await mk(w.owner)).status).toBe(200);
++      expect((await mk(w.member)).status).toBe(404);
++      expect((await mk(w.invitee)).status).toBe(404);
++      expect((await mk(w.outsider)).status).toBe(404);
++      expect(
++        (await projectHandler(new Request(`${BASE}/api/project`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: w.project.id, name: "Renamed" }) }))).status
++      ).toBe(401);
++      const [row] = await db().sql`SELECT name FROM projects WHERE id = ${w.project.id}`;
++      expect(row.name).toBe("Renamed"); // exactly one rename landed: the owner's
++    });
++  });
++
++  describe("3 · member admin", () => {
++    it("GET list: owner and active member 200; invited and outsider 404; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/members?projectId=${w.project.id}`;
++      expect((await membersHandler(asUser(w.owner, { method: "GET", url }))).status).toBe(200);
++      expect((await membersHandler(asUser(w.member, { method: "GET", url }))).status).toBe(200);
++      expect((await membersHandler(asUser(w.invitee, { method: "GET", url }))).status).toBe(404);
++      expect((await membersHandler(asUser(w.outsider, { method: "GET", url }))).status).toBe(404);
++      expect((await membersHandler(anon(url))).status).toBe(401);
++    });
++
++    it("POST invite: owner only (201); member, invited, outsider 404; signed-out 401", async () => {
++      const w = await buildWorld();
++      const mk = (u: any) =>
++        membersHandler(asUser(u, { method: "POST", url: `${BASE}/api/members`, body: { projectId: w.project.id, email: "char-newcomer@example.com" } }));
++      expect((await mk(w.member)).status).toBe(404);
++      expect((await mk(w.invitee)).status).toBe(404);
++      expect((await mk(w.outsider)).status).toBe(404);
++      expect((await mk(w.owner)).status).toBe(201);
++      expect(
++        (await membersHandler(new Request(`${BASE}/api/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: w.project.id, email: "char-newcomer@example.com" }) }))).status
++      ).toBe(401);
++    });
++
++    it("PATCH CCB flag: owner 200; every other signed-in persona 403; signed-out 401", async () => {
++      const w = await buildWorld();
++      const [pm] = await db().sql`SELECT id FROM project_members WHERE project_id = ${w.project.id} AND user_id = ${w.member.id}`;
++      const mk = (u: any) =>
++        membersHandler(asUser(u, { method: "PATCH", url: `${BASE}/api/members`, body: { id: pm.id, projectId: w.project.id, isCcbReviewer: true } }));
++      expect((await mk(w.member)).status).toBe(403);
++      expect((await mk(w.invitee)).status).toBe(403);
++      expect((await mk(w.outsider)).status).toBe(403);
++      expect((await mk(w.owner)).status).toBe(200);
++      expect(
++        (await membersHandler(new Request(`${BASE}/api/members`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: pm.id, projectId: w.project.id, isCcbReviewer: true }) }))).status
++      ).toBe(401);
++    });
++  });
++
++  describe("4 · projects list", () => {
++    it("owner and active member see the project; invited and outsider do not; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/projects`;
++      const sees = async (u: any) => {
++        const res = await projectsHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        return body.projects.some((p: any) => p.id === w.project.id);
++      };
++      expect(await sees(w.owner)).toBe(true);
++      expect(await sees(w.member)).toBe(true);
++      expect(await sees(w.invitee)).toBe(false);
++      expect(await sees(w.outsider)).toBe(false);
++      expect((await projectsHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("5 · portfolio", () => {
++    it("owner and active member see the project; invited and outsider do not; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/portfolio`;
++      const sees = async (u: any) => {
++        const res = await portfolioHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        return body.projects.some((p: any) => p.name === w.project.name);
++      };
++      expect(await sees(w.owner)).toBe(true);
++      expect(await sees(w.member)).toBe(true);
++      expect(await sees(w.invitee)).toBe(false);
++      expect(await sees(w.outsider)).toBe(false);
++      expect((await portfolioHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("6 · my-today", () => {
++    it("owner and active member see the project's open task; invited and outsider do not; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/my-today`;
++      const sees = async (u: any) => {
++        const res = await myTodayHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        return body.tasks.some((t: any) => t.project_id === w.project.id);
++      };
++      expect(await sees(w.owner)).toBe(true);
++      expect(await sees(w.member)).toBe(true);
++      expect(await sees(w.invitee)).toBe(false);
++      expect(await sees(w.outsider)).toBe(false);
++      expect((await myTodayHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("7 · my-calendar", () => {
++    it("owner and active member see the project's items; invited and outsider do not; signed-out 401", async () => {
++      const w = await buildWorld();
++      const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
++      const url = `${BASE}/api/my-calendar?from=${day(-10)}&to=${day(10)}`;
++      const sees = async (u: any) => {
++        const res = await myCalendarHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        return body.items.some((i: any) => i.title === w.taskTitle);
++      };
++      expect(await sees(w.owner)).toBe(true);
++      expect(await sees(w.member)).toBe(true);
++      expect(await sees(w.invitee)).toBe(false);
++      expect(await sees(w.outsider)).toBe(false);
++      expect((await myCalendarHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("8 · search", () => {
++    it("owner and active member find the project; invited and outsider find nothing; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/search?q=${encodeURIComponent("Char Matrix")}`;
++      const sees = async (u: any) => {
++        const res = await searchHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        return body.projects.some((p: any) => p.name === w.project.name);
++      };
++      expect(await sees(w.owner)).toBe(true);
++      expect(await sees(w.member)).toBe(true);
++      expect(await sees(w.invitee)).toBe(false);
++      expect(await sees(w.outsider)).toBe(false);
++      expect((await searchHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("9 · weekly-sync", () => {
++    it("owner and active member see the project; invited and outsider do not; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/weekly-sync`;
++      const sees = async (u: any) => {
++        const res = await weeklySyncHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        return body.projects.some((p: any) => p.id === w.project.id);
++      };
++      expect(await sees(w.owner)).toBe(true);
++      expect(await sees(w.member)).toBe(true);
++      expect(await sees(w.invitee)).toBe(false);
++      expect(await sees(w.outsider)).toBe(false);
++      expect((await weeklySyncHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("10 · workload", () => {
++    it("owner and active member carry the project's task; invited and outsider do not; signed-out 401", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/workload`;
++      const sees = async (u: any) => {
++        const res = await workloadHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        // Workload rows carry owner/dueDate/projectId — no task title.
++        return body.tasks.some((t: any) => t.projectId === w.project.id);
++      };
++      expect(await sees(w.owner)).toBe(true);
++      expect(await sees(w.member)).toBe(true);
++      expect(await sees(w.invitee)).toBe(false);
++      expect(await sees(w.outsider)).toBe(false);
++      expect((await workloadHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("11 · notifications", () => {
++    it("every signed-in persona gets 200; signed-out 401 (content cells: notifications.integration.test.ts)", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/notifications`;
++      for (const u of [w.owner, w.member, w.invitee, w.outsider]) {
++        expect((await notificationsHandler(asUser(u, { method: "GET", url }))).status).toBe(200);
++      }
++      expect((await notificationsHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("12 · my-activity", () => {
++    it("shows each persona only their own actions on projects they can access", async () => {
++      const w = await buildWorld();
++      const url = `${BASE}/api/my-activity`;
++      // The owner acts on the project; the member acts on the project.
++      await tasksHandler(asUser(w.owner, { method: "POST", url: `${BASE}/api/tasks`, body: { projectId: w.project.id, title: "Owner-made task" } }));
++      await tasksHandler(asUser(w.member, { method: "POST", url: `${BASE}/api/tasks`, body: { projectId: w.project.id, title: "Member-made task" } }));
++      const titles = async (u: any) => {
++        const res = await myActivityHandler(asUser(u, { method: "GET", url }));
++        expect(res.status).toBe(200);
++        const body = await jsonBody<any>(res);
++        return body.items.map((i: any) => i.entityTitle);
++      };
++      expect(await titles(w.owner)).toContain("Owner-made task");
++      expect(await titles(w.owner)).not.toContain("Member-made task");
++      expect(await titles(w.member)).toContain("Member-made task");
++      expect(await titles(w.member)).not.toContain("Owner-made task");
++      expect(await titles(w.invitee)).toEqual([]);
++      expect(await titles(w.outsider)).toEqual([]);
++      expect((await myActivityHandler(anon(url))).status).toBe(401);
++    });
++  });
++
++  describe("13 · MCP (list + read + write, token personas)", () => {
++    const MCP_URL = `${BASE}/api/mcp`;
++    function rpc(raw: string | null, body: unknown) {
++      const headers: Record<string, string> = { "content-type": "application/json" };
++      if (raw) headers.authorization = `Bearer ${raw}`;
++      return mcpHandler(new Request(MCP_URL, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...(body as any) }) }));
++    }
++    async function callTool(raw: string, name: string, args: Record<string, unknown> = {}) {
++      const res = await rpc(raw, { method: "tools/call", params: { name, arguments: args } });
++      expect(res.status).toBe(200);
++      const body = await jsonBody<any>(res);
++      return body.result;
++    }
++    const toolJson = (result: any) => JSON.parse(result.content[0].text);
++
++    it("list_projects: owner and member tokens see the project; invitee and outsider tokens do not; no token 401", async () => {
++      const w = await buildWorld();
++      const database = db();
++      const tokens: Record<string, string> = {};
++      for (const [key, u] of Object.entries({ owner: w.owner, member: w.member, invitee: w.invitee, outsider: w.outsider })) {
++        tokens[key] = (await createApiToken(database, (u as any).id, "char token", "read")).raw;
++      }
++      const sees = async (raw: string) => {
++        const projects = toolJson(await callTool(raw, "list_projects"));
++        const list = Array.isArray(projects) ? projects : projects.projects;
++        return list.some((p: any) => p.id === w.project.id || p.name === w.project.name);
++      };
++      expect(await sees(tokens.owner)).toBe(true);
++      expect(await sees(tokens.member)).toBe(true);
++      expect(await sees(tokens.invitee)).toBe(false);
++      expect(await sees(tokens.outsider)).toBe(false);
++      expect((await rpc(null, { method: "tools/list" })).status).toBe(401);
++    });
++
++    it("create_task: a member's write token writes into the project; an outsider's write token is refused", async () => {
++      const w = await buildWorld();
++      const database = db();
++      const memberWrite = (await createApiToken(database, w.member.id, "char write", "write")).raw;
++      const outsiderWrite = (await createApiToken(database, w.outsider.id, "char write", "write")).raw;
++      const okResult = await callTool(memberWrite, "create_task", { project_id: w.project.id, title: "MCP member task" });
++      expect(okResult.isError).toBeFalsy();
++      const badResult = await callTool(outsiderWrite, "create_task", { project_id: w.project.id, title: "MCP outsider task" });
++      expect(badResult.isError).toBe(true);
++      const rows = await database.sql`SELECT title FROM tasks WHERE project_id = ${w.project.id}`;
++      const titles = rows.map((r: any) => r.title);
++      expect(titles).toContain("MCP member task");
++      expect(titles).not.toContain("MCP outsider task");
++    });
++  });
++
++  describe("14 · public token surfaces (persona axis collapsed to token states)", () => {
++    it("share link: valid token 200; revoked token 404; absent token 404", async () => {
++      const w = await buildWorld();
++      const ok = await sharePublicHandler(anon(`${BASE}/api/share-public?token=char-share-token`));
++      expect(ok.status).toBe(200);
++      const body = await jsonBody<any>(ok);
++      expect(body.project.name).toBe(w.project.name);
++
++      await db().sql`UPDATE share_links SET revoked_at = now() WHERE token = 'char-share-token'`;
++      expect((await sharePublicHandler(anon(`${BASE}/api/share-public?token=char-share-token`))).status).toBe(404);
++      expect((await sharePublicHandler(anon(`${BASE}/api/share-public?token=char-no-such-token`))).status).toBe(404);
++    });
++
++    it("decision link: valid token 200; wrong token 404; missing token 400", async () => {
++      await buildWorld();
++      const ok = await decisionPublicHandler(anon(`${BASE}/api/decision-public?token=char-decision-token`));
++      expect(ok.status).toBe(200);
++      const body = await jsonBody<any>(ok);
++      expect(body.decision.title).toBe("Char matrix decision");
++      expect((await decisionPublicHandler(anon(`${BASE}/api/decision-public?token=char-wrong-token`))).status).toBe(404);
++      expect((await decisionPublicHandler(anon(`${BASE}/api/decision-public`))).status).toBe(400);
++    });
++  });
++});
+diff --git a/netlify/functions/__tests__/workspaces-guardrail.integration.test.ts b/netlify/functions/__tests__/workspaces-guardrail.integration.test.ts
+new file mode 100644
+index 0000000..22f9952
+--- /dev/null
++++ b/netlify/functions/__tests__/workspaces-guardrail.integration.test.ts
+@@ -0,0 +1,175 @@
++import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
++import { readdirSync, readFileSync, statSync } from "node:fs";
++import { join, dirname, relative } from "node:path";
++import { fileURLToPath } from "node:url";
++import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
++import { createTestUser, createTestProject, asUser } from "./fixtures.ts";
++import { db } from "../../lib/db.ts";
++import { deleteAccount } from "../../lib/accountRemoval.ts";
++import adminAccountsHandler from "../admin-accounts.mts";
++
++// R5 guardrails (R5-PACKAGE §6):
++//  1. The dual-shape fence: in R5 the workspace tables are written ONLY
++//     by the migration and the backfill script, and read ONLY by the
++//     backfill and the widening-report script. No application code —
++//     functions, lib, or client — may reference `workspaces` or
++//     `workspace_members` yet; R6 is where reading them becomes legal.
++//     This test greps the tree so the fence is a test, not a hope.
++//     (The fence is on the two table names, per the package. A column
++//     name fence would false-positive: admin_project_views.owner_user_id
++//     predates R5 and is a different column entirely.)
++//     Two allowlisted exceptions, named rather than silently ignored:
++//     · netlify/lib/rows.ts carries a prose comment from the R1 typed-
++//       layer work noting that these tables "do not exist until the R5
++//       migration" — a comment, not a query.
++//     · netlify/lib/accountRemoval.ts MUST reference the tables, to
++//       delete from them: the repo's schema guard (admin-accounts
++//       suite) requires every no-action FK to users to be handled by
++//       the removal code, and workspaces.created_by is one. Its
++//       references are confined to that duty — the HANDLED list entry,
++//       comments, and the single DELETE statement. It never SELECTs
++//       from the workspace tables; account removal is a write-down
++//       path, not an access reader. If a future change needs more than
++//       that from this file, the fence should fail until the package
++//       for that change says otherwise.
++//  2. Plan test T-W5-4: a workspace admin gains NOTHING on admin-*
++//     surfaces. Platform admin stays the ADMIN_EMAIL gate
++//     (adminGate.getStrictAdmin, fail-closed), entirely independent of
++//     workspace roles.
++
++const here = dirname(fileURLToPath(import.meta.url));
++const repoRoot = join(here, "..", "..", "..");
++
++function* walk(dir: string): Generator<string> {
++  for (const entry of readdirSync(dir, { withFileTypes: true })) {
++    if (entry.name === "__tests__" || entry.name === "node_modules") continue;
++    const path = join(dir, entry.name);
++    if (entry.isDirectory()) yield* walk(path);
++    else if (/\.(ts|tsx|mts)$/.test(entry.name)) yield path;
++  }
++}
++
++describe("R5 guardrail: the workspace dual-shape fence", () => {
++  it("no application file references workspaces / workspace_members (rows.ts comment allowlisted)", () => {
++    const scanRoots = [
++      join(repoRoot, "netlify", "functions"),
++      join(repoRoot, "netlify", "lib"),
++      join(repoRoot, "src"),
++    ];
++    const hits: { file: string; line: number; text: string }[] = [];
++    for (const root of scanRoots) {
++      if (!statSync(root, { throwIfNoEntry: false })) continue;
++      for (const file of walk(root)) {
++        const lines = readFileSync(file, "utf-8").split("\n");
++        lines.forEach((text, i) => {
++          if (/\bworkspaces\b|\bworkspace_members\b/.test(text)) {
++            hits.push({ file: relative(repoRoot, file), line: i + 1, text: text.trim() });
++          }
++        });
++      }
++    }
++    const unexpected = hits.filter(
++      (h) => h.file !== "netlify/lib/rows.ts" && h.file !== "netlify/lib/accountRemoval.ts"
++    );
++    expect(unexpected, `workspace table references outside the fence:\n${JSON.stringify(unexpected, null, 2)}`).toEqual([]);
++    // The allowlisted rows.ts mention must stay what it is: the R1
++    // comment saying the tables land with R5 — nothing query-shaped.
++    for (const h of hits.filter((x) => x.file === "netlify/lib/rows.ts")) {
++      expect(h.text.startsWith("//")).toBe(true);
++    }
++    // The allowlisted accountRemoval.ts references must stay confined
++    // to the removal duty: comments, the HANDLED_NO_ACTION_LINKS entry,
++    // and the DELETE statement itself. No reads.
++    for (const h of hits.filter((x) => x.file === "netlify/lib/accountRemoval.ts")) {
++      const allowed =
++        h.text.startsWith("//") ||
++        h.text.includes('"workspaces.created_by"') ||
++        h.text.includes("DELETE FROM workspaces");
++      expect(allowed, `accountRemoval.ts:${h.line} references the workspace tables outside the removal duty: ${h.text}`).toBe(true);
++    }
++    const removalSource = readFileSync(join(repoRoot, "netlify", "lib", "accountRemoval.ts"), "utf-8");
++    expect(/SELECT[\s\S]{0,200}?FROM\s+workspaces/i.test(removalSource)).toBe(false);
++    expect(/FROM\s+workspace_members/i.test(removalSource)).toBe(false);
++  });
++});
++
++describe("T-W5-4: workspace admin gains nothing on admin surfaces", () => {
++  const ADMIN = "platform-admin@example.com";
++  const URL = "https://app.tasketra.com/api/admin-accounts";
++
++  beforeAll(async () => {
++    await setupTestDb();
++  }, 30000);
++  afterAll(async () => {
++    await teardownTestDb();
++  });
++  beforeEach(async () => {
++    await resetTestDb();
++    delete process.env.ADMIN_EMAIL;
++  });
++  afterEach(() => {
++    delete process.env.ADMIN_EMAIL;
++  });
++
++  async function makeWorkspaceAdmin(email: string) {
++    const user = await createTestUser(email);
++    const database = db();
++    const [ws] = await database.sql<{ id: string }>`
++      INSERT INTO workspaces (created_by) VALUES (${user.id}) RETURNING id
++    `;
++    await database.sql`
++      INSERT INTO workspace_members (workspace_id, user_id, role, status, joined_at)
++      VALUES (${ws.id}, ${user.id}, 'admin', 'active', now())
++    `;
++    return user;
++  }
++
++  it("a workspace admin (not the ADMIN_EMAIL) is rejected from admin-accounts; the ADMIN_EMAIL holder is not", async () => {
++    process.env.ADMIN_EMAIL = ADMIN;
++    const wsAdmin = await makeWorkspaceAdmin("ws-admin@example.com");
++    const platformAdmin = await createTestUser(ADMIN);
++
++    const denied = await adminAccountsHandler(asUser(wsAdmin, { method: "GET", url: URL }));
++    expect(denied.status).toBe(403);
++
++    const allowed = await adminAccountsHandler(asUser(platformAdmin, { method: "GET", url: URL }));
++    expect(allowed.status).toBe(200);
++  });
++
++  it("with ADMIN_EMAIL unset the gate fails closed — workspace admin still rejected", async () => {
++    const wsAdmin = await makeWorkspaceAdmin("ws-admin2@example.com");
++    const denied = await adminAccountsHandler(asUser(wsAdmin, { method: "GET", url: URL }));
++    expect(denied.status).toBe(403);
++  });
++
++  it("account deletion handles the workspace link: a backfilled account deletes cleanly", async () => {
++    // The schema guard in admin-accounts.integration.test.ts requires
++    // every no-action FK to users to be handled by the removal code;
++    // workspaces.created_by is R5's addition. This proves the handling
++    // end to end, on the exact shape the backfill produces: a workspace,
++    // an admin membership, and a project stamped into the workspace.
++    const database = db();
++    const target = await makeWorkspaceAdmin("ws-target@example.com");
++    const project = await createTestProject(target.id, "Target's project");
++    const [ws] = await database.sql<{ id: string }>`
++      SELECT id FROM workspaces WHERE created_by = ${target.id}
++    `;
++    await database.sql`UPDATE projects SET workspace_id = ${ws.id} WHERE id = ${project.id}`;
++
++    const admin = await createTestUser("platform-admin2@example.com");
++    const result = await deleteAccount(
++      database,
++      target.id,
++      { id: admin.id, email: admin.email },
++      async () => {}
++    );
++    expect(result.ok).toBe(true);
++    const remaining = await database.sql`
++      SELECT (SELECT count(*)::int FROM users WHERE id = ${target.id}) AS users,
++             (SELECT count(*)::int FROM workspaces WHERE created_by = ${target.id}) AS workspaces,
++             (SELECT count(*)::int FROM workspace_members WHERE user_id = ${target.id}) AS memberships,
++             (SELECT count(*)::int FROM projects WHERE id = ${project.id}) AS projects
++    `;
++    expect(remaining[0]).toEqual({ users: 0, workspaces: 0, memberships: 0, projects: 0 });
++  });
++});
+diff --git a/netlify/lib/__tests__/workspaces-r5.test.ts b/netlify/lib/__tests__/workspaces-r5.test.ts
+new file mode 100644
+index 0000000..9218d89
+--- /dev/null
++++ b/netlify/lib/__tests__/workspaces-r5.test.ts
+@@ -0,0 +1,269 @@
++import { describe, it, expect, beforeAll, afterAll } from "vitest";
++import { readFileSync, readdirSync } from "node:fs";
++import { join, dirname } from "node:path";
++import { fileURLToPath } from "node:url";
++import { execFile } from "node:child_process";
++import { promisify } from "node:util";
++import { PGlite } from "@electric-sql/pglite";
++import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
++import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
++import pg from "pg";
++import { EXAMPLE_MANIFEST } from "../exampleData.ts";
++
++// R5 (Step 1 Foundation Plan §1.6; R5-PACKAGE §4/§6): the M2 backfill and
++// M3 widening-report scripts, proven against a disposable Postgres built
++// from the real migrations (the restore-backup.test.ts pattern: PGlite
++// behind a wire-protocol socket, scripts run as real child processes).
++//
++// Fixture world (synthetic ids/emails only — no real data):
++//   A owns P1 "Alpha Project" + P2 "Beta Project"
++//   B is an active project_member of P1 only        → the widening case
++//   C is an active project_member of P1 and P2, and owns P3 "Gamma
++//     Project"                                       → multi-workspace
++//   D owns P4 "Seeded Example" (manifest rows inside the seed window)
++//     and P5 "Plain Project" (a manifest-titled task OUTSIDE the
++//     window — must NOT be marked is_example)
++//   E is an invited (not active) project_member of P2, user-keyed
++//   guest@example.com is an invited project_member of P1, email-keyed
++//     (no account)
++
++const execFileAsync = promisify(execFile);
++const here = dirname(fileURLToPath(import.meta.url));
++const repoRoot = join(here, "..", "..", "..");
++const MIGRATIONS_DIR = join(repoRoot, "netlify", "database", "migrations");
++const BACKFILL = join(repoRoot, "scripts", "backfill-workspaces.mjs");
++const REPORT = join(repoRoot, "scripts", "widening-report.mjs");
++
++const U = {
++  a: "11111111-1111-4111-8111-111111111111",
++  b: "22222222-2222-4222-8222-222222222222",
++  c: "33333333-3333-4333-8333-333333333333",
++  d: "44444444-4444-4444-8444-444444444444",
++  e: "55555555-5555-4555-8555-555555555555",
++};
++const P = {
++  p1: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
++  p2: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
++  p3: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
++  p4: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
++  p5: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
++};
++
++let db: PGlite | null = null;
++let socketServer: PGLiteSocketServer | null = null;
++let pool: pg.Pool | null = null;
++let dbUrl = "";
++
++async function findFreePort(): Promise<number> {
++  const net = await import("node:net");
++  return new Promise((resolve, reject) => {
++    const srv = net.createServer();
++    srv.listen(0, () => {
++      const address = srv.address();
++      if (address && typeof address === "object") {
++        const p = address.port;
++        srv.close(() => resolve(p));
++      } else {
++        srv.close(() => reject(new Error("could not find a free port")));
++      }
++    });
++    srv.on("error", reject);
++  });
++}
++
++async function runScript(script: string): Promise<{ stdout: string; stderr: string }> {
++  return execFileAsync(process.execPath, [script], {
++    env: { ...process.env, BACKFILL_DATABASE_URL: dbUrl },
++    maxBuffer: 16 * 1024 * 1024,
++  });
++}
++
++async function seed() {
++  const q = (text: string, params?: any[]) => pool!.query(text, params);
++  for (const [id, email] of [
++    [U.a, "a@example.com"],
++    [U.b, "b@example.com"],
++    [U.c, "c@example.com"],
++    [U.d, "d@example.com"],
++    [U.e, "e@example.com"],
++  ] as const) {
++    await q(`INSERT INTO users (id, email, email_canonical, password_hash) VALUES ($1, $2, $2, 'fixture-hash')`, [id, email]);
++  }
++  const t0 = "2026-06-01T10:00:00Z";
++  for (const [id, owner, name] of [
++    [P.p1, U.a, "Alpha Project"],
++    [P.p2, U.a, "Beta Project"],
++    [P.p3, U.c, "Gamma Project"],
++    [P.p4, U.d, "Seeded Example"],
++    [P.p5, U.d, "Plain Project"],
++  ] as const) {
++    await q(`INSERT INTO projects (id, owner_id, name, created_at) VALUES ($1, $2, $3, $4)`, [id, owner, name, t0]);
++  }
++  // project_members: B active on P1; C active on P1 + P2; E invited on
++  // P2 (user-keyed); guest invited on P1 (email-keyed, no account).
++  await q(`INSERT INTO project_members (project_id, user_id, invited_email, status, joined_at) VALUES ($1, $2, 'b@example.com', 'active', now())`, [P.p1, U.b]);
++  await q(`INSERT INTO project_members (project_id, user_id, invited_email, status, joined_at) VALUES ($1, $2, 'c@example.com', 'active', now())`, [P.p1, U.c]);
++  await q(`INSERT INTO project_members (project_id, user_id, invited_email, status, joined_at) VALUES ($1, $2, 'c@example.com', 'active', now())`, [P.p2, U.c]);
++  await q(`INSERT INTO project_members (project_id, user_id, invited_email, status) VALUES ($1, $2, 'e@example.com', 'invited')`, [P.p2, U.e]);
++  await q(`INSERT INTO project_members (project_id, user_id, invited_email, status) VALUES ($1, NULL, 'guest@example.com', 'invited')`, [P.p1]);
++  // is_example fixtures: a manifest task inside P4's seed window; the
++  // same title in P5 a day late; the same title in P1 a day late.
++  await q(`INSERT INTO tasks (project_id, title, status, created_at) VALUES ($1, $2, 'not_started', '2026-06-01T10:01:00Z')`, [P.p4, EXAMPLE_MANIFEST.taskTitles[0]]);
++  await q(`INSERT INTO tasks (project_id, title, status, created_at) VALUES ($1, $2, 'not_started', '2026-06-02T10:00:00Z')`, [P.p5, EXAMPLE_MANIFEST.taskTitles[0]]);
++  await q(`INSERT INTO tasks (project_id, title, status, created_at) VALUES ($1, $2, 'not_started', '2026-06-02T10:00:00Z')`, [P.p1, EXAMPLE_MANIFEST.taskTitles[1]]);
++}
++
++describe("R5 backfill + widening report scripts", () => {
++  beforeAll(async () => {
++    db = new PGlite({ extensions: { pgcrypto } });
++    const port = await findFreePort();
++    socketServer = new PGLiteSocketServer({ db, port, host: "127.0.0.1", maxConnections: 20 });
++    await socketServer.start();
++    dbUrl = `postgres://postgres:postgres@127.0.0.1:${port}/postgres`;
++    pool = new pg.Pool({ connectionString: dbUrl });
++    const dirs = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
++      .filter((d) => d.isDirectory())
++      .map((d) => d.name)
++      .sort();
++    for (const dir of dirs) {
++      await pool.query(readFileSync(join(MIGRATIONS_DIR, dir, "migration.sql"), "utf-8"));
++    }
++    await seed();
++  }, 180000);
++
++  afterAll(async () => {
++    await pool?.end().catch(() => {});
++    await socketServer?.stop();
++    await db?.close();
++  });
++
++  it("M1 schema: the new tables and columns exist with the package's shapes", async () => {
++    const cols = await pool!.query(
++      `SELECT table_name, column_name, is_nullable, data_type FROM information_schema.columns
++       WHERE (table_name, column_name) IN (('projects','workspace_id'), ('projects','is_example'), ('tasks','owner_user_id'), ('workspace_members','invite_token_hash'))
++       ORDER BY table_name, column_name`
++    );
++    expect(cols.rows).toHaveLength(4);
++    const byKey = Object.fromEntries(cols.rows.map((r: any) => [`${r.table_name}.${r.column_name}`, r]));
++    expect(byKey["projects.workspace_id"].is_nullable).toBe("YES");
++    expect(byKey["tasks.owner_user_id"].is_nullable).toBe("YES");
++    expect(byKey["projects.is_example"].data_type).toBe("boolean");
++    const idx = await pool!.query(
++      `SELECT indexname FROM pg_indexes WHERE tablename IN ('workspace_members','projects','tasks') AND indexname LIKE '%workspace%' OR indexname LIKE '%owner_user%'`
++    );
++    const names = idx.rows.map((r: any) => r.indexname);
++    expect(names).toContain("workspace_members_workspace_user_key");
++    expect(names).toContain("workspace_members_workspace_email_key");
++    expect(names).toContain("workspace_members_user_id_idx");
++    expect(names).toContain("projects_workspace_id_idx");
++    expect(names).toContain("tasks_owner_user_id_idx");
++  });
++
++  it("backfill run 1: reconciliation passes and the data lands as the package specifies", async () => {
++    const { stdout } = await runScript(BACKFILL);
++    expect(stdout).toContain("BACKFILL: PASS");
++    expect(stdout).toContain("workspaces created: 5");
++    expect(stdout).toContain("creator memberships created: 5");
++    expect(stdout).toContain("projects stamped with workspace_id: 5");
++    // B(P1) + C(P1,P2 deduped to one row) + E(P2) = 3 user-keyed copies.
++    expect(stdout).toContain("member rows copied (user-keyed): 3");
++    expect(stdout).toContain("member rows copied (email-keyed): 1");
++    expect(stdout).toContain("projects marked is_example: 1");
++    expect(stdout).not.toContain("FAIL");
++
++    const ws = await pool!.query(`SELECT id, created_by FROM workspaces`);
++    expect(ws.rows).toHaveLength(5);
++    const wsOf = (userId: string) => ws.rows.find((r: any) => r.created_by === userId).id;
++
++    const members = await pool!.query(`SELECT workspace_id, user_id, invited_email, role, status FROM workspace_members`);
++    const inWs = (wsId: string) => members.rows.filter((r: any) => r.workspace_id === wsId);
++    // A's workspace: creator(admin) + B(active) + C(active) + E(invited)
++    // + guest(invited, email-keyed) = 5 rows.
++    expect(inWs(wsOf(U.a))).toHaveLength(5);
++    expect(inWs(wsOf(U.a)).find((r: any) => r.user_id === U.b)).toMatchObject({ role: "member", status: "active" });
++    expect(inWs(wsOf(U.a)).find((r: any) => r.user_id === U.c)).toMatchObject({ role: "member", status: "active" });
++    expect(inWs(wsOf(U.a)).find((r: any) => r.user_id === U.e)).toMatchObject({ role: "member", status: "invited" });
++    expect(inWs(wsOf(U.a)).find((r: any) => r.invited_email === "guest@example.com")).toMatchObject({ user_id: null, status: "invited" });
++    // Every other workspace holds only its creator.
++    for (const u of [U.b, U.c, U.d, U.e]) {
++      const rows = inWs(wsOf(u));
++      expect(rows).toHaveLength(1);
++      expect(rows[0]).toMatchObject({ user_id: u, role: "admin", status: "active" });
++    }
++
++    const projects = await pool!.query(`SELECT id, workspace_id, is_example FROM projects`);
++    const proj = Object.fromEntries(projects.rows.map((r: any) => [r.id, r]));
++    expect(proj[P.p1].workspace_id).toBe(wsOf(U.a));
++    expect(proj[P.p2].workspace_id).toBe(wsOf(U.a));
++    expect(proj[P.p3].workspace_id).toBe(wsOf(U.c));
++    expect(proj[P.p4].workspace_id).toBe(wsOf(U.d));
++    expect(proj[P.p5].workspace_id).toBe(wsOf(U.d));
++    expect(proj[P.p4].is_example).toBe(true);
++    expect(proj[P.p5].is_example).toBe(false);
++    expect(proj[P.p1].is_example).toBe(false);
++
++    // D4: the column exists and R5 writes no values into it.
++    const owners = await pool!.query(`SELECT count(*)::int AS n FROM tasks WHERE owner_user_id IS NOT NULL`);
++    expect(owners.rows[0].n).toBe(0);
++    // The source layer is untouched.
++    const pm = await pool!.query(`SELECT count(*)::int AS n FROM project_members`);
++    expect(pm.rows[0].n).toBe(5);
++  }, 120000);
++
++  it("backfill run 2: idempotent — zero rows change and the state is identical", async () => {
++    const before = await pool!.query(
++      `SELECT (SELECT count(*) FROM workspaces) AS w, (SELECT count(*) FROM workspace_members) AS wm,
++              (SELECT count(*) FROM projects WHERE workspace_id IS NOT NULL) AS stamped,
++              (SELECT count(*) FROM projects WHERE is_example) AS examples`
++    );
++    const { stdout } = await runScript(BACKFILL);
++    expect(stdout).toContain("BACKFILL: PASS — changed 0 rows");
++    const after = await pool!.query(
++      `SELECT (SELECT count(*) FROM workspaces) AS w, (SELECT count(*) FROM workspace_members) AS wm,
++              (SELECT count(*) FROM projects WHERE workspace_id IS NOT NULL) AS stamped,
++              (SELECT count(*) FROM projects WHERE is_example) AS examples`
++    );
++    expect(after.rows[0]).toEqual(before.rows[0]);
++  }, 120000);
++
++  it("widening report: names the widening, the pending invites, and the multi-workspace people", async () => {
++    const { stdout } = await runScript(REPORT);
++    expect(stdout).toContain("## Reconciled counts");
++    expect(stdout).toContain("- Users: 5");
++    expect(stdout).toContain("- Workspaces: 5");
++    // The package's Example D, on fixture data: B gains exactly P2.
++    expect(stdout).toContain("b@example.com gains visibility of 1 additional project(s): Beta Project");
++    // C already sees both of A's projects — no widening line for C.
++    expect(stdout).not.toContain("c@example.com gains visibility");
++    // Invited people are pending, not widened.
++    expect(stdout).toContain("guest@example.com");
++    expect(stdout).toContain("e@example.com");
++    // C is active in A's workspace and admin of their own: multi.
++    expect(stdout).toContain("c@example.com: active in 2 workspaces");
++    expect(stdout).toContain("Total people whose visibility widens at R6: 1 (counted per workspace).");
++  }, 120000);
++
++  it("manifest mirror: the backfill script's EXAMPLE_MANIFEST copy matches lib/exampleData.ts exactly", () => {
++    const script = readFileSync(BACKFILL, "utf-8");
++    const grab = (key: string): string[] => {
++      const m = script.match(new RegExp(`${key}:\\s*(\\[[\\s\\S]*?\\])`));
++      expect(m, `script is missing ${key}`).not.toBeNull();
++      // The script writes its manifest with double-quoted strings, so the
++      // literal parses as JSON once trailing commas are stripped.
++      return JSON.parse(m![1].replace(/,\s*]/g, "]"));
++    };
++    const grabStr = (key: string): string => {
++      const m = script.match(new RegExp(`${key}:\\s*"([^"]*)"`));
++      expect(m, `script is missing ${key}`).not.toBeNull();
++      return m![1];
++    };
++    expect(grab("taskTitles")).toEqual([...EXAMPLE_MANIFEST.taskTitles]);
++    expect(grab("roadmapTitles")).toEqual([...EXAMPLE_MANIFEST.roadmapTitles]);
++    expect(grab("issueTitles")).toEqual([...EXAMPLE_MANIFEST.issueTitles]);
++    expect(grab("riskTitles")).toEqual([...EXAMPLE_MANIFEST.riskTitles]);
++    expect(grab("assumptionStatements")).toEqual([...EXAMPLE_MANIFEST.assumptionStatements]);
++    expect(grab("dependencyTitles")).toEqual([...EXAMPLE_MANIFEST.dependencyTitles]);
++    expect(grabStr("stakeholderName")).toBe(EXAMPLE_MANIFEST.stakeholderName);
++    expect(grabStr("stakeholderRole")).toBe(EXAMPLE_MANIFEST.stakeholderRole);
++  });
++});
+diff --git a/netlify/lib/accountRemoval.ts b/netlify/lib/accountRemoval.ts
+index bc44a3b..6029e19 100644
+--- a/netlify/lib/accountRemoval.ts
++++ b/netlify/lib/accountRemoval.ts
+@@ -7,9 +7,10 @@
+ //
+ // Foreign keys from other tables to users either cascade, set null, or are
+ // "no action". The no-action ones are the ones this file must clean up by
+-// hand: projects.owner_id, documents.uploaded_by, users.referred_by and
+-// roadmap_items.created_by. A test walks the live schema and fails if a new
+-// table adds another no-action link to users without it being handled here.
++// hand: projects.owner_id, documents.uploaded_by, users.referred_by,
++// roadmap_items.created_by and (since the R5 migration) workspaces.created_by.
++// A test walks the live schema and fails if a new table adds another
++// no-action link to users without it being handled here.
+ 
+ import { pgErrorCode, pgErrorConstraint } from "./pgError.ts";
+ import { canonicalEmail } from "./accountRules.ts";
+@@ -19,6 +20,7 @@ export const HANDLED_NO_ACTION_LINKS = [
+   "documents.uploaded_by",
+   "users.referred_by",
+   "roadmap_items.created_by",
++  "workspaces.created_by",
+ ];
+ 
+ export type AdminIdentity = { id: string; email: string };
+@@ -181,6 +183,16 @@ export async function deleteAccount(
+   // 3. Their own projects (and, by cascade, everything inside them).
+   await database.sql`DELETE FROM projects WHERE owner_id = ${targetId}`;
+ 
++  // 3b. Their workspace(s) (R5): the container dies with the account, and
++  //     its workspace_members rows cascade with it. This must happen by
++  //     hand — workspaces.created_by is a no-action link to users — and
++  //     it is safe here: the account's own projects, the only ones the
++  //     R5 backfill stamps into their workspace, were deleted in step 3,
++  //     so no surviving project still points at the workspace. The
++  //     account's memberships in OTHER people's workspaces need no step:
++  //     workspace_members.user_id cascades on the users delete in step 5.
++  await database.sql`DELETE FROM workspaces WHERE created_by = ${targetId}`;
++
+   // 4. Plain references that should just become blank.
+   await database.sql`UPDATE users SET referred_by = NULL WHERE referred_by = ${targetId}`;
+   await database.sql`UPDATE roadmap_items SET created_by = NULL WHERE created_by = ${targetId}`;
+diff --git a/scripts/backfill-workspaces.mjs b/scripts/backfill-workspaces.mjs
+new file mode 100644
+index 0000000..6307c39
+--- /dev/null
++++ b/scripts/backfill-workspaces.mjs
+@@ -0,0 +1,297 @@
++#!/usr/bin/env node
++// backfill-workspaces.mjs — the R5 data backfill (Step 1 Foundation Plan
++// §1.6 step 2; R5-PACKAGE §4, step M2). Deliberately NOT a Netlify
++// migration file: it is a data-only, idempotent, re-runnable job, so it
++// can be counted and verified, and re-run safely — a second run must
++// change zero rows, and this script prints the changed-row total so the
++// operator (and the test suite) can prove it.
++//
++// What it does, in order, in one transaction:
++//   1. One workspace per users row (created_by = the user, name NULL).
++//      Guarded by NOT EXISTS so a re-run never creates a second one.
++//   2. The creator's membership (role admin, status active, joined now).
++//   3. projects.workspace_id stamped from projects.owner_id.
++//   4. project_members copied up into each project owner's workspace,
++//      deduped by the schema's partial unique indexes (active rows keyed
++//      by user_id, invited rows by invited_email; statuses and the
++//      invited/joined timestamps are copied verbatim). project_members
++//      itself is read-only here — it stays the live access layer
++//      through Step 1.
++//   5. projects.is_example backfilled for seeded example projects, using
++//      the exact title-manifest match the example-data clear endpoint
++//      uses (EXAMPLE_MANIFEST + the 10-minute seed window around the
++//      project's own creation; a project counts as seeded when at least
++//      one live manifest row matches inside that window).
++// Then a reconciliation battery asserts the result against the source
++// counts; any failure rolls the transaction back and fails the run.
++//
++// Nothing in the application reads the data this writes (R5 ships no
++// reader); access re-pointing is R6. Output discipline: counts and
++// workspace ids only — never names, emails, or row contents.
++//
++// Usage:
++//   BACKFILL_DATABASE_URL=<postgres-url> node scripts/backfill-workspaces.mjs
++//   node scripts/backfill-workspaces.mjs --target <postgres-url>
++//
++// Exit codes: 0 = PASS · 1 = reconciliation FAIL (rolled back) ·
++//             2 = usage error · 3 = infrastructure error.
++
++import pg from "pg";
++
++// MIRROR of EXAMPLE_MANIFEST in netlify/lib/exampleData.ts — the seeder
++// and the clear endpoint read that constant; this script is plain .mjs
++// and cannot import the TypeScript module, so the titles are copied
++// here. The R5 test suite (netlify/lib/__tests__/workspaces-r5.test.ts)
++// asserts this copy and the source manifest agree exactly — if you
++// change a seeded title, change it there and this mirror will fail a
++// test until it is updated too.
++const EXAMPLE_MANIFEST = {
++  stakeholderName: "Alex Rivera",
++  stakeholderRole: "Marketing Director",
++  taskTitles: [
++    "Kickoff meeting with stakeholders",
++    "Draft project charter",
++    "Gather requirements from stakeholders",
++    "Interview the marketing team",
++    "Interview the sales team",
++    "Build wireframes",
++    "QA pass before launch",
++  ],
++  roadmapTitles: ["Discovery", "Design sign-off", "Launch"],
++  issueTitles: ["Hosting vendor hasn't confirmed the migration window"],
++  riskTitles: ["Content team may miss the copy deadline"],
++  assumptionStatements: ["Legal review will take no more than 3 business days"],
++  dependencyTitles: ["Waiting on brand guidelines from the design agency"],
++};
++const SEED_WINDOW_MINUTES = 10; // matches SEED_WINDOW_MS in example-data.mts
++
++function fail(code, message) {
++  console.error(`ERROR: ${message}`);
++  process.exit(code);
++}
++
++function parseTarget(argv) {
++  let target = process.env.BACKFILL_DATABASE_URL || process.env.DATABASE_URL || null;
++  for (let i = 0; i < argv.length; i++) {
++    if (argv[i] === "--target") target = argv[++i];
++    else fail(2, `unknown argument: ${argv[i]}`);
++  }
++  if (!target) {
++    fail(2, "usage: BACKFILL_DATABASE_URL=<postgres-url> node scripts/backfill-workspaces.mjs [--target <postgres-url>]");
++  }
++  return target;
++}
++
++async function main() {
++  const target = parseTarget(process.argv.slice(2));
++  const client = new pg.Client({ connectionString: target });
++  try {
++    await client.connect();
++  } catch (err) {
++    fail(3, `could not connect to the target database: ${err.message}`);
++  }
++
++  let changed = 0;
++  const step = (label, n) => {
++    changed += n;
++    console.log(`${label}: ${n}`);
++  };
++
++  try {
++    await client.query("BEGIN");
++
++    // 1 · one workspace per user
++    const ws = await client.query(
++      `INSERT INTO workspaces (created_by)
++       SELECT u.id FROM users u
++       WHERE NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.created_by = u.id)`
++    );
++    step("workspaces created", ws.rowCount);
++
++    // 2 · creator memberships (admin, active)
++    const creators = await client.query(
++      `INSERT INTO workspace_members (workspace_id, user_id, role, status, joined_at)
++       SELECT w.id, w.created_by, 'admin', 'active', now() FROM workspaces w
++       ON CONFLICT (workspace_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`
++    );
++    step("creator memberships created", creators.rowCount);
++
++    // 3 · stamp projects with their owner's workspace (the earliest one,
++    // should history ever hold more than one per user)
++    const stamped = await client.query(
++      `UPDATE projects p
++       SET workspace_id = (
++         SELECT w.id FROM workspaces w WHERE w.created_by = p.owner_id
++         ORDER BY w.created_at, w.id LIMIT 1
++       )
++       WHERE p.workspace_id IS NULL`
++    );
++    step("projects stamped with workspace_id", stamped.rowCount);
++
++    // 4a · copy project_members — rows keyed by user_id
++    const copiedUsers = await client.query(
++      `INSERT INTO workspace_members (workspace_id, user_id, invited_email, role, status, invited_at, joined_at)
++       SELECT p.workspace_id, pm.user_id, pm.invited_email, 'member', pm.status, pm.invited_at, pm.joined_at
++       FROM project_members pm
++       JOIN projects p ON p.id = pm.project_id
++       WHERE pm.user_id IS NOT NULL AND p.workspace_id IS NOT NULL
++       ON CONFLICT (workspace_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`
++    );
++    step("member rows copied (user-keyed)", copiedUsers.rowCount);
++
++    // 4b · copy project_members — invited rows keyed by invited_email
++    const copiedEmails = await client.query(
++      `INSERT INTO workspace_members (workspace_id, user_id, invited_email, role, status, invited_at, joined_at)
++       SELECT p.workspace_id, NULL, pm.invited_email, 'member', pm.status, pm.invited_at, pm.joined_at
++       FROM project_members pm
++       JOIN projects p ON p.id = pm.project_id
++       WHERE pm.user_id IS NULL AND pm.invited_email IS NOT NULL AND p.workspace_id IS NOT NULL
++       ON CONFLICT (workspace_id, invited_email) WHERE invited_email IS NOT NULL DO NOTHING`
++    );
++    step("member rows copied (email-keyed)", copiedEmails.rowCount);
++
++    // 4c · degenerate source rows (no user, no email) cannot be keyed —
++    // counted, never silently dropped from the log.
++    const skipped = await client.query(
++      `SELECT count(*)::int AS n FROM project_members WHERE user_id IS NULL AND invited_email IS NULL`
++    );
++    console.log(`member rows skipped (no user_id and no invited_email): ${skipped.rows[0].n}`);
++
++    // 5 · is_example via the title-manifest match (see header)
++    const example = await client.query(
++      `UPDATE projects p SET is_example = true
++       WHERE p.is_example = false AND (
++         EXISTS (SELECT 1 FROM tasks r WHERE r.project_id = p.id AND r.deleted_at IS NULL
++                 AND r.title = ANY($1) AND r.created_at >= p.created_at AND r.created_at <= p.created_at + interval '${SEED_WINDOW_MINUTES} minutes')
++         OR EXISTS (SELECT 1 FROM roadmap_items r WHERE r.project_id = p.id AND r.deleted_at IS NULL
++                 AND r.title = ANY($2) AND r.created_at >= p.created_at AND r.created_at <= p.created_at + interval '${SEED_WINDOW_MINUTES} minutes')
++         OR EXISTS (SELECT 1 FROM issues r WHERE r.project_id = p.id AND r.deleted_at IS NULL
++                 AND r.title = ANY($3) AND r.created_at >= p.created_at AND r.created_at <= p.created_at + interval '${SEED_WINDOW_MINUTES} minutes')
++         OR EXISTS (SELECT 1 FROM risks r WHERE r.project_id = p.id AND r.deleted_at IS NULL
++                 AND r.title = ANY($4) AND r.created_at >= p.created_at AND r.created_at <= p.created_at + interval '${SEED_WINDOW_MINUTES} minutes')
++         OR EXISTS (SELECT 1 FROM assumptions r WHERE r.project_id = p.id AND r.deleted_at IS NULL
++                 AND r.statement = ANY($5) AND r.created_at >= p.created_at AND r.created_at <= p.created_at + interval '${SEED_WINDOW_MINUTES} minutes')
++         OR EXISTS (SELECT 1 FROM dependencies r WHERE r.project_id = p.id AND r.deleted_at IS NULL
++                 AND r.title = ANY($6) AND r.created_at >= p.created_at AND r.created_at <= p.created_at + interval '${SEED_WINDOW_MINUTES} minutes')
++         OR EXISTS (SELECT 1 FROM stakeholders r WHERE r.project_id = p.id AND r.deleted_at IS NULL
++                 AND r.name = $7 AND r.role = $8 AND r.created_at >= p.created_at AND r.created_at <= p.created_at + interval '${SEED_WINDOW_MINUTES} minutes')
++       )`,
++      [
++        EXAMPLE_MANIFEST.taskTitles,
++        EXAMPLE_MANIFEST.roadmapTitles,
++        EXAMPLE_MANIFEST.issueTitles,
++        EXAMPLE_MANIFEST.riskTitles,
++        EXAMPLE_MANIFEST.assumptionStatements,
++        EXAMPLE_MANIFEST.dependencyTitles,
++        EXAMPLE_MANIFEST.stakeholderName,
++        EXAMPLE_MANIFEST.stakeholderRole,
++      ]
++    );
++    step("projects marked is_example", example.rowCount);
++
++    // ---- Reconciliation battery -------------------------------------------
++    let failures = 0;
++    const check = async (label, sql, params = []) => {
++      const res = await client.query(sql, params);
++      const n = res.rows[0].n;
++      console.log(`${n === 0 ? "PASS" : "FAIL"} reconcile ${label}: ${n}`);
++      if (n !== 0) failures++;
++      return n;
++    };
++
++    await check(
++      "users without a workspace",
++      `SELECT count(*)::int AS n FROM users u
++       WHERE NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.created_by = u.id)`
++    );
++    await check(
++      "projects left with workspace_id NULL",
++      `SELECT count(*)::int AS n FROM projects WHERE workspace_id IS NULL`
++    );
++    await check(
++      "projects whose workspace was not created by their owner",
++      `SELECT count(*)::int AS n FROM projects p
++       JOIN workspaces w ON w.id = p.workspace_id
++       WHERE w.created_by != p.owner_id`
++    );
++    await check(
++      "source member pairs (user-keyed) missing from workspace_members",
++      `SELECT count(*)::int AS n FROM project_members pm
++       JOIN projects p ON p.id = pm.project_id
++       WHERE pm.user_id IS NOT NULL AND NOT EXISTS (
++         SELECT 1 FROM workspace_members wm
++         WHERE wm.workspace_id = p.workspace_id AND wm.user_id = pm.user_id
++       )`
++    );
++    await check(
++      "source member pairs (email-keyed) missing from workspace_members",
++      `SELECT count(*)::int AS n FROM project_members pm
++       JOIN projects p ON p.id = pm.project_id
++       WHERE pm.user_id IS NULL AND pm.invited_email IS NOT NULL AND NOT EXISTS (
++         SELECT 1 FROM workspace_members wm
++         WHERE wm.workspace_id = p.workspace_id AND wm.invited_email = pm.invited_email
++       )`
++    );
++    await check(
++      "users who are not an active admin member of their own workspace",
++      `SELECT count(*)::int AS n FROM workspaces w
++       WHERE NOT EXISTS (
++         SELECT 1 FROM workspace_members wm
++         WHERE wm.workspace_id = w.id AND wm.user_id = w.created_by
++           AND wm.role = 'admin' AND wm.status = 'active'
++       )`
++    );
++
++    // Per-workspace counts against source counts (ids and counts only).
++    const perWorkspace = await client.query(
++      `SELECT w.id,
++              (SELECT count(*)::int FROM projects p WHERE p.workspace_id = w.id) AS projects,
++              (SELECT count(*)::int FROM workspace_members wm WHERE wm.workspace_id = w.id) AS members,
++              (SELECT count(DISTINCT pm.user_id)::int FROM project_members pm
++                 JOIN projects p ON p.id = pm.project_id
++                WHERE p.workspace_id = w.id AND pm.user_id IS NOT NULL) AS source_user_pairs,
++              (SELECT count(DISTINCT pm.invited_email)::int FROM project_members pm
++                 JOIN projects p ON p.id = pm.project_id
++                WHERE p.workspace_id = w.id AND pm.user_id IS NULL AND pm.invited_email IS NOT NULL) AS source_email_pairs
++       FROM workspaces w ORDER BY w.created_at, w.id`
++    );
++    for (const row of perWorkspace.rows) {
++      console.log(
++        `workspace ${row.id}: projects ${row.projects}, members ${row.members} (source pairs: ${row.source_user_pairs} user-keyed, ${row.source_email_pairs} email-keyed, plus the creator)`
++      );
++    }
++
++    const totals = await client.query(
++      `SELECT (SELECT count(*)::int FROM users) AS users,
++              (SELECT count(*)::int FROM workspaces) AS workspaces,
++              (SELECT count(*)::int FROM projects) AS projects,
++              (SELECT count(*)::int FROM projects WHERE workspace_id IS NOT NULL) AS projects_stamped,
++              (SELECT count(*)::int FROM workspace_members) AS workspace_members,
++              (SELECT count(*)::int FROM projects WHERE is_example) AS example_projects`
++    );
++    const t = totals.rows[0];
++    console.log(
++      `totals: users ${t.users}, workspaces ${t.workspaces}, projects ${t.projects} (stamped ${t.projects_stamped}), workspace_members ${t.workspace_members}, example projects ${t.example_projects}`
++    );
++    if (t.projects !== t.projects_stamped) {
++      console.log("FAIL reconcile totals: projects != projects stamped");
++      failures++;
++    }
++
++    if (failures > 0) {
++      await client.query("ROLLBACK");
++      console.log(`BACKFILL: FAIL (${failures} reconciliation check(s) failed — transaction rolled back)`);
++      process.exit(1);
++    }
++    await client.query("COMMIT");
++    console.log(`BACKFILL: PASS — changed ${changed} rows`);
++    process.exit(0);
++  } catch (err) {
++    await client.query("ROLLBACK").catch(() => {});
++    fail(3, `backfill failed and was rolled back: ${err.message}`);
++  } finally {
++    await client.end().catch(() => {});
++  }
++}
++
++main().catch((err) => fail(3, `unexpected error: ${err.message}`));
+diff --git a/scripts/widening-report.mjs b/scripts/widening-report.mjs
+new file mode 100644
+index 0000000..65f030a
+--- /dev/null
++++ b/scripts/widening-report.mjs
+@@ -0,0 +1,198 @@
++#!/usr/bin/env node
++// widening-report.mjs — the R5 access-widening report generator (Step 1
++// Foundation Plan §1.6 step 3; R5-PACKAGE §4, step M3). READ-ONLY: it
++// opens a read-only transaction and writes nothing. Run it against the
++// backfilled data (scripts/backfill-workspaces.mjs) to produce the
++// human gate for R6: R6's access rule (active workspace member OR legacy
++// active project_member) is a superset of today's, and this report
++// names, per workspace, every person whose project visibility would
++// grow when that rule takes over — plus every person who belongs to
++// more than one workspace, and the reconciled counts.
++//
++// Persons are identified by email and projects by name: this is an
++// internal operator report for the founder's gate decision, generated
++// from data she already administers. It is never member-facing.
++//
++// Usage:
++//   BACKFILL_DATABASE_URL=<postgres-url> node scripts/widening-report.mjs
++//   node scripts/widening-report.mjs --target <postgres-url>
++//
++// Output: markdown on stdout. Exit codes: 0 = report produced ·
++//         2 = usage error · 3 = infrastructure error.
++
++import pg from "pg";
++
++function fail(code, message) {
++  console.error(`ERROR: ${message}`);
++  process.exit(code);
++}
++
++function parseTarget(argv) {
++  let target = process.env.BACKFILL_DATABASE_URL || process.env.DATABASE_URL || null;
++  for (let i = 0; i < argv.length; i++) {
++    if (argv[i] === "--target") target = argv[++i];
++    else fail(2, `unknown argument: ${argv[i]}`);
++  }
++  if (!target) {
++    fail(2, "usage: BACKFILL_DATABASE_URL=<postgres-url> node scripts/widening-report.mjs [--target <postgres-url>]");
++  }
++  return target;
++}
++
++async function main() {
++  const target = parseTarget(process.argv.slice(2));
++  const client = new pg.Client({ connectionString: target });
++  try {
++    await client.connect();
++  } catch (err) {
++    fail(3, `could not connect to the target database: ${err.message}`);
++  }
++
++  try {
++    await client.query("BEGIN TRANSACTION READ ONLY");
++
++    const totals = (
++      await client.query(
++        `SELECT (SELECT count(*)::int FROM users) AS users,
++                (SELECT count(*)::int FROM workspaces) AS workspaces,
++                (SELECT count(*)::int FROM projects) AS projects,
++                (SELECT count(*)::int FROM project_members) AS project_members,
++                (SELECT count(*)::int FROM workspace_members) AS workspace_members,
++                (SELECT count(*)::int FROM projects WHERE workspace_id IS NULL) AS unstamped_projects`
++      )
++    ).rows[0];
++
++    const workspaces = (
++      await client.query(
++        `SELECT w.id, w.created_by, u.email AS creator_email
++         FROM workspaces w JOIN users u ON u.id = w.created_by
++         ORDER BY u.email, w.id`
++      )
++    ).rows;
++
++    const out = [];
++    out.push("# Access-widening report (R5 · M3)");
++    out.push("");
++    out.push(
++      "Generated from the R5 backfill. R6's access rule — active workspace member of the project's workspace, OR legacy active project_member — " +
++        "widens visibility exactly where this report says it does, and nowhere else. A person gains a project when they are an active member of its " +
++        "workspace but not an active project_member of that project today."
++    );
++    out.push("");
++    out.push("## Reconciled counts");
++    out.push("");
++    out.push(`- Users: ${totals.users}`);
++    out.push(`- Workspaces: ${totals.workspaces}`);
++    out.push(`- Projects: ${totals.projects} (${totals.unstamped_projects} without a workspace)`);
++    out.push(`- project_members rows (source): ${totals.project_members}`);
++    out.push(`- workspace_members rows (backfilled): ${totals.workspace_members}`);
++    out.push("");
++
++    let totalGainers = 0;
++    out.push("## Per-workspace widening");
++    out.push("");
++
++    for (const ws of workspaces) {
++      const projects = (
++        await client.query(
++          `SELECT id, name FROM projects WHERE workspace_id = $1 ORDER BY name`,
++          [ws.id]
++        )
++      ).rows;
++
++      // Active workspace members (not the creator) and, per person, the
++      // workspace projects they cannot already see as owner/active
++      // project_member.
++      const gainers = (
++        await client.query(
++          `SELECT wm.user_id, u.email,
++                  (SELECT count(*)::int FROM projects p
++                    WHERE p.workspace_id = wm.workspace_id
++                      AND p.owner_id != wm.user_id
++                      AND NOT EXISTS (SELECT 1 FROM project_members pm
++                                      WHERE pm.project_id = p.id AND pm.user_id = wm.user_id AND pm.status = 'active')
++                  ) AS gained_count
++           FROM workspace_members wm JOIN users u ON u.id = wm.user_id
++           WHERE wm.workspace_id = $1 AND wm.status = 'active' AND wm.user_id IS NOT NULL
++             AND wm.user_id != $2
++           ORDER BY u.email`,
++          [ws.id, ws.created_by]
++        )
++      ).rows;
++
++      // Invited (not yet active) workspace members: no widening until
++      // they activate, listed so the pending shape is visible too.
++      const pending = (
++        await client.query(
++          `SELECT COALESCE(u.email, wm.invited_email) AS email
++           FROM workspace_members wm LEFT JOIN users u ON u.id = wm.user_id
++           WHERE wm.workspace_id = $1 AND wm.status = 'invited'
++           ORDER BY email`,
++          [ws.id]
++        )
++      ).rows;
++
++      out.push(`### Workspace ${ws.id} — created by ${ws.creator_email}`);
++      out.push("");
++      out.push(`Projects (${projects.length}): ${projects.length ? projects.map((p) => p.name).join(", ") : "none"}`);
++      const widening = gainers.filter((g) => g.gained_count > 0);
++      if (widening.length === 0) {
++        out.push("Widening at R6: **none** — every active member already sees every project here, or there are no other members.");
++      } else {
++        out.push("Widening at R6:");
++        for (const g of widening) {
++          totalGainers++;
++          const gained = (
++            await client.query(
++              `SELECT p.name FROM projects p
++               WHERE p.workspace_id = $1 AND p.owner_id != $2
++                 AND NOT EXISTS (SELECT 1 FROM project_members pm
++                                 WHERE pm.project_id = p.id AND pm.user_id = $2 AND pm.status = 'active')
++               ORDER BY p.name`,
++              [ws.id, g.user_id]
++            )
++          ).rows;
++          out.push(`- ${g.email} gains visibility of ${g.gained_count} additional project(s): ${gained.map((r) => r.name).join(", ")}`);
++        }
++      }
++      if (pending.length > 0) {
++        out.push(
++          `Invited, not yet active (${pending.length}): ${pending.map((r) => r.email).join(", ")} — no widening unless and until each activates, and then only as listed above would apply.`
++        );
++      }
++      out.push("");
++    }
++
++    // Multi-workspace people: active in more than one workspace.
++    const multi = (
++      await client.query(
++        `SELECT u.email, count(DISTINCT wm.workspace_id)::int AS workspace_count
++         FROM workspace_members wm JOIN users u ON u.id = wm.user_id
++         WHERE wm.status = 'active' AND wm.user_id IS NOT NULL
++         GROUP BY u.email HAVING count(DISTINCT wm.workspace_id) > 1
++         ORDER BY workspace_count DESC, u.email`
++      )
++    ).rows;
++
++    out.push("## Multi-workspace people");
++    out.push("");
++    if (multi.length === 0) {
++      out.push("None — every active member belongs to exactly one workspace.");
++    } else {
++      for (const m of multi) out.push(`- ${m.email}: active in ${m.workspace_count} workspaces`);
++    }
++    out.push("");
++    out.push(`Total people whose visibility widens at R6: ${totalGainers} (counted per workspace).`);
++    out.push("");
++
++    await client.query("ROLLBACK"); // read-only; nothing to commit
++    console.log(out.join("\n"));
++    process.exit(0);
++  } catch (err) {
++    fail(3, `report failed: ${err.message}`);
++  } finally {
++    await client.end().catch(() => {});
++  }
++}
++
++main().catch((err) => fail(3, `unexpected error: ${err.message}`));
