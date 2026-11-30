@@ -117,7 +117,7 @@ export async function gatherHealthInputs(
     `,
     database.sql`
       SELECT p.id AS project_id, p.budget_at_completion,
-        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
+        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id AND ce.deleted_at IS NULL), 0) AS ac
       FROM projects p
       WHERE p.id = ANY(${projectIds}::uuid[])
     `,

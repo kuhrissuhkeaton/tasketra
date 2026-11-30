@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess } from "../lib/ownership.ts";
+import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { sanitizeCharter } from "../lib/charter.ts";
@@ -27,6 +27,10 @@ export default withSentry(async (req: Request) => {
   // R4: the EVM "due" count is measured against the project OWNER's day
   // (their stored timezone), not the database's own UTC day.
   const ownerToday = await projectOwnerTodayKey(database, projectId);
+  // Correction paths wave 1 (H2): the Notes posted list carries edit/delete
+  // for the check-in's author and for the project owner; the report says
+  // which rows this viewer may correct.
+  const viewerIsOwner = await isProjectOwner(userId, projectId);
 
   const [
     tasksCompleted,
@@ -91,8 +95,8 @@ export default withSentry(async (req: Request) => {
       ORDER BY COALESCE(rec.confirmed_at, rec.responded_at) DESC
     `,
     database.sql`
-      SELECT id, body, health, created_at FROM status_updates
-      WHERE project_id = ${projectId} AND created_at >= now() - interval '7 days'
+      SELECT id, body, health, created_at, author_user_id FROM status_updates
+      WHERE project_id = ${projectId} AND deleted_at IS NULL AND created_at >= now() - interval '7 days'
       ORDER BY created_at DESC
     `,
     database.sql`
@@ -120,7 +124,7 @@ export default withSentry(async (req: Request) => {
       WHERE p.id = ${projectId}
     `,
     database.sql`SELECT budget_at_completion FROM projects WHERE id = ${projectId}`,
-    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId}`,
+    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NULL`,
     database.sql`
       SELECT
         count(*)::int AS total_tasks,
@@ -165,9 +169,16 @@ export default withSentry(async (req: Request) => {
   // "Notes posted" list ("At risk — <body>"); plain notes read as before.
   // The raw health rides along on the row for anything that wants it.
   const reportStatusUpdates = (statusUpdates as any[]).map((s) => {
+    // rawBody keeps the note as written (the display body below is prefixed
+    // with the stated-status label); the edit form works on the raw text.
+    const base = {
+      ...s,
+      rawBody: s.body,
+      can_edit: viewerIsOwner || (s.author_user_id !== null && s.author_user_id === userId),
+    };
     const label = s.health ? HEALTH_LABEL[s.health as keyof typeof HEALTH_LABEL] : null;
-    if (!label) return s;
-    return { ...s, body: s.body ? `${label} — ${s.body}` : label };
+    if (!label) return base;
+    return { ...base, body: s.body ? `${label} — ${s.body}` : label };
   });
 
   return json({

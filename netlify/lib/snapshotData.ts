@@ -66,10 +66,10 @@ export async function buildSnapshot(database: any, projectId: string): Promise<S
       SELECT type, title, start_date, end_date, status FROM roadmap_items
       WHERE project_id = ${projectId} AND deleted_at IS NULL
     `,
-    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId}`,
+    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NULL`,
     database.sql`
       SELECT body, health, created_at FROM status_updates
-      WHERE project_id = ${projectId}
+      WHERE project_id = ${projectId} AND deleted_at IS NULL
       ORDER BY created_at DESC LIMIT 1
     `,
     // v173 (P0-1): this ORDER BY mirrors the shared exposure comparator

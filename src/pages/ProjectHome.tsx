@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, Fragment } from "react";
 import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
-import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
+import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ShareBox } from "../components/ShareBox";
 import { QuickAddForm } from "../components/QuickAddForm";
@@ -613,7 +613,11 @@ function HomeTab({ projectId, isOwner, purpose, stage, size, showAll, extraTabs,
 
 function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; focusComposerNonce?: number }) {
   const { user } = useAuth();
+  const confirmDialog = useConfirm();
   const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [editingCheckInId, setEditingCheckInId] = useState<string | null>(null);
+  const [editCheckInBody, setEditCheckInBody] = useState("");
+  const [editCheckInHealth, setEditCheckInHealth] = useState<StatedHealth | null>(null);
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(true);
   // v151 (Part B2): the composer shows its work while a check-in posts --
@@ -716,6 +720,33 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
     }
   }
 
+  // Correction paths wave 1 (H2): a check-in can be corrected by the
+  // person who posted it or by the project owner -- the feed payload says
+  // which items this viewer may change (meta.canEdit, computed server-side
+  // against the author column). The edit state mirrors the composer above.
+  function startCheckInEdit(item: FeedItem) {
+    setEditingCheckInId(String(item.meta.id));
+    setEditCheckInBody(item.body || "");
+    setEditCheckInHealth(item.health ?? null);
+  }
+
+  async function saveCheckInEdit(id: string) {
+    if (!editCheckInBody.trim() && !editCheckInHealth) return;
+    await api.updateStatusUpdate(id, { body: editCheckInBody.trim(), health: editCheckInHealth });
+    setEditingCheckInId(null);
+    announce("Check-in updated.");
+    noteProjectChanged(projectId);
+    load();
+  }
+
+  async function removeCheckIn(id: string, label: string) {
+    if (!(await confirmDialog(`Delete check-in "${label}"? You can restore it from Trash.`))) return;
+    await api.deleteStatusUpdate(id);
+    announce("Deleted.");
+    noteProjectChanged(projectId);
+    load();
+  }
+
   // v163: the two feed eggs (On the nose, Century) are real activity
   // rows in the project's history; the Delight toggle hides them here,
   // at read time, and nowhere else.
@@ -757,21 +788,61 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
         <p className="muted">Nothing here yet. Add a task, request a decision, or post an update.</p>
       ) : (
         <ul className="feed">
-          {visibleFeed.map((item, i) => (
+          {visibleFeed.map((item, i) => {
+            const checkInId = item.type === "status_update" && typeof item.meta.id === "string" ? item.meta.id : null;
+            const canEditCheckIn = checkInId !== null && item.meta.canEdit === true;
+            return (
             <li key={i} className={`feed-item feed-${item.type}`}>
               <div className="feed-item-head">
                 <span className="feed-type">{feedLabel(item, user?.id)}</span>
                 <span className="feed-ts">{fmtMoment(item.ts)}</span>
               </div>
               {item.title && <div className="feed-title">{item.title}</div>}
-              <div className="feed-body">
-                {item.type === "status_update" && item.health && (
-                  <span className={`pill ${STATED_HEALTH_PILL[item.health]} feed-status-pill`}>{STATED_HEALTH_LABEL[item.health]}</span>
-                )}
-                {item.body}
-              </div>
+              {checkInId !== null && editingCheckInId === checkInId ? (
+                <div>
+                  <div className="status-pill-row" role="group" aria-label="Check-in status">
+                    {STATED_HEALTH_VALUES.map((h) => (
+                      <button
+                        key={h}
+                        type="button"
+                        className={`pill status-pill ${STATED_HEALTH_PILL[h]}${editCheckInHealth === h ? " status-pill-on" : ""}`}
+                        aria-pressed={editCheckInHealth === h}
+                        onClick={() => setEditCheckInHealth((cur) => (cur === h ? null : h))}
+                      >
+                        {STATED_HEALTH_LABEL[h]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="inline-form feed-composer-form">
+                    <input aria-label="Check-in" placeholder="How is the project going?" value={editCheckInBody} onChange={(e) => setEditCheckInBody(e.target.value)} />
+                  </div>
+                  <div className="feed-edit-actions">
+                    <button className="btn btn-primary" type="button" onClick={() => saveCheckInEdit(checkInId)}>Save</button>
+                    <button className="btn btn-ghost" type="button" onClick={() => setEditingCheckInId(null)}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="feed-body">
+                    {item.type === "status_update" && item.health && (
+                      <span className={`pill ${STATED_HEALTH_PILL[item.health]} feed-status-pill`}>{STATED_HEALTH_LABEL[item.health]}</span>
+                    )}
+                    {item.body}
+                  </div>
+                  {canEditCheckIn && (
+                    <div className="feed-item-actions">
+                      <button className="btn-link" type="button" onClick={() => startCheckInEdit(item)}>Edit</button>
+                      <RowActionsMenu
+                        label={`More actions for check-in ${item.body ? `"${item.body.slice(0, 40)}"` : ""}`.trim()}
+                        items={[{ label: "Delete", danger: true, onSelect: () => removeCheckIn(checkInId, item.body ? item.body.slice(0, 60) : (item.health ? STATED_HEALTH_LABEL[item.health] : "check-in")) }]}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </div>
@@ -1203,7 +1274,7 @@ function TrashTab({ projectId }: { projectId: string }) {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 16 }}>
         <p className="muted" style={{ margin: 0 }}>
-          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, and roadmap items land here. Restore them any time, or empty the trash to delete them for good.
+          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, roadmap items, logged costs, and check-ins land here. Restore them any time, or empty the trash to delete them for good.
         </p>
         {!loading && items.length > 0 && (
           <button className="btn btn-danger" type="button" disabled={emptying} onClick={emptyTrash} style={{ flexShrink: 0 }}>
@@ -1222,7 +1293,7 @@ function TrashTab({ projectId }: { projectId: string }) {
             <RegisterRow
               key={`${item.entity_type}-${item.id}`}
               title={item.title || "(untitled)"}
-              pill={<span className="pill pill-navy">{entityLabel(item.entity_type)}</span>}
+              pill={<span className="pill pill-navy">{item.entity_type === "status_update" ? "Status check-in" : entityLabel(item.entity_type)}</span>}
               date={fmtMoment(item.deleted_at, null, { dayOnly: true })}
               dateLabel="Deleted"
               actions={
@@ -4461,6 +4532,10 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
   const [desc, setDesc] = useState("");
   const [amount, setAmount] = useState("");
   const [incurredDate, setIncurredDate] = useState("");
+  const [editingCostId, setEditingCostId] = useState<string | null>(null);
+  const [editDesc, setEditDesc] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editIncurredDate, setEditIncurredDate] = useState("");
 
   async function load() {
     const d = await api.getBudget(projectId);
@@ -4506,6 +4581,33 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
     setAmount("");
     setIncurredDate("");
     announce("Cost added.");
+    load();
+  }
+
+  function startCostEdit(c: CostEntry) {
+    setEditingCostId(c.id);
+    setEditDesc(c.description);
+    setEditAmount(String(Number(c.amount)));
+    setEditIncurredDate(String(c.incurred_date).slice(0, 10));
+  }
+
+  async function saveCostEdit(id: string) {
+    const value = Number(editAmount);
+    if (!editDesc.trim() || Number.isNaN(value) || value <= 0) return;
+    await api.updateCostEntry(id, {
+      description: editDesc.trim(),
+      amount: value,
+      incurredDate: editIncurredDate || undefined,
+    });
+    setEditingCostId(null);
+    announce("Cost updated.");
+    load();
+  }
+
+  async function removeCost(id: string, label: string) {
+    if (!(await confirmDialog(`Delete cost "${label}"? You can restore it from Trash.`))) return;
+    await api.deleteCostEntry(id);
+    announce("Deleted.");
     load();
   }
 
@@ -4715,13 +4817,36 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
         <LayerGroup id="budget-costs" title="Logged costs" count={costEntries.length}>
         <ul className="rg-list" aria-label="Logged costs">
           {costEntries.map((c) => (
-            <RegisterRow
-              key={c.id}
-              title={c.description}
-              pill={<strong className="rg-amount">{fmtMoney(Number(c.amount))}</strong>}
-              date={fmtDay(c.incurred_date)}
-              dateLabel="Incurred"
-            />
+            editingCostId === c.id ? (
+              <li key={c.id} className="rg-edit">
+                <div className="rg-edit-fields">
+                  <input aria-label="Description" aria-required="true" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+                  <input aria-label="Amount" aria-required="true" data-positive="true" type="number" min="0" step="0.01" value={editAmount} onChange={(e) => setEditAmount(e.target.value)} />
+                  <DateField ariaLabel="Incurred date" value={editIncurredDate} onChange={setEditIncurredDate} />
+                </div>
+                <div className="rg-edit-actions">
+                  <button className="btn btn-primary" type="button" onClick={() => saveCostEdit(c.id)}>Save</button>
+                  <button className="btn btn-ghost" type="button" onClick={() => setEditingCostId(null)}>Cancel</button>
+                </div>
+              </li>
+            ) : (
+              <RegisterRow
+                key={c.id}
+                title={c.description}
+                pill={<strong className="rg-amount">{fmtMoney(Number(c.amount))}</strong>}
+                date={fmtDay(c.incurred_date)}
+                dateLabel="Incurred"
+                actions={
+                  <>
+                    <button className="btn-link" type="button" onClick={() => startCostEdit(c)}>Edit</button>
+                    <RowActionsMenu
+                      label={`More actions for ${c.description}`}
+                      items={[{ label: "Delete", danger: true, onSelect: () => removeCost(c.id, c.description) }]}
+                    />
+                  </>
+                }
+              />
+            )
           ))}
         </ul>
         </LayerGroup>
@@ -7275,11 +7400,44 @@ function ReportTab({ projectId, projectName }: { projectId: string; projectName:
 
 function WeeklyReportView({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [, setParams] = useSearchParams();
+  const confirmDialog = useConfirm();
   const [report, setReport] = useState<WeeklyReport | null>(null);
   const [recentMeetings, setRecentMeetings] = useState<Meeting[] | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editNoteBody, setEditNoteBody] = useState("");
+  const [editNoteHealth, setEditNoteHealth] = useState<StatedHealth | null>(null);
+
+  function loadReport() {
+    api.getWeeklyReport(projectId).then(setReport);
+  }
+
+  // Correction paths wave 1 (H2): a note the viewer authored (or owns, as
+  // project owner) can be corrected right here; everyone else's notes read
+  // exactly as before. The edit works on the note as written (rawBody),
+  // not the status-prefixed display text.
+  function startNoteEdit(s: WeeklyReport["statusUpdates"][number]) {
+    setEditingNoteId(s.id);
+    setEditNoteBody(s.rawBody);
+    setEditNoteHealth(s.health ?? null);
+  }
+
+  async function saveNoteEdit(id: string) {
+    if (!editNoteBody.trim() && !editNoteHealth) return;
+    await api.updateStatusUpdate(id, { body: editNoteBody.trim(), health: editNoteHealth });
+    setEditingNoteId(null);
+    announce("Check-in updated.");
+    loadReport();
+  }
+
+  async function removeNote(id: string, label: string) {
+    if (!(await confirmDialog(`Delete check-in "${label}"? You can restore it from Trash.`))) return;
+    await api.deleteStatusUpdate(id);
+    announce("Deleted.");
+    loadReport();
+  }
 
   useEffect(() => {
-    api.getWeeklyReport(projectId).then(setReport);
+    loadReport();
     api.listMeetings(projectId).then(({ meetings }) => {
       const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
       // A meeting with no date set still belongs in this week's report if it
@@ -7421,7 +7579,45 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
       <div className="today-section">
         <h4>Notes posted ({statusUpdates.length})</h4>
         <ul className="today-list">
-          {statusUpdates.map((s) => <li key={s.id}>{s.body}</li>)}
+          {statusUpdates.map((s) => (
+            editingNoteId === s.id ? (
+              <li key={s.id}>
+                <div className="status-pill-row" role="group" aria-label="Check-in status">
+                  {STATED_HEALTH_VALUES.map((h) => (
+                    <button
+                      key={h}
+                      type="button"
+                      className={`pill status-pill ${STATED_HEALTH_PILL[h]}${editNoteHealth === h ? " status-pill-on" : ""}`}
+                      aria-pressed={editNoteHealth === h}
+                      onClick={() => setEditNoteHealth((cur) => (cur === h ? null : h))}
+                    >
+                      {STATED_HEALTH_LABEL[h]}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-form feed-composer-form">
+                  <input aria-label="Check-in" placeholder="How is the project going?" value={editNoteBody} onChange={(e) => setEditNoteBody(e.target.value)} />
+                </div>
+                <div className="feed-edit-actions">
+                  <button className="btn btn-primary" type="button" onClick={() => saveNoteEdit(s.id)}>Save</button>
+                  <button className="btn btn-ghost" type="button" onClick={() => setEditingNoteId(null)}>Cancel</button>
+                </div>
+              </li>
+            ) : (
+              <li key={s.id}>
+                {s.body}
+                {s.can_edit && (
+                  <span className="feed-item-actions" style={{ display: "inline-flex", marginTop: 0, marginLeft: 10 }}>
+                    <button className="btn-link" type="button" onClick={() => startNoteEdit(s)}>Edit</button>
+                    <RowActionsMenu
+                      label={`More actions for check-in ${s.rawBody ? `"${s.rawBody.slice(0, 40)}"` : ""}`.trim()}
+                      items={[{ label: "Delete", danger: true, onSelect: () => removeNote(s.id, s.rawBody ? s.rawBody.slice(0, 60) : (s.health ? STATED_HEALTH_LABEL[s.health] : "check-in")) }]}
+                    />
+                  </span>
+                )}
+              </li>
+            )
+          ))}
           {statusUpdates.length === 0 && <li className="muted">No notes posted this week.</li>}
         </ul>
       </div>

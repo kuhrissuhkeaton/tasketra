@@ -238,7 +238,7 @@ export async function mcpAddStatusUpdate(database: any, userId: string, args: an
   }
   const text = typeof args?.note === "string" ? args.note.trim() : "";
   const [update] = await database.sql`
-    INSERT INTO status_updates (project_id, body, health) VALUES (${project.id}, ${text}, ${args.health})
+    INSERT INTO status_updates (project_id, body, health, author_user_id) VALUES (${project.id}, ${text}, ${args.health}, ${userId})
     RETURNING id, body, health, created_at
   `;
   const base = text ? text.slice(0, 120) : HEALTH_LABEL[args.health as keyof typeof HEALTH_LABEL];

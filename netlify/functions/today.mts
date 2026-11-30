@@ -82,7 +82,7 @@ export default withSentry(async (req: Request) => {
     `,
     database.sql`
       SELECT max(created_at) AS last_check_in_at
-      FROM status_updates WHERE project_id = ${projectId}
+      FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NULL
     `,
     // v151: the open-work list the Next Step card points at when nothing is
     // wrong but work remains. "Open task" has ONE definition across the app

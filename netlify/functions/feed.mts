@@ -17,8 +17,10 @@ export default withSentry(async (req: Request) => {
   const database = db();
   const feed = await database.sql`
     SELECT 'status_update' AS type, NULL AS title, body, created_at AS ts,
-      '{}'::jsonb AS meta, health
-    FROM status_updates WHERE project_id = ${projectId}
+      jsonb_build_object('id', id, 'authorUserId', author_user_id, 'canEdit',
+        COALESCE(author_user_id = ${userId}, false)
+        OR EXISTS (SELECT 1 FROM projects p WHERE p.id = status_updates.project_id AND p.owner_id = ${userId})) AS meta, health
+    FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NULL
 
     UNION ALL
 

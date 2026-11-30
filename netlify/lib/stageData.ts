@@ -48,9 +48,9 @@ export async function loadStageInputs(database: ReturnType<typeof db>, projectId
     `,
     database.sql`
       SELECT count(*)::int AS n FROM status_updates
-      WHERE project_id = ${projectId} AND created_at > now() - interval '7 days'
+      WHERE project_id = ${projectId} AND deleted_at IS NULL AND created_at > now() - interval '7 days'
     `,
-    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId}`,
+    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NULL`,
     database.sql`SELECT count(*)::int AS n FROM project_baselines WHERE project_id = ${projectId}`,
   ]);
 

@@ -5,8 +5,8 @@ import { hasProjectAccess } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { round2, computeEvmMetrics } from "../lib/evm.ts";
 import { withSentry } from "../lib/sentry.ts";
-import { logActivity } from "../lib/activity.ts";
-import { projectOwnerTodayKey } from "../lib/format.ts";
+import { logActivity, diffSummary } from "../lib/activity.ts";
+import { projectOwnerTodayKey, fmtDay } from "../lib/format.ts";
 
 // Lightweight Earned Value Management: a project's budget baseline (BAC) plus
 // logged actual costs, compared against schedule/scope progress already
@@ -48,7 +48,7 @@ export default withSentry(async (req: Request) => {
       database.sql`SELECT budget_at_completion, contingency_reserve FROM projects WHERE id = ${projectId}`,
       database.sql`
         SELECT id, description, amount, incurred_date, created_at FROM cost_entries
-        WHERE project_id = ${projectId} ORDER BY incurred_date DESC, created_at DESC
+        WHERE project_id = ${projectId} AND deleted_at IS NULL ORDER BY incurred_date DESC, created_at DESC
       `,
       database.sql`
         SELECT
@@ -83,6 +83,55 @@ export default withSentry(async (req: Request) => {
 
   if (req.method === "PATCH") {
     const body = await req.json().catch(() => null) as any;
+
+    // Correction paths wave 1 (H1): a PATCH carrying a cost entry id edits
+    // (or restores) that one entry; a PATCH without one is the budget
+    // baseline update below, unchanged. Gated exactly like POST: anyone
+    // with project access may correct a logged cost.
+    if (body?.id) {
+      const id = body.id;
+      const [existing] = await database.sql`SELECT * FROM cost_entries WHERE id = ${id}`;
+      if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
+        return json({ error: "Not found" }, { status: 404 });
+      }
+
+      if (body.restore) {
+        await database.sql`UPDATE cost_entries SET deleted_at = NULL WHERE id = ${id}`;
+        await logActivity(database, { projectId: existing.project_id, entityType: "cost_entry", entityId: id, entityTitle: existing.description, action: "restored" });
+        return json({ ok: true });
+      }
+
+      const description = body.description !== undefined ? String(body.description).trim() : undefined;
+      if (description !== undefined && !description) {
+        return json({ error: "description must not be empty." }, { status: 400 });
+      }
+      if (body.amount !== undefined && (typeof body.amount !== "number" || body.amount <= 0)) {
+        return json({ error: "amount must be a positive number." }, { status: 400 });
+      }
+      const incurredDate = body.incurredDate !== undefined ? String(body.incurredDate).slice(0, 10) : undefined;
+      if (incurredDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(incurredDate)) {
+        return json({ error: "incurredDate must be a date (YYYY-MM-DD)." }, { status: 400 });
+      }
+
+      const [costEntry] = await database.sql`
+        UPDATE cost_entries SET
+          description = COALESCE(${description ?? null}, description),
+          amount = COALESCE(${body.amount ?? null}, amount),
+          incurred_date = COALESCE(${incurredDate ?? null}, incurred_date)
+        WHERE id = ${id}
+        RETURNING id, description, amount, incurred_date, created_at
+      `;
+      const summaryText = diffSummary(existing, {
+        description, amount: body.amount, incurred_date: incurredDate,
+      }, [
+        { key: "description", label: "description" },
+        { key: "amount", label: "amount", format: (v: any) => (v === null || v === undefined ? "not set" : `$${Number(v)}`) },
+        { key: "incurred_date", label: "incurred", format: (v: any) => (v === null || v === undefined ? "not set" : fmtDay(v)) },
+      ]);
+      await logActivity(database, { projectId: existing.project_id, entityType: "cost_entry", entityId: id, entityTitle: costEntry.description, action: "updated", summary: summaryText });
+      return json({ costEntry });
+    }
+
     const projectId = body?.projectId;
     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
@@ -132,6 +181,20 @@ export default withSentry(async (req: Request) => {
       RETURNING id, description, amount, incurred_date, created_at
     `;
     return json({ costEntry }, { status: 201 });
+  }
+
+  if (req.method === "DELETE") {
+    // Soft delete (H1): the entry leaves every total and list at once and
+    // lands in Trash, restorable from there -- never a hard delete.
+    const id = url.searchParams.get("id");
+    if (!id) return json({ error: "id required" }, { status: 400 });
+    const [existing] = await database.sql`SELECT project_id, description FROM cost_entries WHERE id = ${id}`;
+    if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
+      return json({ error: "Not found" }, { status: 404 });
+    }
+    await database.sql`UPDATE cost_entries SET deleted_at = now() WHERE id = ${id}`;
+    await logActivity(database, { projectId: existing.project_id, entityType: "cost_entry", entityId: id, entityTitle: existing.description, action: "deleted" });
+    return json({ ok: true });
   }
 
   return json({ error: "Method not allowed" }, { status: 405 });

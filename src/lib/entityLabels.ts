@@ -26,6 +26,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   key_result: "Key result",
   project: "Project",
   status_update: "Check-in",
+  cost_entry: "Logged cost",
 };
 
 /** Label for an entity type. Unknown types are humanized (underscores to

@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v180",
+    date: "Nov 30, 2026",
+    title: "You can now edit or delete a logged cost and a status check-in.",
+    body: "Mistakes happen: a cost logged with the wrong amount or the wrong date, a check-in posted with the wrong status. Until now neither could be fixed, so the wrong figure kept feeding your spent totals and earned value, and the wrong check-in kept sitting next to your project's status. Now every logged cost has Edit and Delete beside it on the Budget tab, and every check-in you posted (or, for the project owner, any check-in on the project) can be edited or deleted from the Feed and from the weekly Status report. Deleting is not forever: a deleted cost or check-in goes to Trash, like everything else, and restoring it puts it back exactly as it was. The moment you delete one, it stops counting toward your totals, your reports and your stated status.",
+  },
+  {
     version: "v179",
     date: "Nov 28, 2026",
     title: "Dates and times now follow your timezone, and they read the same way everywhere.",

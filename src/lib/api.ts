@@ -664,7 +664,7 @@ export type FeedItem = {
 };
 
 export type TrashItem = {
-  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective";
+  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "cost_entry" | "status_update";
   id: string;
   title: string;
   deleted_at: string;
@@ -873,7 +873,7 @@ export type WeeklyReport = {
   risksOpened: { id: string; title: string; probability: string; impact: string; owner_name: string | null; created_at: string }[];
   risksResolved: { id: string; title: string; probability: string; impact: string; resolved_at: string }[];
   decisionsMade: { id: string; title: string; chosen_option: string; responder_name: string; responded_at: string; confirmed_at: string | null; owner_name: string }[];
-  statusUpdates: { id: string; body: string; health: "on_track" | "at_risk" | "off_track" | null; created_at: string }[];
+  statusUpdates: { id: string; body: string; rawBody: string; health: "on_track" | "at_risk" | "off_track" | null; created_at: string; author_user_id: string | null; can_edit: boolean }[];
   snapshot: {
     open_tasks: number;
     blocked_tasks: number;
@@ -1358,6 +1358,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(health ? { projectId, body, health } : { projectId, body }),
     }),
+  updateStatusUpdate: (id: string, patch: { body?: string; health?: "on_track" | "at_risk" | "off_track" | null }) =>
+    request<{ statusUpdate: unknown }>("/status-updates", {
+      method: "PATCH",
+      body: JSON.stringify({ id, ...patch }),
+    }),
+  deleteStatusUpdate: (id: string) => request<{ ok: true }>(`/status-updates?id=${id}`, { method: "DELETE" }),
 
   listDecisions: (projectId: string) => request<{ decisions: Decision[] }>(`/decisions?projectId=${projectId}`),
   createDecision: (
@@ -1448,6 +1454,7 @@ export const api = {
       change_request: "/change-requests", lesson: "/lessons", meeting: "/meetings", document: "/documents",
       roadmap_item: "/roadmap", quality_item: "/quality", procurement_item: "/procurement",
       comm_plan_item: "/communications", compliance_item: "/compliance", objective: "/objectives",
+      cost_entry: "/budget", status_update: "/status-updates",
     };
     return request<{ ok: true }>(path[entityType], { method: "PATCH", body: JSON.stringify({ id, restore: true }) });
   },
@@ -1682,6 +1689,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ projectId, description, amount, incurredDate }),
     }),
+  updateCostEntry: (id: string, patch: { description?: string; amount?: number; incurredDate?: string }) =>
+    request<{ costEntry: CostEntry }>("/budget", {
+      method: "PATCH",
+      body: JSON.stringify({ id, ...patch }),
+    }),
+  deleteCostEntry: (id: string) => request<{ ok: true }>(`/budget?id=${id}`, { method: "DELETE" }),
 
   downloadTemplate: async (projectId: string, type: "charter" | "risk-register" | "raci", filename: string) => {
     const res = await fetch(`${BASE}/templates?projectId=${projectId}&type=${type}`, { credentials: "include" });

@@ -218,7 +218,7 @@ export async function mcpGetWeeklySync(database: any, userId: string, args: any)
   const [[latestStatus], asks, overdueRows, [doneRow]] = await Promise.all([
     database.sql`
       SELECT body, health, created_at FROM status_updates
-      WHERE project_id = ${project.id}
+      WHERE project_id = ${project.id} AND deleted_at IS NULL
       ORDER BY created_at DESC LIMIT 1
     `,
     database.sql`

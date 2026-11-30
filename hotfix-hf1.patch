@@ -1,0 +1,1293 @@
+diff --git a/netlify/database/migrations/20261130120000_add_cost_entry_soft_delete/migration.sql b/netlify/database/migrations/20261130120000_add_cost_entry_soft_delete/migration.sql
+new file mode 100644
+index 0000000..e3d9da2
+--- /dev/null
++++ b/netlify/database/migrations/20261130120000_add_cost_entry_soft_delete/migration.sql
+@@ -0,0 +1,17 @@
++-- Correction paths, wave 1 (H1): logged costs become correctable. Two
++-- data-preserving changes; no existing row's values change anywhere.
++--
++-- 1. Soft delete for cost entries, the same nullable timestamp every other
++--    register already uses: NULL on every existing entry (nothing is
++--    deleted by this migration), set when a member deletes a cost, cleared
++--    when they restore it from Trash. Every reader of cost_entries excludes
++--    rows whose deleted_at is set.
++ALTER TABLE cost_entries ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
++
++-- 2. Cost entries join the activity log (edits, deletes and restores are
++--    recorded like every other register's): the entity_type CHECK widens
++--    by one value, the same drop-and-re-add pattern every earlier entity
++--    type used.
++ALTER TABLE activity_log DROP CONSTRAINT IF EXISTS activity_log_entity_type_check;
++ALTER TABLE activity_log ADD CONSTRAINT activity_log_entity_type_check
++  CHECK (entity_type IN ('task', 'issue', 'risk', 'stakeholder', 'decision', 'member', 'assumption', 'dependency', 'change_request', 'lesson', 'meeting', 'project', 'document', 'roadmap_item', 'quality_item', 'procurement_item', 'comm_plan_item', 'compliance_item', 'objective', 'key_result', 'status_update', 'cost_entry'));
+diff --git a/netlify/database/migrations/20261130120100_add_status_update_soft_delete_and_author/migration.sql b/netlify/database/migrations/20261130120100_add_status_update_soft_delete_and_author/migration.sql
+new file mode 100644
+index 0000000..2132f5c
+--- /dev/null
++++ b/netlify/database/migrations/20261130120100_add_status_update_soft_delete_and_author/migration.sql
+@@ -0,0 +1,14 @@
++-- Correction paths, wave 1 (H2): status check-ins become correctable.
++-- Additive only: two nullable columns, no existing row's values change.
++--
++--   deleted_at     -- soft delete, the same pattern as every register:
++--                     NULL on every existing check-in, set on delete,
++--                     cleared on restore from Trash. Every reader of
++--                     status_updates excludes rows whose deleted_at is set.
++--   author_user_id -- who posted the check-in, recorded from this release
++--                     on. NULL on every existing check-in, which is
++--                     meaningful, not missing: a pre-hotfix check-in has no
++--                     recorded author, so only the project owner may edit
++--                     or delete it. New posts (app and MCP) stamp it.
++ALTER TABLE status_updates ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
++ALTER TABLE status_updates ADD COLUMN IF NOT EXISTS author_user_id UUID REFERENCES users(id) ON DELETE SET NULL;
+diff --git a/netlify/functions/__tests__/correction-paths.integration.test.ts b/netlify/functions/__tests__/correction-paths.integration.test.ts
+new file mode 100644
+index 0000000..4055dde
+--- /dev/null
++++ b/netlify/functions/__tests__/correction-paths.integration.test.ts
+@@ -0,0 +1,296 @@
++import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
++import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
++import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
++import { db } from "../../lib/db.ts";
++import budgetHandler from "../budget.mts";
++import statusUpdatesHandler from "../status-updates.mts";
++import feedHandler from "../feed.mts";
++import portfolioHandler from "../portfolio.mts";
++import weeklyReportHandler from "../weekly-report.mts";
++import trashHandler from "../trash.mts";
++
++// Correction paths, wave 1 (audit H1 + H2, error register E-16's "mistake
++// pass"): a logged cost and a status check-in entered wrong can be edited,
++// deleted (soft, to Trash), and restored -- and every reader stops counting
++// them the moment they are deleted. Before this release both record types
++// were create-only, so a typo was permanent.
++
++const BUDGET_URL = "https://tasketra.com/api/budget";
++const SU_URL = "https://tasketra.com/api/status-updates";
++
++const postCost = (user: { cookie: string }, body: unknown) =>
++  budgetHandler(asUser(user, { method: "POST", url: BUDGET_URL, body }));
++const patchCost = (user: { cookie: string }, body: unknown) =>
++  budgetHandler(asUser(user, { method: "PATCH", url: BUDGET_URL, body }));
++const getBudget = async (user: { cookie: string }, projectId: string) =>
++  jsonBody<any>(await budgetHandler(asUser(user, { method: "GET", url: `${BUDGET_URL}?projectId=${projectId}` })));
++
++const postUpdate = (user: { cookie: string }, body: unknown) =>
++  statusUpdatesHandler(asUser(user, { method: "POST", url: SU_URL, body }));
++const patchUpdate = (user: { cookie: string }, body: unknown) =>
++  statusUpdatesHandler(asUser(user, { method: "PATCH", url: SU_URL, body }));
++const deleteUpdate = (user: { cookie: string }, id: string) =>
++  statusUpdatesHandler(asUser(user, { method: "DELETE", url: `${SU_URL}?id=${id}` }));
++
++const getTrash = async (user: { cookie: string }, projectId: string) =>
++  jsonBody<any>(await trashHandler(asUser(user, { method: "GET", url: `https://tasketra.com/api/trash?projectId=${projectId}` })));
++
++async function addMember(projectId: string, user: { id: string; email: string }) {
++  await db().sql`
++    INSERT INTO project_members (project_id, user_id, invited_email, status)
++    VALUES (${projectId}, ${user.id}, ${user.email}, 'active')
++  `;
++}
++
++describe("correction paths wave 1: logged costs (H1)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  it("mistake pass: a cost logged with the wrong date and amount is edited, and the totals follow", async () => {
++    const user = await createTestUser("cost-edit@example.com");
++    const project = await createTestProject(user.id);
++    const res = await postCost(user, { projectId: project.id, description: "Venue deposit", amount: 1200, incurredDate: "2026-11-01" });
++    expect(res.status).toBe(201);
++    const { costEntry } = await jsonBody<any>(res);
++
++    let data = await getBudget(user, project.id);
++    expect(data.metrics.ac).toBe(1200);
++    expect(data.costEntries).toHaveLength(1);
++
++    // The mistake: wrong amount AND wrong date. Both are corrected in place.
++    const patch = await patchCost(user, { id: costEntry.id, description: "Venue deposit (hall)", amount: 1250, incurredDate: "2026-10-24" });
++    expect(patch.status).toBe(200);
++    const { costEntry: updated } = await jsonBody<any>(patch);
++    expect(updated.description).toBe("Venue deposit (hall)");
++    expect(Number(updated.amount)).toBe(1250);
++    expect(String(updated.incurred_date).slice(0, 10)).toBe("2026-10-24");
++
++    data = await getBudget(user, project.id);
++    expect(data.metrics.ac).toBe(1250);
++    expect(data.costEntries).toHaveLength(1);
++    expect(data.costEntries[0].description).toBe("Venue deposit (hall)");
++  });
++
++  it("mistake pass: a deleted cost leaves the totals at once, sits in Trash, and restores intact", async () => {
++    const user = await createTestUser("cost-delete@example.com");
++    const project = await createTestProject(user.id);
++    const { costEntry: keep } = await jsonBody<any>(await postCost(user, { projectId: project.id, description: "Keep me", amount: 300, incurredDate: "2026-11-02" }));
++    const { costEntry: wrong } = await jsonBody<any>(await postCost(user, { projectId: project.id, description: "Wrong entry", amount: 900, incurredDate: "2026-11-03" }));
++
++    let data = await getBudget(user, project.id);
++    expect(data.metrics.ac).toBe(1200);
++
++    const del = await budgetHandler(asUser(user, { method: "DELETE", url: `${BUDGET_URL}?id=${wrong.id}` }));
++    expect(del.status).toBe(200);
++
++    data = await getBudget(user, project.id);
++    expect(data.metrics.ac).toBe(300);
++    expect(data.costEntries.map((c: any) => c.id)).toEqual([keep.id]);
++
++    const trash = await getTrash(user, project.id);
++    const trashed = trash.items.filter((i: any) => i.entity_type === "cost_entry");
++    expect(trashed).toHaveLength(1);
++    expect(trashed[0].id).toBe(wrong.id);
++    expect(trashed[0].title).toBe("Wrong entry");
++
++    const restore = await patchCost(user, { id: wrong.id, restore: true });
++    expect(restore.status).toBe(200);
++    data = await getBudget(user, project.id);
++    expect(data.metrics.ac).toBe(1200);
++    const restored = data.costEntries.find((c: any) => c.id === wrong.id);
++    expect(restored.description).toBe("Wrong entry");
++    expect(Number(restored.amount)).toBe(900);
++    expect(String(restored.incurred_date).slice(0, 10)).toBe("2026-11-03");
++    expect((await getTrash(user, project.id)).items.filter((i: any) => i.entity_type === "cost_entry")).toHaveLength(0);
++  });
++
++  it("rejects a non-positive amount and an empty description on edit, and writes nothing", async () => {
++    const user = await createTestUser("cost-validate@example.com");
++    const project = await createTestProject(user.id);
++    const { costEntry } = await jsonBody<any>(await postCost(user, { projectId: project.id, description: "Print run", amount: 450, incurredDate: "2026-11-05" }));
++
++    expect((await patchCost(user, { id: costEntry.id, amount: 0 })).status).toBe(400);
++    expect((await patchCost(user, { id: costEntry.id, amount: -50 })).status).toBe(400);
++    expect((await patchCost(user, { id: costEntry.id, description: "   " })).status).toBe(400);
++
++    const data = await getBudget(user, project.id);
++    expect(Number(data.costEntries[0].amount)).toBe(450);
++    expect(data.costEntries[0].description).toBe("Print run");
++  });
++
++  it("keeps the baseline PATCH working alongside the entry PATCH", async () => {
++    const user = await createTestUser("cost-baseline@example.com");
++    const project = await createTestProject(user.id);
++    const res = await patchCost(user, { projectId: project.id, budgetAtCompletion: 50000, contingencyReserve: 5000 });
++    expect(res.status).toBe(200);
++    const data = await getBudget(user, project.id);
++    expect(data.budgetAtCompletion).toBe(50000);
++    expect(data.contingencyReserve).toBe(5000);
++  });
++
++  it("404s entry edits and deletes for someone without project access", async () => {
++    const owner = await createTestUser("cost-owner@example.com");
++    const stranger = await createTestUser("cost-stranger@example.com");
++    const project = await createTestProject(owner.id);
++    const { costEntry } = await jsonBody<any>(await postCost(owner, { projectId: project.id, description: "Owner cost", amount: 100, incurredDate: "2026-11-01" }));
++
++    expect((await patchCost(stranger, { id: costEntry.id, amount: 1 })).status).toBe(404);
++    expect((await budgetHandler(asUser(stranger, { method: "DELETE", url: `${BUDGET_URL}?id=${costEntry.id}` }))).status).toBe(404);
++    const data = await getBudget(owner, project.id);
++    expect(data.metrics.ac).toBe(100);
++  });
++
++  it("empty trash permanently removes a deleted cost", async () => {
++    const user = await createTestUser("cost-empty@example.com");
++    const project = await createTestProject(user.id);
++    const { costEntry } = await jsonBody<any>(await postCost(user, { projectId: project.id, description: "Doomed", amount: 75, incurredDate: "2026-11-01" }));
++    await budgetHandler(asUser(user, { method: "DELETE", url: `${BUDGET_URL}?id=${costEntry.id}` }));
++
++    const res = await trashHandler(asUser(user, { method: "DELETE", url: `https://tasketra.com/api/trash?projectId=${project.id}` }));
++    expect(res.status).toBe(200);
++    expect((await jsonBody<any>(res)).deleted).toBe(1);
++    const rows = await db().sql`SELECT id FROM cost_entries WHERE project_id = ${project.id}`;
++    expect(rows).toHaveLength(0);
++  });
++});
++
++describe("correction paths wave 1: status check-ins (H2)", () => {
++  beforeAll(async () => { await setupTestDb(); }, 30000);
++  afterAll(async () => { await teardownTestDb(); });
++  beforeEach(async () => { await resetTestDb(); });
++
++  it("records the author on post, and the author can edit the note and the stated status", async () => {
++    const user = await createTestUser("su-author@example.com");
++    const project = await createTestProject(user.id);
++    const res = await postUpdate(user, { projectId: project.id, body: "All good", health: "on_track" });
++    expect(res.status).toBe(201);
++    const { statusUpdate } = await jsonBody<any>(res);
++    expect(statusUpdate.author_user_id).toBe(user.id);
++
++    const patch = await patchUpdate(user, { id: statusUpdate.id, body: "Actually slipping", health: "at_risk" });
++    expect(patch.status).toBe(200);
++    const { statusUpdate: updated } = await jsonBody<any>(patch);
++    expect(updated.body).toBe("Actually slipping");
++    expect(updated.health).toBe("at_risk");
++
++    const portfolio = await jsonBody<any>(await portfolioHandler(asUser(user, { method: "GET", url: "https://tasketra.com/api/portfolio" })));
++    const summary = portfolio.projects.find((p: any) => p.id === project.id);
++    expect(summary.statedHealth).toBe("at_risk");
++  });
++
++  it("mistake pass: deleting the latest stated check-in moves the stated status back and clears the feed and report", async () => {
++    const user = await createTestUser("su-mistake@example.com");
++    const project = await createTestProject(user.id);
++    const { statusUpdate: first } = await jsonBody<any>(await postUpdate(user, { projectId: project.id, body: "On plan", health: "on_track" }));
++    const { statusUpdate: wrong } = await jsonBody<any>(await postUpdate(user, { projectId: project.id, body: "Wrong call", health: "off_track" }));
++
++    let portfolio = await jsonBody<any>(await portfolioHandler(asUser(user, { method: "GET", url: "https://tasketra.com/api/portfolio" })));
++    expect(portfolio.projects.find((p: any) => p.id === project.id).statedHealth).toBe("off_track");
++
++    expect((await deleteUpdate(user, wrong.id)).status).toBe(200);
++
++    portfolio = await jsonBody<any>(await portfolioHandler(asUser(user, { method: "GET", url: "https://tasketra.com/api/portfolio" })));
++    expect(portfolio.projects.find((p: any) => p.id === project.id).statedHealth).toBe("on_track");
++
++    const { feed } = await jsonBody<any>(await feedHandler(asUser(user, { method: "GET", url: `https://tasketra.com/api/feed?projectId=${project.id}` })));
++    const updates = feed.filter((i: any) => i.type === "status_update");
++    expect(updates.map((i: any) => i.body)).toEqual(["On plan"]);
++    expect(updates[0].meta.id).toBe(first.id);
++    expect(updates[0].meta.canEdit).toBe(true);
++
++    const report = await jsonBody<any>(await weeklyReportHandler(asUser(user, { method: "GET", url: `https://tasketra.com/api/weekly-report?projectId=${project.id}` })));
++    expect(report.statusUpdates.map((s: any) => s.rawBody)).toEqual(["On plan"]);
++    expect(report.statusUpdates[0].can_edit).toBe(true);
++  });
++
++  it("trash round-trip: a deleted check-in restores with its text and status intact", async () => {
++    const user = await createTestUser("su-trash@example.com");
++    const project = await createTestProject(user.id);
++    const { statusUpdate } = await jsonBody<any>(await postUpdate(user, { projectId: project.id, body: "Keep this one", health: "at_risk" }));
++
++    await deleteUpdate(user, statusUpdate.id);
++    const trash = await getTrash(user, project.id);
++    const trashed = trash.items.filter((i: any) => i.entity_type === "status_update");
++    expect(trashed).toHaveLength(1);
++    expect(trashed[0].title).toBe("Keep this one");
++
++    const restore = await patchUpdate(user, { id: statusUpdate.id, restore: true });
++    expect(restore.status).toBe(200);
++    const { feed } = await jsonBody<any>(await feedHandler(asUser(user, { method: "GET", url: `https://tasketra.com/api/feed?projectId=${project.id}` })));
++    const updates = feed.filter((i: any) => i.type === "status_update");
++    expect(updates).toHaveLength(1);
++    expect(updates[0].body).toBe("Keep this one");
++    expect(updates[0].health).toBe("at_risk");
++  });
++
++  it("permission: a member who did not post a check-in cannot edit or delete it; the owner can", async () => {
++    const owner = await createTestUser("su-perm-owner@example.com");
++    const author = await createTestUser("su-perm-author@example.com");
++    const other = await createTestUser("su-perm-other@example.com");
++    const project = await createTestProject(owner.id);
++    await addMember(project.id, author);
++    await addMember(project.id, other);
++
++    const { statusUpdate } = await jsonBody<any>(await postUpdate(author, { projectId: project.id, body: "Author's note", health: "on_track" }));
++
++    expect((await patchUpdate(other, { id: statusUpdate.id, body: "Hijacked" })).status).toBe(403);
++    expect((await deleteUpdate(other, statusUpdate.id)).status).toBe(403);
++
++    const ownerPatch = await patchUpdate(owner, { id: statusUpdate.id, body: "Owner corrected" });
++    expect(ownerPatch.status).toBe(200);
++    expect((await jsonBody<any>(ownerPatch)).statusUpdate.body).toBe("Owner corrected");
++    expect((await deleteUpdate(owner, statusUpdate.id)).status).toBe(200);
++  });
++
++  it("permission: a pre-hotfix check-in (no recorded author) is owner-only, even for members", async () => {
++    const owner = await createTestUser("su-legacy-owner@example.com");
++    const member = await createTestUser("su-legacy-member@example.com");
++    const project = await createTestProject(owner.id);
++    await addMember(project.id, member);
++    const [legacy] = await db().sql`
++      INSERT INTO status_updates (project_id, body, health) VALUES (${project.id}, 'Old note', 'on_track') RETURNING id
++    `;
++
++    expect((await patchUpdate(member, { id: legacy.id, body: "Nope" })).status).toBe(403);
++    expect((await deleteUpdate(member, legacy.id)).status).toBe(403);
++    expect((await patchUpdate(owner, { id: legacy.id, body: "Owner fixed" })).status).toBe(200);
++  });
++
++  it("404s corrections from someone without project access at all", async () => {
++    const owner = await createTestUser("su-stranger-owner@example.com");
++    const stranger = await createTestUser("su-stranger@example.com");
++    const project = await createTestProject(owner.id);
++    const { statusUpdate } = await jsonBody<any>(await postUpdate(owner, { projectId: project.id, body: "Owner note", health: "on_track" }));
++
++    expect((await patchUpdate(stranger, { id: statusUpdate.id, body: "Nope" })).status).toBe(404);
++    expect((await deleteUpdate(stranger, statusUpdate.id)).status).toBe(404);
++  });
++
++  it("edit validation: a check-in cannot be left with neither text nor a stated status; health is validated", async () => {
++    const user = await createTestUser("su-validate@example.com");
++    const project = await createTestProject(user.id);
++    const { statusUpdate } = await jsonBody<any>(await postUpdate(user, { projectId: project.id, body: "Note only" }));
++
++    expect((await patchUpdate(user, { id: statusUpdate.id, body: "" })).status).toBe(400);
++    expect((await patchUpdate(user, { id: statusUpdate.id, health: "mostly_fine" })).status).toBe(400);
++
++    // Clearing the stated status is fine while text remains.
++    const { statusUpdate: withHealth } = await jsonBody<any>(await postUpdate(user, { projectId: project.id, body: "Has status", health: "off_track" }));
++    const cleared = await patchUpdate(user, { id: withHealth.id, health: null });
++    expect(cleared.status).toBe(200);
++    expect((await jsonBody<any>(cleared)).statusUpdate.health).toBeNull();
++  });
++
++  it("empty trash permanently removes a deleted check-in", async () => {
++    const user = await createTestUser("su-empty@example.com");
++    const project = await createTestProject(user.id);
++    const { statusUpdate } = await jsonBody<any>(await postUpdate(user, { projectId: project.id, body: "Doomed note", health: "on_track" }));
++    await deleteUpdate(user, statusUpdate.id);
++
++    const res = await trashHandler(asUser(user, { method: "DELETE", url: `https://tasketra.com/api/trash?projectId=${project.id}` }));
++    expect((await jsonBody<any>(res)).deleted).toBe(1);
++    const rows = await db().sql`SELECT id FROM status_updates WHERE project_id = ${project.id}`;
++    expect(rows).toHaveLength(0);
++  });
++});
+diff --git a/netlify/functions/budget.mts b/netlify/functions/budget.mts
+index 6f20ee3..de00f5a 100644
+--- a/netlify/functions/budget.mts
++++ b/netlify/functions/budget.mts
+@@ -5,8 +5,8 @@ import { hasProjectAccess } from "../lib/ownership.ts";
+ import { json } from "../lib/http.ts";
+ import { round2, computeEvmMetrics } from "../lib/evm.ts";
+ import { withSentry } from "../lib/sentry.ts";
+-import { logActivity } from "../lib/activity.ts";
+-import { projectOwnerTodayKey } from "../lib/format.ts";
++import { logActivity, diffSummary } from "../lib/activity.ts";
++import { projectOwnerTodayKey, fmtDay } from "../lib/format.ts";
+ 
+ // Lightweight Earned Value Management: a project's budget baseline (BAC) plus
+ // logged actual costs, compared against schedule/scope progress already
+@@ -48,7 +48,7 @@ export default withSentry(async (req: Request) => {
+       database.sql`SELECT budget_at_completion, contingency_reserve FROM projects WHERE id = ${projectId}`,
+       database.sql`
+         SELECT id, description, amount, incurred_date, created_at FROM cost_entries
+-        WHERE project_id = ${projectId} ORDER BY incurred_date DESC, created_at DESC
++        WHERE project_id = ${projectId} AND deleted_at IS NULL ORDER BY incurred_date DESC, created_at DESC
+       `,
+       database.sql`
+         SELECT
+@@ -83,6 +83,55 @@ export default withSentry(async (req: Request) => {
+ 
+   if (req.method === "PATCH") {
+     const body = await req.json().catch(() => null) as any;
++
++    // Correction paths wave 1 (H1): a PATCH carrying a cost entry id edits
++    // (or restores) that one entry; a PATCH without one is the budget
++    // baseline update below, unchanged. Gated exactly like POST: anyone
++    // with project access may correct a logged cost.
++    if (body?.id) {
++      const id = body.id;
++      const [existing] = await database.sql`SELECT * FROM cost_entries WHERE id = ${id}`;
++      if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
++        return json({ error: "Not found" }, { status: 404 });
++      }
++
++      if (body.restore) {
++        await database.sql`UPDATE cost_entries SET deleted_at = NULL WHERE id = ${id}`;
++        await logActivity(database, { projectId: existing.project_id, entityType: "cost_entry", entityId: id, entityTitle: existing.description, action: "restored" });
++        return json({ ok: true });
++      }
++
++      const description = body.description !== undefined ? String(body.description).trim() : undefined;
++      if (description !== undefined && !description) {
++        return json({ error: "description must not be empty." }, { status: 400 });
++      }
++      if (body.amount !== undefined && (typeof body.amount !== "number" || body.amount <= 0)) {
++        return json({ error: "amount must be a positive number." }, { status: 400 });
++      }
++      const incurredDate = body.incurredDate !== undefined ? String(body.incurredDate).slice(0, 10) : undefined;
++      if (incurredDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(incurredDate)) {
++        return json({ error: "incurredDate must be a date (YYYY-MM-DD)." }, { status: 400 });
++      }
++
++      const [costEntry] = await database.sql`
++        UPDATE cost_entries SET
++          description = COALESCE(${description ?? null}, description),
++          amount = COALESCE(${body.amount ?? null}, amount),
++          incurred_date = COALESCE(${incurredDate ?? null}, incurred_date)
++        WHERE id = ${id}
++        RETURNING id, description, amount, incurred_date, created_at
++      `;
++      const summaryText = diffSummary(existing, {
++        description, amount: body.amount, incurred_date: incurredDate,
++      }, [
++        { key: "description", label: "description" },
++        { key: "amount", label: "amount", format: (v: any) => (v === null || v === undefined ? "not set" : `$${Number(v)}`) },
++        { key: "incurred_date", label: "incurred", format: (v: any) => (v === null || v === undefined ? "not set" : fmtDay(v)) },
++      ]);
++      await logActivity(database, { projectId: existing.project_id, entityType: "cost_entry", entityId: id, entityTitle: costEntry.description, action: "updated", summary: summaryText });
++      return json({ costEntry });
++    }
++
+     const projectId = body?.projectId;
+     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
+     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+@@ -134,6 +183,20 @@ export default withSentry(async (req: Request) => {
+     return json({ costEntry }, { status: 201 });
+   }
+ 
++  if (req.method === "DELETE") {
++    // Soft delete (H1): the entry leaves every total and list at once and
++    // lands in Trash, restorable from there -- never a hard delete.
++    const id = url.searchParams.get("id");
++    if (!id) return json({ error: "id required" }, { status: 400 });
++    const [existing] = await database.sql`SELECT project_id, description FROM cost_entries WHERE id = ${id}`;
++    if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
++      return json({ error: "Not found" }, { status: 404 });
++    }
++    await database.sql`UPDATE cost_entries SET deleted_at = now() WHERE id = ${id}`;
++    await logActivity(database, { projectId: existing.project_id, entityType: "cost_entry", entityId: id, entityTitle: existing.description, action: "deleted" });
++    return json({ ok: true });
++  }
++
+   return json({ error: "Method not allowed" }, { status: 405 });
+ });
+ 
+diff --git a/netlify/functions/feed.mts b/netlify/functions/feed.mts
+index 9c085eb..1d777ac 100644
+--- a/netlify/functions/feed.mts
++++ b/netlify/functions/feed.mts
+@@ -17,8 +17,10 @@ export default withSentry(async (req: Request) => {
+   const database = db();
+   const feed = await database.sql`
+     SELECT 'status_update' AS type, NULL AS title, body, created_at AS ts,
+-      '{}'::jsonb AS meta, health
+-    FROM status_updates WHERE project_id = ${projectId}
++      jsonb_build_object('id', id, 'authorUserId', author_user_id, 'canEdit',
++        COALESCE(author_user_id = ${userId}, false)
++        OR EXISTS (SELECT 1 FROM projects p WHERE p.id = status_updates.project_id AND p.owner_id = ${userId})) AS meta, health
++    FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NULL
+ 
+     UNION ALL
+ 
+diff --git a/netlify/functions/portfolio.mts b/netlify/functions/portfolio.mts
+index 4ba7eff..d7d1101 100644
+--- a/netlify/functions/portfolio.mts
++++ b/netlify/functions/portfolio.mts
+@@ -182,7 +182,7 @@ export default withSentry(async (req: Request) => {
+     database.sql`
+       SELECT DISTINCT ON (su.project_id) su.project_id, su.health AS stated_health, su.created_at AS stated_at
+       FROM status_updates su
+-      WHERE su.health IS NOT NULL
++      WHERE su.health IS NOT NULL AND su.deleted_at IS NULL
+         AND su.project_id IN (
+           SELECT p.id FROM projects p
+           WHERE p.archived = false
+diff --git a/netlify/functions/status-updates.mts b/netlify/functions/status-updates.mts
+index 2bb0202..093d012 100644
+--- a/netlify/functions/status-updates.mts
++++ b/netlify/functions/status-updates.mts
+@@ -1,9 +1,9 @@
+ import type { Config } from "@netlify/functions";
+ import { db } from "../lib/db.ts";
+ import { getUserIdFromRequest } from "../lib/auth.ts";
+-import { hasProjectAccess } from "../lib/ownership.ts";
++import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
+ import { json } from "../lib/http.ts";
+-import { logActivity } from "../lib/activity.ts";
++import { logActivity, diffSummary } from "../lib/activity.ts";
+ import { withSentry } from "../lib/sentry.ts";
+ import { HEALTH_LABEL } from "../../src/lib/healthLabels.ts";
+ 
+@@ -15,42 +15,132 @@ const HEALTH_VALUES = ["on_track", "at_risk", "off_track"];
+ export default withSentry(async (req: Request) => {
+   const userId = await getUserIdFromRequest(req);
+   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
+-  if (req.method !== "POST") return json({ error: "Method not allowed" }, { status: 405 });
+-
+-  const body = await req.json().catch(() => null) as any;
+-  const projectId = body?.projectId;
+-  const text = (body?.body || "").trim();
+-  const health = body?.health ?? null;
+-  if (health !== null && !HEALTH_VALUES.includes(health)) {
+-    return json({ error: "health must be one of on_track, at_risk, off_track." }, { status: 400 });
++  const database = db();
++  const url = new URL(req.url);
++
++  if (req.method === "POST") {
++    const body = await req.json().catch(() => null) as any;
++    const projectId = body?.projectId;
++    const text = (body?.body || "").trim();
++    const health = body?.health ?? null;
++    if (health !== null && !HEALTH_VALUES.includes(health)) {
++      return json({ error: "health must be one of on_track, at_risk, off_track." }, { status: 400 });
++    }
++    // A plain note still requires text (the original rule); the body may be
++    // empty only for a bare check-in that carries a stated status.
++    if (!projectId || (!text && health === null)) {
++      return json({ error: "projectId and body are required." }, { status: 400 });
++    }
++    if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
++
++    // Correction paths wave 1 (H2): the post records its author, so the
++    // check-in can later be corrected by the person who wrote it (or the
++    // project owner). Check-ins from before this column existed carry a
++    // NULL author and are owner-correctable only.
++    const [update] = await database.sql`
++      INSERT INTO status_updates (project_id, body, health, author_user_id) VALUES (${projectId}, ${text}, ${health}, ${userId})
++      RETURNING id, body, health, created_at, author_user_id
++    `;
++    // v151 (Part C3): a check-in is the poster's own work, so it belongs in
++    // their My activity -- which reads only activity_log. The author also
++    // lives on this row's actor_id. The project Feed excludes status_update
++    // 'created' activity rows (its derived branch already carries the
++    // check-in), so nothing doubles there.
++    const summary = text ? text.slice(0, 120) : (health ? HEALTH_LABEL[health as keyof typeof HEALTH_LABEL] : null);
++    await logActivity(database, {
++      projectId,
++      entityType: "status_update",
++      entityId: update.id,
++      entityTitle: null,
++      action: "created",
++      summary,
++    });
++    return json({ statusUpdate: update }, { status: 201 });
+   }
+-  // A plain note still requires text (the original rule); the body may be
+-  // empty only for a bare check-in that carries a stated status.
+-  if (!projectId || (!text && health === null)) {
+-    return json({ error: "projectId and body are required." }, { status: 400 });
++
++  if (req.method === "PATCH" || req.method === "DELETE") {
++    // Correction paths wave 1 (H2): a check-in may be corrected only by the
++    // person who posted it or by the project owner. A check-in whose
++    // author was never recorded (posted before the author column existed)
++    // is the owner's to correct.
++    const body = req.method === "PATCH" ? (await req.json().catch(() => null) as any) : null;
++    const id = req.method === "PATCH" ? body?.id : url.searchParams.get("id");
++    if (!id) return json({ error: "id required" }, { status: 400 });
++    const [existing] = await database.sql`SELECT * FROM status_updates WHERE id = ${id}`;
++    if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
++      return json({ error: "Not found" }, { status: 404 });
++    }
++    const isAuthor = existing.author_user_id !== null && existing.author_user_id === userId;
++    if (!isAuthor && !(await isProjectOwner(userId, existing.project_id))) {
++      return json({ error: "Only the person who posted this check-in, or the project owner, can change it." }, { status: 403 });
++    }
++
++    if (req.method === "DELETE") {
++      // Soft delete: the check-in leaves the Feed, the reports and the
++      // stated-status derivation at once, and lands in Trash.
++      await database.sql`UPDATE status_updates SET deleted_at = now() WHERE id = ${id}`;
++      await logActivity(database, {
++        projectId: existing.project_id,
++        entityType: "status_update",
++        entityId: id,
++        entityTitle: null,
++        action: "deleted",
++        summary: existing.body ? existing.body.slice(0, 120) : (existing.health ? HEALTH_LABEL[existing.health as keyof typeof HEALTH_LABEL] : null),
++      });
++      return json({ ok: true });
++    }
++
++    if (body.restore) {
++      await database.sql`UPDATE status_updates SET deleted_at = NULL WHERE id = ${id}`;
++      await logActivity(database, {
++        projectId: existing.project_id,
++        entityType: "status_update",
++        entityId: id,
++        entityTitle: null,
++        action: "restored",
++        summary: existing.body ? existing.body.slice(0, 120) : (existing.health ? HEALTH_LABEL[existing.health as keyof typeof HEALTH_LABEL] : null),
++      });
++      return json({ ok: true });
++    }
++
++    const health = body.health === undefined ? undefined : body.health;
++    if (health !== undefined && health !== null && !HEALTH_VALUES.includes(health)) {
++      return json({ error: "health must be one of on_track, at_risk, off_track." }, { status: 400 });
++    }
++    const text = body.body === undefined ? undefined : String(body.body).trim();
++    // The posting rule still holds after an edit: a check-in with no
++    // stated status needs some text.
++    const nextHealth = health === undefined ? existing.health : health;
++    const nextText = text === undefined ? existing.body : text;
++    if (!nextText && nextHealth === null) {
++      return json({ error: "A check-in needs a note or a stated status." }, { status: 400 });
++    }
++
++    const [update] = await database.sql`
++      UPDATE status_updates SET
++        body = COALESCE(${text ?? null}, body),
++        health = ${health === undefined ? existing.health : health}
++      WHERE id = ${id}
++      RETURNING id, body, health, created_at, author_user_id
++    `;
++    const summaryText = diffSummary(existing, {
++      body: text, health,
++    }, [
++      { key: "body", label: "note" },
++      { key: "health", label: "stated status", format: (v: any) => (v === null || v === undefined ? "not set" : (HEALTH_LABEL[v as keyof typeof HEALTH_LABEL] ?? String(v))) },
++    ]);
++    await logActivity(database, {
++      projectId: existing.project_id,
++      entityType: "status_update",
++      entityId: id,
++      entityTitle: null,
++      action: "updated",
++      summary: summaryText,
++    });
++    return json({ statusUpdate: update });
+   }
+-  if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+ 
+-  const database = db();
+-  const [update] = await database.sql`
+-    INSERT INTO status_updates (project_id, body, health) VALUES (${projectId}, ${text}, ${health})
+-    RETURNING id, body, health, created_at
+-  `;
+-  // v151 (Part C3): a check-in is the poster's own work, so it belongs in
+-  // their My activity -- which reads only activity_log. status_updates has
+-  // no author column; the author lives on this row's actor_id. The project
+-  // Feed excludes status_update 'created' activity rows (its derived branch
+-  // already carries the check-in), so nothing doubles there.
+-  const summary = text ? text.slice(0, 120) : (health ? HEALTH_LABEL[health as keyof typeof HEALTH_LABEL] : null);
+-  await logActivity(database, {
+-    projectId,
+-    entityType: "status_update",
+-    entityId: update.id,
+-    entityTitle: null,
+-    action: "created",
+-    summary,
+-  });
+-  return json({ statusUpdate: update }, { status: 201 });
++  return json({ error: "Method not allowed" }, { status: 405 });
+ });
+ 
+ export const config: Config = { path: "/api/status-updates" };
+diff --git a/netlify/functions/today.mts b/netlify/functions/today.mts
+index e7f0fdc..d84dd3a 100644
+--- a/netlify/functions/today.mts
++++ b/netlify/functions/today.mts
+@@ -82,7 +82,7 @@ export default withSentry(async (req: Request) => {
+     `,
+     database.sql`
+       SELECT max(created_at) AS last_check_in_at
+-      FROM status_updates WHERE project_id = ${projectId}
++      FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NULL
+     `,
+     // v151: the open-work list the Next Step card points at when nothing is
+     // wrong but work remains. "Open task" has ONE definition across the app
+diff --git a/netlify/functions/trash.mts b/netlify/functions/trash.mts
+index 660dc67..d6b5270 100644
+--- a/netlify/functions/trash.mts
++++ b/netlify/functions/trash.mts
+@@ -45,7 +45,9 @@ export default withSentry(async (req: Request) => {
+         (SELECT COUNT(*) FROM procurement_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+         (SELECT COUNT(*) FROM comm_plan_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+         (SELECT COUNT(*) FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+-        (SELECT COUNT(*) FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL)
++        (SELECT COUNT(*) FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
++        (SELECT COUNT(*) FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
++        (SELECT COUNT(*) FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL)
+         AS total
+     `;
+     const docRows = await database.sql`
+@@ -69,6 +71,8 @@ export default withSentry(async (req: Request) => {
+     await database.sql`DELETE FROM comm_plan_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+     await database.sql`DELETE FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+     await database.sql`DELETE FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
++    await database.sql`DELETE FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
++    await database.sql`DELETE FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+ 
+     // Best-effort file cleanup: a blob that survives is orphaned and
+     // invisible (keyed by the document's own id), never a reason to keep
+@@ -125,6 +129,10 @@ export default withSentry(async (req: Request) => {
+     SELECT 'compliance_item' AS entity_type, id, title, deleted_at FROM compliance_items WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+     UNION ALL
+     SELECT 'objective' AS entity_type, id, title, deleted_at FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
++    UNION ALL
++    SELECT 'cost_entry' AS entity_type, id, description AS title, deleted_at FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
++    UNION ALL
++    SELECT 'status_update' AS entity_type, id, body AS title, deleted_at FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+     ORDER BY deleted_at DESC
+   `;
+ 
+diff --git a/netlify/functions/weekly-report.mts b/netlify/functions/weekly-report.mts
+index ce1746b..746b1df 100644
+--- a/netlify/functions/weekly-report.mts
++++ b/netlify/functions/weekly-report.mts
+@@ -1,7 +1,7 @@
+ import type { Config } from "@netlify/functions";
+ import { db } from "../lib/db.ts";
+ import { getUserIdFromRequest } from "../lib/auth.ts";
+-import { hasProjectAccess } from "../lib/ownership.ts";
++import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
+ import { json } from "../lib/http.ts";
+ import { withSentry } from "../lib/sentry.ts";
+ import { sanitizeCharter } from "../lib/charter.ts";
+@@ -27,6 +27,10 @@ export default withSentry(async (req: Request) => {
+   // R4: the EVM "due" count is measured against the project OWNER's day
+   // (their stored timezone), not the database's own UTC day.
+   const ownerToday = await projectOwnerTodayKey(database, projectId);
++  // Correction paths wave 1 (H2): the Notes posted list carries edit/delete
++  // for the check-in's author and for the project owner; the report says
++  // which rows this viewer may correct.
++  const viewerIsOwner = await isProjectOwner(userId, projectId);
+ 
+   const [
+     tasksCompleted,
+@@ -91,8 +95,8 @@ export default withSentry(async (req: Request) => {
+       ORDER BY COALESCE(rec.confirmed_at, rec.responded_at) DESC
+     `,
+     database.sql`
+-      SELECT id, body, health, created_at FROM status_updates
+-      WHERE project_id = ${projectId} AND created_at >= now() - interval '7 days'
++      SELECT id, body, health, created_at, author_user_id FROM status_updates
++      WHERE project_id = ${projectId} AND deleted_at IS NULL AND created_at >= now() - interval '7 days'
+       ORDER BY created_at DESC
+     `,
+     database.sql`
+@@ -120,7 +124,7 @@ export default withSentry(async (req: Request) => {
+       WHERE p.id = ${projectId}
+     `,
+     database.sql`SELECT budget_at_completion FROM projects WHERE id = ${projectId}`,
+-    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId}`,
++    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NULL`,
+     database.sql`
+       SELECT
+         count(*)::int AS total_tasks,
+@@ -165,9 +169,16 @@ export default withSentry(async (req: Request) => {
+   // "Notes posted" list ("At risk — <body>"); plain notes read as before.
+   // The raw health rides along on the row for anything that wants it.
+   const reportStatusUpdates = (statusUpdates as any[]).map((s) => {
++    // rawBody keeps the note as written (the display body below is prefixed
++    // with the stated-status label); the edit form works on the raw text.
++    const base = {
++      ...s,
++      rawBody: s.body,
++      can_edit: viewerIsOwner || (s.author_user_id !== null && s.author_user_id === userId),
++    };
+     const label = s.health ? HEALTH_LABEL[s.health as keyof typeof HEALTH_LABEL] : null;
+-    if (!label) return s;
+-    return { ...s, body: s.body ? `${label} — ${s.body}` : label };
++    if (!label) return base;
++    return { ...base, body: s.body ? `${label} — ${s.body}` : label };
+   });
+ 
+   return json({
+diff --git a/netlify/functions/weekly-sync.mts b/netlify/functions/weekly-sync.mts
+index ba0a3d2..0fc0ec9 100644
+--- a/netlify/functions/weekly-sync.mts
++++ b/netlify/functions/weekly-sync.mts
+@@ -54,7 +54,7 @@ export default withSentry(async (req: Request) => {
+     database.sql`
+       SELECT DISTINCT ON (su.project_id) su.project_id, su.health AS stated_health, su.created_at AS stated_at
+       FROM status_updates su
+-      WHERE su.health IS NOT NULL
++      WHERE su.health IS NOT NULL AND su.deleted_at IS NULL
+         AND su.project_id IN (
+           SELECT p.id FROM projects p
+           WHERE p.archived = false AND p.closed_at IS NULL
+diff --git a/netlify/lib/activity.ts b/netlify/lib/activity.ts
+index 31d3652..538b976 100644
+--- a/netlify/lib/activity.ts
++++ b/netlify/lib/activity.ts
+@@ -12,7 +12,7 @@ import { isWebhookUrlSafeToDispatch } from "./ssrf-guard.ts";
+ import { currentUserId } from "./requestContext.ts";
+ import { fmtDay } from "./format.ts";
+ 
+-export type EntityType = "task" | "issue" | "risk" | "stakeholder" | "decision" | "member" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "project" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "status_update";
++export type EntityType = "task" | "issue" | "risk" | "stakeholder" | "decision" | "member" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "project" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "status_update" | "cost_entry";
+ export type ActivityAction = "created" | "updated" | "deleted" | "restored";
+ 
+ export async function logActivity(
+diff --git a/netlify/lib/healthInputs.ts b/netlify/lib/healthInputs.ts
+index 35cf42a..6be3ce0 100644
+--- a/netlify/lib/healthInputs.ts
++++ b/netlify/lib/healthInputs.ts
+@@ -117,7 +117,7 @@ export async function gatherHealthInputs(
+     `,
+     database.sql`
+       SELECT p.id AS project_id, p.budget_at_completion,
+-        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id), 0) AS ac
++        COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.project_id = p.id AND ce.deleted_at IS NULL), 0) AS ac
+       FROM projects p
+       WHERE p.id = ANY(${projectIds}::uuid[])
+     `,
+diff --git a/netlify/lib/mcpData.ts b/netlify/lib/mcpData.ts
+index 4ca18fc..a76c4e4 100644
+--- a/netlify/lib/mcpData.ts
++++ b/netlify/lib/mcpData.ts
+@@ -218,7 +218,7 @@ export async function mcpGetWeeklySync(database: any, userId: string, args: any)
+   const [[latestStatus], asks, overdueRows, [doneRow]] = await Promise.all([
+     database.sql`
+       SELECT body, health, created_at FROM status_updates
+-      WHERE project_id = ${project.id}
++      WHERE project_id = ${project.id} AND deleted_at IS NULL
+       ORDER BY created_at DESC LIMIT 1
+     `,
+     database.sql`
+diff --git a/netlify/lib/mcpWrite.ts b/netlify/lib/mcpWrite.ts
+index 65a1bc3..c09f5a1 100644
+--- a/netlify/lib/mcpWrite.ts
++++ b/netlify/lib/mcpWrite.ts
+@@ -238,7 +238,7 @@ export async function mcpAddStatusUpdate(database: any, userId: string, args: an
+   }
+   const text = typeof args?.note === "string" ? args.note.trim() : "";
+   const [update] = await database.sql`
+-    INSERT INTO status_updates (project_id, body, health) VALUES (${project.id}, ${text}, ${args.health})
++    INSERT INTO status_updates (project_id, body, health, author_user_id) VALUES (${project.id}, ${text}, ${args.health}, ${userId})
+     RETURNING id, body, health, created_at
+   `;
+   const base = text ? text.slice(0, 120) : HEALTH_LABEL[args.health as keyof typeof HEALTH_LABEL];
+diff --git a/netlify/lib/snapshotData.ts b/netlify/lib/snapshotData.ts
+index ed27fae..a253f44 100644
+--- a/netlify/lib/snapshotData.ts
++++ b/netlify/lib/snapshotData.ts
+@@ -66,10 +66,10 @@ export async function buildSnapshot(database: any, projectId: string): Promise<S
+       SELECT type, title, start_date, end_date, status FROM roadmap_items
+       WHERE project_id = ${projectId} AND deleted_at IS NULL
+     `,
+-    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId}`,
++    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NULL`,
+     database.sql`
+       SELECT body, health, created_at FROM status_updates
+-      WHERE project_id = ${projectId}
++      WHERE project_id = ${projectId} AND deleted_at IS NULL
+       ORDER BY created_at DESC LIMIT 1
+     `,
+     // v173 (P0-1): this ORDER BY mirrors the shared exposure comparator
+diff --git a/netlify/lib/stageData.ts b/netlify/lib/stageData.ts
+index fdcaa5f..1a0a7c2 100644
+--- a/netlify/lib/stageData.ts
++++ b/netlify/lib/stageData.ts
+@@ -48,9 +48,9 @@ export async function loadStageInputs(database: ReturnType<typeof db>, projectId
+     `,
+     database.sql`
+       SELECT count(*)::int AS n FROM status_updates
+-      WHERE project_id = ${projectId} AND created_at > now() - interval '7 days'
++      WHERE project_id = ${projectId} AND deleted_at IS NULL AND created_at > now() - interval '7 days'
+     `,
+-    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId}`,
++    database.sql`SELECT amount FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NULL`,
+     database.sql`SELECT count(*)::int AS n FROM project_baselines WHERE project_id = ${projectId}`,
+   ]);
+ 
+diff --git a/src/index.css b/src/index.css
+index ef0b45e..3f19a60 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -1459,6 +1459,8 @@ a.dash-list-title:hover { text-decoration: underline; }
+ .feed-ts { font-size: 12px; color: var(--slate); }
+ .feed-title { font-weight: 600; margin-bottom: 2px; }
+ .feed-body { font-size: 14px; color: var(--slate); }
++.feed-item-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
++.feed-edit-actions { display: flex; gap: 8px; margin-top: 8px; }
+ 
+ /* Feed composer stated status (v143): the pill row above the note input.
+    Unselected pills sit quiet; the selected one is outlined. The suggested
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index ddef1d0..0758131 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -664,7 +664,7 @@ export type FeedItem = {
+ };
+ 
+ export type TrashItem = {
+-  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective";
++  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "cost_entry" | "status_update";
+   id: string;
+   title: string;
+   deleted_at: string;
+@@ -873,7 +873,7 @@ export type WeeklyReport = {
+   risksOpened: { id: string; title: string; probability: string; impact: string; owner_name: string | null; created_at: string }[];
+   risksResolved: { id: string; title: string; probability: string; impact: string; resolved_at: string }[];
+   decisionsMade: { id: string; title: string; chosen_option: string; responder_name: string; responded_at: string; confirmed_at: string | null; owner_name: string }[];
+-  statusUpdates: { id: string; body: string; health: "on_track" | "at_risk" | "off_track" | null; created_at: string }[];
++  statusUpdates: { id: string; body: string; rawBody: string; health: "on_track" | "at_risk" | "off_track" | null; created_at: string; author_user_id: string | null; can_edit: boolean }[];
+   snapshot: {
+     open_tasks: number;
+     blocked_tasks: number;
+@@ -1358,6 +1358,12 @@ export const api = {
+       method: "POST",
+       body: JSON.stringify(health ? { projectId, body, health } : { projectId, body }),
+     }),
++  updateStatusUpdate: (id: string, patch: { body?: string; health?: "on_track" | "at_risk" | "off_track" | null }) =>
++    request<{ statusUpdate: unknown }>("/status-updates", {
++      method: "PATCH",
++      body: JSON.stringify({ id, ...patch }),
++    }),
++  deleteStatusUpdate: (id: string) => request<{ ok: true }>(`/status-updates?id=${id}`, { method: "DELETE" }),
+ 
+   listDecisions: (projectId: string) => request<{ decisions: Decision[] }>(`/decisions?projectId=${projectId}`),
+   createDecision: (
+@@ -1448,6 +1454,7 @@ export const api = {
+       change_request: "/change-requests", lesson: "/lessons", meeting: "/meetings", document: "/documents",
+       roadmap_item: "/roadmap", quality_item: "/quality", procurement_item: "/procurement",
+       comm_plan_item: "/communications", compliance_item: "/compliance", objective: "/objectives",
++      cost_entry: "/budget", status_update: "/status-updates",
+     };
+     return request<{ ok: true }>(path[entityType], { method: "PATCH", body: JSON.stringify({ id, restore: true }) });
+   },
+@@ -1682,6 +1689,12 @@ export const api = {
+       method: "POST",
+       body: JSON.stringify({ projectId, description, amount, incurredDate }),
+     }),
++  updateCostEntry: (id: string, patch: { description?: string; amount?: number; incurredDate?: string }) =>
++    request<{ costEntry: CostEntry }>("/budget", {
++      method: "PATCH",
++      body: JSON.stringify({ id, ...patch }),
++    }),
++  deleteCostEntry: (id: string) => request<{ ok: true }>(`/budget?id=${id}`, { method: "DELETE" }),
+ 
+   downloadTemplate: async (projectId: string, type: "charter" | "risk-register" | "raci", filename: string) => {
+     const res = await fetch(`${BASE}/templates?projectId=${projectId}&type=${type}`, { credentials: "include" });
+diff --git a/src/lib/entityLabels.ts b/src/lib/entityLabels.ts
+index a4578fd..e4afc41 100644
+--- a/src/lib/entityLabels.ts
++++ b/src/lib/entityLabels.ts
+@@ -26,6 +26,7 @@ export const ENTITY_LABELS: Record<string, string> = {
+   key_result: "Key result",
+   project: "Project",
+   status_update: "Check-in",
++  cost_entry: "Logged cost",
+ };
+ 
+ /** Label for an entity type. Unknown types are humanized (underscores to
+diff --git a/src/lib/whatsNewData.ts b/src/lib/whatsNewData.ts
+index 800be76..3cb08e0 100644
+--- a/src/lib/whatsNewData.ts
++++ b/src/lib/whatsNewData.ts
+@@ -9,6 +9,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body:
+ // about; skip pure bug fixes and internal refactors that don't change what
+ // they can do.
+ export const CHANGES: ChangeEntry[] = [
++  {
++    version: "v180",
++    date: "Nov 30, 2026",
++    title: "You can now edit or delete a logged cost and a status check-in.",
++    body: "Mistakes happen: a cost logged with the wrong amount or the wrong date, a check-in posted with the wrong status. Until now neither could be fixed, so the wrong figure kept feeding your spent totals and earned value, and the wrong check-in kept sitting next to your project's status. Now every logged cost has Edit and Delete beside it on the Budget tab, and every check-in you posted (or, for the project owner, any check-in on the project) can be edited or deleted from the Feed and from the weekly Status report. Deleting is not forever: a deleted cost or check-in goes to Trash, like everything else, and restoring it puts it back exactly as it was. The moment you delete one, it stops counting toward your totals, your reports and your stated status.",
++  },
+   {
+     version: "v179",
+     date: "Nov 28, 2026",
+diff --git a/src/pages/ProjectHome.tsx b/src/pages/ProjectHome.tsx
+index b034162..6bc235b 100644
+--- a/src/pages/ProjectHome.tsx
++++ b/src/pages/ProjectHome.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useState, useRef, Fragment } from "react";
+ import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
+-import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
++import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
+ import { RowActionsMenu } from "../components/RowActionsMenu";
+ import { ShareBox } from "../components/ShareBox";
+ import { QuickAddForm } from "../components/QuickAddForm";
+@@ -613,7 +613,11 @@ function HomeTab({ projectId, isOwner, purpose, stage, size, showAll, extraTabs,
+ 
+ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; focusComposerNonce?: number }) {
+   const { user } = useAuth();
++  const confirmDialog = useConfirm();
+   const [feed, setFeed] = useState<FeedItem[]>([]);
++  const [editingCheckInId, setEditingCheckInId] = useState<string | null>(null);
++  const [editCheckInBody, setEditCheckInBody] = useState("");
++  const [editCheckInHealth, setEditCheckInHealth] = useState<StatedHealth | null>(null);
+   const [note, setNote] = useState("");
+   const [loading, setLoading] = useState(true);
+   // v151 (Part B2): the composer shows its work while a check-in posts --
+@@ -716,6 +720,33 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
+     }
+   }
+ 
++  // Correction paths wave 1 (H2): a check-in can be corrected by the
++  // person who posted it or by the project owner -- the feed payload says
++  // which items this viewer may change (meta.canEdit, computed server-side
++  // against the author column). The edit state mirrors the composer above.
++  function startCheckInEdit(item: FeedItem) {
++    setEditingCheckInId(String(item.meta.id));
++    setEditCheckInBody(item.body || "");
++    setEditCheckInHealth(item.health ?? null);
++  }
++
++  async function saveCheckInEdit(id: string) {
++    if (!editCheckInBody.trim() && !editCheckInHealth) return;
++    await api.updateStatusUpdate(id, { body: editCheckInBody.trim(), health: editCheckInHealth });
++    setEditingCheckInId(null);
++    announce("Check-in updated.");
++    noteProjectChanged(projectId);
++    load();
++  }
++
++  async function removeCheckIn(id: string, label: string) {
++    if (!(await confirmDialog(`Delete check-in "${label}"? You can restore it from Trash.`))) return;
++    await api.deleteStatusUpdate(id);
++    announce("Deleted.");
++    noteProjectChanged(projectId);
++    load();
++  }
++
+   // v163: the two feed eggs (On the nose, Century) are real activity
+   // rows in the project's history; the Delight toggle hides them here,
+   // at read time, and nowhere else.
+@@ -757,21 +788,61 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
+         <p className="muted">Nothing here yet. Add a task, request a decision, or post an update.</p>
+       ) : (
+         <ul className="feed">
+-          {visibleFeed.map((item, i) => (
++          {visibleFeed.map((item, i) => {
++            const checkInId = item.type === "status_update" && typeof item.meta.id === "string" ? item.meta.id : null;
++            const canEditCheckIn = checkInId !== null && item.meta.canEdit === true;
++            return (
+             <li key={i} className={`feed-item feed-${item.type}`}>
+               <div className="feed-item-head">
+                 <span className="feed-type">{feedLabel(item, user?.id)}</span>
+                 <span className="feed-ts">{fmtMoment(item.ts)}</span>
+               </div>
+               {item.title && <div className="feed-title">{item.title}</div>}
+-              <div className="feed-body">
+-                {item.type === "status_update" && item.health && (
+-                  <span className={`pill ${STATED_HEALTH_PILL[item.health]} feed-status-pill`}>{STATED_HEALTH_LABEL[item.health]}</span>
+-                )}
+-                {item.body}
+-              </div>
++              {checkInId !== null && editingCheckInId === checkInId ? (
++                <div>
++                  <div className="status-pill-row" role="group" aria-label="Check-in status">
++                    {STATED_HEALTH_VALUES.map((h) => (
++                      <button
++                        key={h}
++                        type="button"
++                        className={`pill status-pill ${STATED_HEALTH_PILL[h]}${editCheckInHealth === h ? " status-pill-on" : ""}`}
++                        aria-pressed={editCheckInHealth === h}
++                        onClick={() => setEditCheckInHealth((cur) => (cur === h ? null : h))}
++                      >
++                        {STATED_HEALTH_LABEL[h]}
++                      </button>
++                    ))}
++                  </div>
++                  <div className="inline-form feed-composer-form">
++                    <input aria-label="Check-in" placeholder="How is the project going?" value={editCheckInBody} onChange={(e) => setEditCheckInBody(e.target.value)} />
++                  </div>
++                  <div className="feed-edit-actions">
++                    <button className="btn btn-primary" type="button" onClick={() => saveCheckInEdit(checkInId)}>Save</button>
++                    <button className="btn btn-ghost" type="button" onClick={() => setEditingCheckInId(null)}>Cancel</button>
++                  </div>
++                </div>
++              ) : (
++                <>
++                  <div className="feed-body">
++                    {item.type === "status_update" && item.health && (
++                      <span className={`pill ${STATED_HEALTH_PILL[item.health]} feed-status-pill`}>{STATED_HEALTH_LABEL[item.health]}</span>
++                    )}
++                    {item.body}
++                  </div>
++                  {canEditCheckIn && (
++                    <div className="feed-item-actions">
++                      <button className="btn-link" type="button" onClick={() => startCheckInEdit(item)}>Edit</button>
++                      <RowActionsMenu
++                        label={`More actions for check-in ${item.body ? `"${item.body.slice(0, 40)}"` : ""}`.trim()}
++                        items={[{ label: "Delete", danger: true, onSelect: () => removeCheckIn(checkInId, item.body ? item.body.slice(0, 60) : (item.health ? STATED_HEALTH_LABEL[item.health] : "check-in")) }]}
++                      />
++                    </div>
++                  )}
++                </>
++              )}
+             </li>
+-          ))}
++            );
++          })}
+         </ul>
+       )}
+     </div>
+@@ -1203,7 +1274,7 @@ function TrashTab({ projectId }: { projectId: string }) {
+     <div>
+       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 16 }}>
+         <p className="muted" style={{ margin: 0 }}>
+-          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, and roadmap items land here. Restore them any time, or empty the trash to delete them for good.
++          Deleted tasks, issues, risks, assumptions, dependencies, change requests, lessons, stakeholders, decisions, meetings, documents, roadmap items, logged costs, and check-ins land here. Restore them any time, or empty the trash to delete them for good.
+         </p>
+         {!loading && items.length > 0 && (
+           <button className="btn btn-danger" type="button" disabled={emptying} onClick={emptyTrash} style={{ flexShrink: 0 }}>
+@@ -1222,7 +1293,7 @@ function TrashTab({ projectId }: { projectId: string }) {
+             <RegisterRow
+               key={`${item.entity_type}-${item.id}`}
+               title={item.title || "(untitled)"}
+-              pill={<span className="pill pill-navy">{entityLabel(item.entity_type)}</span>}
++              pill={<span className="pill pill-navy">{item.entity_type === "status_update" ? "Status check-in" : entityLabel(item.entity_type)}</span>}
+               date={fmtMoment(item.deleted_at, null, { dayOnly: true })}
+               dateLabel="Deleted"
+               actions={
+@@ -4461,6 +4532,10 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
+   const [desc, setDesc] = useState("");
+   const [amount, setAmount] = useState("");
+   const [incurredDate, setIncurredDate] = useState("");
++  const [editingCostId, setEditingCostId] = useState<string | null>(null);
++  const [editDesc, setEditDesc] = useState("");
++  const [editAmount, setEditAmount] = useState("");
++  const [editIncurredDate, setEditIncurredDate] = useState("");
+ 
+   async function load() {
+     const d = await api.getBudget(projectId);
+@@ -4509,6 +4584,33 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
+     load();
+   }
+ 
++  function startCostEdit(c: CostEntry) {
++    setEditingCostId(c.id);
++    setEditDesc(c.description);
++    setEditAmount(String(Number(c.amount)));
++    setEditIncurredDate(String(c.incurred_date).slice(0, 10));
++  }
++
++  async function saveCostEdit(id: string) {
++    const value = Number(editAmount);
++    if (!editDesc.trim() || Number.isNaN(value) || value <= 0) return;
++    await api.updateCostEntry(id, {
++      description: editDesc.trim(),
++      amount: value,
++      incurredDate: editIncurredDate || undefined,
++    });
++    setEditingCostId(null);
++    announce("Cost updated.");
++    load();
++  }
++
++  async function removeCost(id: string, label: string) {
++    if (!(await confirmDialog(`Delete cost "${label}"? You can restore it from Trash.`))) return;
++    await api.deleteCostEntry(id);
++    announce("Deleted.");
++    load();
++  }
++
+   if (!data) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
+ 
+   const { metrics, taskStats, costEntries, budgetAtCompletion, contingencyReserve } = data;
+@@ -4715,13 +4817,36 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
+         <LayerGroup id="budget-costs" title="Logged costs" count={costEntries.length}>
+         <ul className="rg-list" aria-label="Logged costs">
+           {costEntries.map((c) => (
+-            <RegisterRow
+-              key={c.id}
+-              title={c.description}
+-              pill={<strong className="rg-amount">{fmtMoney(Number(c.amount))}</strong>}
+-              date={fmtDay(c.incurred_date)}
+-              dateLabel="Incurred"
+-            />
++            editingCostId === c.id ? (
++              <li key={c.id} className="rg-edit">
++                <div className="rg-edit-fields">
++                  <input aria-label="Description" aria-required="true" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
++                  <input aria-label="Amount" aria-required="true" data-positive="true" type="number" min="0" step="0.01" value={editAmount} onChange={(e) => setEditAmount(e.target.value)} />
++                  <DateField ariaLabel="Incurred date" value={editIncurredDate} onChange={setEditIncurredDate} />
++                </div>
++                <div className="rg-edit-actions">
++                  <button className="btn btn-primary" type="button" onClick={() => saveCostEdit(c.id)}>Save</button>
++                  <button className="btn btn-ghost" type="button" onClick={() => setEditingCostId(null)}>Cancel</button>
++                </div>
++              </li>
++            ) : (
++              <RegisterRow
++                key={c.id}
++                title={c.description}
++                pill={<strong className="rg-amount">{fmtMoney(Number(c.amount))}</strong>}
++                date={fmtDay(c.incurred_date)}
++                dateLabel="Incurred"
++                actions={
++                  <>
++                    <button className="btn-link" type="button" onClick={() => startCostEdit(c)}>Edit</button>
++                    <RowActionsMenu
++                      label={`More actions for ${c.description}`}
++                      items={[{ label: "Delete", danger: true, onSelect: () => removeCost(c.id, c.description) }]}
++                    />
++                  </>
++                }
++              />
++            )
+           ))}
+         </ul>
+         </LayerGroup>
+@@ -7275,11 +7400,44 @@ function ReportTab({ projectId, projectName }: { projectId: string; projectName:
+ 
+ function WeeklyReportView({ projectId, projectName }: { projectId: string; projectName: string }) {
+   const [, setParams] = useSearchParams();
++  const confirmDialog = useConfirm();
+   const [report, setReport] = useState<WeeklyReport | null>(null);
+   const [recentMeetings, setRecentMeetings] = useState<Meeting[] | null>(null);
++  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
++  const [editNoteBody, setEditNoteBody] = useState("");
++  const [editNoteHealth, setEditNoteHealth] = useState<StatedHealth | null>(null);
+ 
+-  useEffect(() => {
++  function loadReport() {
+     api.getWeeklyReport(projectId).then(setReport);
++  }
++
++  // Correction paths wave 1 (H2): a note the viewer authored (or owns, as
++  // project owner) can be corrected right here; everyone else's notes read
++  // exactly as before. The edit works on the note as written (rawBody),
++  // not the status-prefixed display text.
++  function startNoteEdit(s: WeeklyReport["statusUpdates"][number]) {
++    setEditingNoteId(s.id);
++    setEditNoteBody(s.rawBody);
++    setEditNoteHealth(s.health ?? null);
++  }
++
++  async function saveNoteEdit(id: string) {
++    if (!editNoteBody.trim() && !editNoteHealth) return;
++    await api.updateStatusUpdate(id, { body: editNoteBody.trim(), health: editNoteHealth });
++    setEditingNoteId(null);
++    announce("Check-in updated.");
++    loadReport();
++  }
++
++  async function removeNote(id: string, label: string) {
++    if (!(await confirmDialog(`Delete check-in "${label}"? You can restore it from Trash.`))) return;
++    await api.deleteStatusUpdate(id);
++    announce("Deleted.");
++    loadReport();
++  }
++
++  useEffect(() => {
++    loadReport();
+     api.listMeetings(projectId).then(({ meetings }) => {
+       const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+       // A meeting with no date set still belongs in this week's report if it
+@@ -7421,7 +7579,45 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
+       <div className="today-section">
+         <h4>Notes posted ({statusUpdates.length})</h4>
+         <ul className="today-list">
+-          {statusUpdates.map((s) => <li key={s.id}>{s.body}</li>)}
++          {statusUpdates.map((s) => (
++            editingNoteId === s.id ? (
++              <li key={s.id}>
++                <div className="status-pill-row" role="group" aria-label="Check-in status">
++                  {STATED_HEALTH_VALUES.map((h) => (
++                    <button
++                      key={h}
++                      type="button"
++                      className={`pill status-pill ${STATED_HEALTH_PILL[h]}${editNoteHealth === h ? " status-pill-on" : ""}`}
++                      aria-pressed={editNoteHealth === h}
++                      onClick={() => setEditNoteHealth((cur) => (cur === h ? null : h))}
++                    >
++                      {STATED_HEALTH_LABEL[h]}
++                    </button>
++                  ))}
++                </div>
++                <div className="inline-form feed-composer-form">
++                  <input aria-label="Check-in" placeholder="How is the project going?" value={editNoteBody} onChange={(e) => setEditNoteBody(e.target.value)} />
++                </div>
++                <div className="feed-edit-actions">
++                  <button className="btn btn-primary" type="button" onClick={() => saveNoteEdit(s.id)}>Save</button>
++                  <button className="btn btn-ghost" type="button" onClick={() => setEditingNoteId(null)}>Cancel</button>
++                </div>
++              </li>
++            ) : (
++              <li key={s.id}>
++                {s.body}
++                {s.can_edit && (
++                  <span className="feed-item-actions" style={{ display: "inline-flex", marginTop: 0, marginLeft: 10 }}>
++                    <button className="btn-link" type="button" onClick={() => startNoteEdit(s)}>Edit</button>
++                    <RowActionsMenu
++                      label={`More actions for check-in ${s.rawBody ? `"${s.rawBody.slice(0, 40)}"` : ""}`.trim()}
++                      items={[{ label: "Delete", danger: true, onSelect: () => removeNote(s.id, s.rawBody ? s.rawBody.slice(0, 60) : (s.health ? STATED_HEALTH_LABEL[s.health] : "check-in")) }]}
++                    />
++                  </span>
++                )}
++              </li>
++            )
++          ))}
+           {statusUpdates.length === 0 && <li className="muted">No notes posted this week.</li>}
+         </ul>
+       </div>

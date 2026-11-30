@@ -54,7 +54,7 @@ export default withSentry(async (req: Request) => {
     database.sql`
       SELECT DISTINCT ON (su.project_id) su.project_id, su.health AS stated_health, su.created_at AS stated_at
       FROM status_updates su
-      WHERE su.health IS NOT NULL
+      WHERE su.health IS NOT NULL AND su.deleted_at IS NULL
         AND su.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false AND p.closed_at IS NULL
