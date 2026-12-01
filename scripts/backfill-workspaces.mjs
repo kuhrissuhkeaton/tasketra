@@ -112,8 +112,12 @@ async function main() {
     const creators = await client.query(
       `INSERT INTO workspace_members (workspace_id, user_id, role, status, joined_at)
        SELECT w.id, w.created_by, 'admin', 'active', now() FROM workspaces w
-       ON CONFLICT (workspace_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`
+       ON CONFLICT (workspace_id, user_id) WHERE user_id IS NOT NULL AND deleted_at IS NULL DO NOTHING`
     );
+    // R6 note: the conflict predicates name deleted_at IS NULL because
+    // R6 rebuilt the partial unique indexes to cover live rows only
+    // (soft removal). The backfill only ever inserts fresh rows, so its
+    // semantics are unchanged.
     step("creator memberships created", creators.rowCount);
 
     // 3 · stamp projects with their owner's workspace (the earliest one,
@@ -135,7 +139,7 @@ async function main() {
        FROM project_members pm
        JOIN projects p ON p.id = pm.project_id
        WHERE pm.user_id IS NOT NULL AND p.workspace_id IS NOT NULL
-       ON CONFLICT (workspace_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`
+       ON CONFLICT (workspace_id, user_id) WHERE user_id IS NOT NULL AND deleted_at IS NULL DO NOTHING`
     );
     step("member rows copied (user-keyed)", copiedUsers.rowCount);
 
@@ -146,7 +150,7 @@ async function main() {
        FROM project_members pm
        JOIN projects p ON p.id = pm.project_id
        WHERE pm.user_id IS NULL AND pm.invited_email IS NOT NULL AND p.workspace_id IS NOT NULL
-       ON CONFLICT (workspace_id, invited_email) WHERE invited_email IS NOT NULL DO NOTHING`
+       ON CONFLICT (workspace_id, invited_email) WHERE invited_email IS NOT NULL AND deleted_at IS NULL DO NOTHING`
     );
     step("member rows copied (email-keyed)", copiedEmails.rowCount);
 

@@ -3,6 +3,8 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { getAccessMode } from "../lib/flags.ts";
+import { projectAccessCondition } from "../lib/ownership.ts";
 
 // Global search (v159, F-18). Read-only: one call that matches a query
 // against the names/titles of everything the signed-in user can see --
@@ -29,13 +31,17 @@ export default withSentry(async (req: Request) => {
   const pattern = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
 
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
   const [projectRows, taskRows, decisionRows, riskRows] = await Promise.all([
     database.sql`
       SELECT p.id, p.name
       FROM projects p
       WHERE p.archived = false AND p.deleted_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND p.name ILIKE ${pattern}
       ORDER BY lower(p.name) ASC
       LIMIT ${GROUP_LIMIT}
@@ -46,8 +52,7 @@ export default withSentry(async (req: Request) => {
       JOIN projects p ON p.id = t.project_id
       WHERE t.deleted_at IS NULL
         AND p.archived = false AND p.deleted_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND t.title ILIKE ${pattern}
       ORDER BY lower(t.title) ASC
       LIMIT ${GROUP_LIMIT}
@@ -58,8 +63,7 @@ export default withSentry(async (req: Request) => {
       JOIN projects p ON p.id = dr.project_id
       WHERE dr.deleted_at IS NULL
         AND p.archived = false AND p.deleted_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND dr.title ILIKE ${pattern}
       ORDER BY lower(dr.title) ASC
       LIMIT ${GROUP_LIMIT}
@@ -70,8 +74,7 @@ export default withSentry(async (req: Request) => {
       JOIN projects p ON p.id = r.project_id
       WHERE r.deleted_at IS NULL
         AND p.archived = false AND p.deleted_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND r.title ILIKE ${pattern}
       ORDER BY lower(r.title) ASC
       LIMIT ${GROUP_LIMIT}

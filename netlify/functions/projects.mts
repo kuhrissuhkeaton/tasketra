@@ -9,11 +9,18 @@ import { isProjectSize, isProjectApproach } from "../lib/projectSetup.ts";
 import { applyProjectTemplate } from "../lib/applyTemplate.ts";
 import { resolveTemplate } from "../lib/templateResolve.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
+import { getAccessMode } from "../lib/flags.ts";
+import { projectAccessCondition } from "../lib/ownership.ts";
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
 
   if (req.method === "GET") {
     const url = new URL(req.url);
@@ -42,8 +49,7 @@ export default withSentry(async (req: Request) => {
           + (SELECT count(*)::int FROM documents d WHERE d.project_id = p.id AND d.deleted_at IS NULL)) AS content_count
       FROM projects p
       WHERE p.archived = false
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
       ORDER BY p.created_at DESC
     `;
     return json({ projects });
@@ -75,9 +81,15 @@ export default withSentry(async (req: Request) => {
     if (wantsTemplate && !(await resolveTemplate(database, userId, body.template))) {
       return json({ error: "template is not a known project template." }, { status: 400 });
     }
+    // R6 (§2.6/Example E): a new project is born inside its creator's
+    // workspace — the provisioning invariant (one workspace per account)
+    // extends to project creation, so a first invite and a first project
+    // both have somewhere to live. Accounts created before R5's backfill
+    // always have one; the subquery simply yields NULL if none exists.
     const [project] = await database.sql`
-      INSERT INTO projects (owner_id, name, description, size, approach)
-      VALUES (${userId}, ${name}, ${body?.description || null}, COALESCE(${body?.size ?? null}, 'standard'), COALESCE(${body?.approach ?? null}, 'hybrid'))
+      INSERT INTO projects (owner_id, name, description, size, approach, workspace_id)
+      VALUES (${userId}, ${name}, ${body?.description || null}, COALESCE(${body?.size ?? null}, 'standard'), COALESCE(${body?.approach ?? null}, 'hybrid'),
+        (SELECT id FROM workspaces WHERE created_by = ${userId} ORDER BY created_at ASC LIMIT 1))
       RETURNING id, name, description, created_at, size, approach
     `;
 

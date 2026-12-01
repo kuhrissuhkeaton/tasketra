@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
+import { hasProjectAccess, isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { sanitizeCharter } from "../lib/charter.ts";
@@ -30,7 +30,7 @@ export default withSentry(async (req: Request) => {
   // Correction paths wave 1 (H2): the Notes posted list carries edit/delete
   // for the check-in's author and for the project owner; the report says
   // which rows this viewer may correct.
-  const viewerIsOwner = await isProjectOwner(userId, projectId);
+  const viewerIsManager = await isProjectManager(userId, projectId);
 
   const [
     tasksCompleted,
@@ -176,7 +176,7 @@ export default withSentry(async (req: Request) => {
     const base = {
       ...s,
       rawBody: s.body,
-      can_edit: viewerIsOwner || (s.author_user_id !== null && s.author_user_id === userId),
+      can_edit: viewerIsManager || (s.author_user_id !== null && s.author_user_id === userId),
     };
     const label = s.health ? HEALTH_LABEL[s.health as keyof typeof HEALTH_LABEL] : null;
     if (!label) return base;

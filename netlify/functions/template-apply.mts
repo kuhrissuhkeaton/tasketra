@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { isProjectOwner } from "../lib/ownership.ts";
+import { isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { resolveTemplate } from "../lib/templateResolve.ts";
@@ -24,7 +24,7 @@ export default withSentry(async (req: Request) => {
   const database = db();
   const template = await resolveTemplate(database, userId, body.templateId);
   if (!template) return json({ error: "templateId is not a known project template." }, { status: 400 });
-  if (!(await isProjectOwner(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+  if (!(await isProjectManager(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
   const [project] = await database.sql`SELECT id FROM projects WHERE id = ${projectId} AND deleted_at IS NULL`;
   if (!project) return json({ error: "Not found" }, { status: 404 });

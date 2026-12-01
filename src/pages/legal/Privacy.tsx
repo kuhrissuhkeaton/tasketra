@@ -49,6 +49,23 @@ export default function Privacy() {
         own actions on the My activity page. Actions taken before we began recording this have no account attached.
       </p>
 
+      <p>
+        <strong>Team and invitation records:</strong> if you invite someone to your workspace, we store their
+        email address, who sent the invitation, and its status (sent, accepted, declined, expired, or withdrawn).
+        Invitations that are declined, withdrawn, or expired are deleted after a short grace period. If you
+        belong to a workspace, we keep a record of your membership and your role in it. When a task-owner name
+        that was typed as text is matched to a member, we record the match — the original text, who it was
+        matched to, and who confirmed it — in the workspace's activity records.
+      </p>
+
+      <p>
+        <strong>Working in a team:</strong> when you belong to a workspace, the other members can see the
+        workspace's projects and the work in them, including tasks assigned to you and activity recorded under
+        your name. Workspace Admins can also see your email address; other members see your name and your role.
+        Content you create in a shared workspace stays available to that workspace if you leave it (see "Your
+        project data" in our Terms).
+      </p>
+
       <h2>2. How we use your information</h2>
       <ul>
         <li>
@@ -56,7 +73,7 @@ export default function Privacy() {
           meetings, change requests, and reporting.
         </li>
         <li>
-          To communicate with you: account emails (password resets and email confirmation), replies if you contact us
+          To communicate with you: account emails (password resets and email confirmations, and workspace invitations), replies if you contact us
           for feedback or support, and occasional announcements to founding members.
         </li>
         <li>To keep the Service secure and working: diagnosing bugs, preventing abuse, and maintaining uptime.</li>
@@ -76,8 +93,8 @@ export default function Privacy() {
         </li>
         <li>
           <strong>Resend</strong> -- sends transactional emails on our behalf, such as password-reset and
-          email-confirmation links, replies to your feedback, and occasional announcements to founding members. We
-          only send Resend the recipient address and the email content itself.
+          email-confirmation links, workspace invitations, replies to your feedback, and occasional announcements
+          to founding members. We only send Resend the recipient address and the email content itself.
         </li>
         <li>
           <strong>Plausible Analytics</strong> -- provides aggregate website traffic analytics. Because Plausible is
@@ -94,6 +111,10 @@ export default function Privacy() {
           <strong>Sentry</strong> -- error monitoring, so we can detect and fix bugs quickly. When something breaks,
           Sentry may receive technical details about the error, such as a stack trace or which page or request was
           involved. We don't send Sentry your project content.
+        </li>
+        <li>
+          <strong>Backblaze</strong> — encrypted off-site backups of our database and uploaded files. Backups are
+          kept on a rolling schedule and are overwritten within about 90 days (see Section 5).
         </li>
       </ul>
       <p>
@@ -129,6 +150,13 @@ export default function Privacy() {
         within about 90 days, so a copy may remain in a backup until then. Some information may be retained
         longer where we're required to by law or for legitimate business records (e.g., fraud prevention).
       </p>
+      <p>
+        If you leave a workspace, or an Admin removes you, your membership is ended and kept in deactivated form
+        so the workspace's records of past work stay accurate; the content you created there remains with the
+        workspace. If a workspace's owner deletes their account while other members remain, the deletion is
+        paused until ownership is transferred or the other members are removed; once the workspace has no other
+        members, it is deleted with the account.
+      </p>
 
       <h2>6. Security</h2>
       <p>
@@ -141,8 +169,10 @@ export default function Privacy() {
 
       <h2>7. Your rights and choices</h2>
       <p>
-        You can access, correct, export, or delete most of your data directly in the app (project export, item-level
-        Trash/restore, and account deletion from the Account page). You can also contact us at{" "}
+        You can access, correct, or delete most of your data directly in the app (item-level Trash/restore, and
+        account deletion from the Account page). You can export any project you created, and any project in a
+        workspace where you are an Admin. For a project owned by someone else, ask its owner or a workspace Admin
+        for an export, or contact us at info@tasketra.com and we'll help. You can also contact us at{" "}
         <a href="mailto:info@tasketra.com">info@tasketra.com</a> to request a copy of your data, ask us to correct
         or delete it, or ask questions about how it's used. If you're located in the EEA, UK, or another
         jurisdiction with its own data protection law (like California's CCPA/CPRA), you may have additional

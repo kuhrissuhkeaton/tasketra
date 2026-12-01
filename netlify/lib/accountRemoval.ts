@@ -26,7 +26,7 @@ export const HANDLED_NO_ACTION_LINKS = [
 export type AdminIdentity = { id: string; email: string };
 
 export type RemovalBlocker = {
-  code: "self" | "admin" | "subscription" | "shared_project";
+  code: "self" | "admin" | "subscription" | "shared_project" | "shared_workspace";
   message: string;
 };
 
@@ -36,6 +36,7 @@ export type RemovalPreview = {
   documents: number;
   subscriptionStatus: string | null;
   sharedProjects: { id: string; name: string; otherMembers: number }[];
+  sharedWorkspaces: { id: string; otherMembers: number }[];
   blockers: RemovalBlocker[];
 };
 
@@ -67,6 +68,19 @@ export async function previewRemoval(
     WHERE p.owner_id = ${targetId} AND (m.user_id IS NULL OR m.user_id <> ${targetId})
     GROUP BY p.id, p.name
   `;
+  // R6 (SR-5.2 case 1): a workspace whose creator has OTHER active
+  // members blocks deletion — the exits are transferring ownership or
+  // removing the members first. (Supersedes R5's minimal step-3b
+  // behaviour for shared workspaces; solo creators delete as before.)
+  const sharedWorkspaces = await database.sql`
+    SELECT w.id, count(m.id)::int AS "otherMembers"
+    FROM workspaces w
+    JOIN workspace_members m ON m.workspace_id = w.id
+    WHERE w.created_by = ${targetId}
+      AND m.status = 'active' AND m.deleted_at IS NULL
+      AND (m.user_id IS NULL OR m.user_id <> ${targetId})
+    GROUP BY w.id
+  `;
 
   const blockers: RemovalBlocker[] = [];
   if (user.id === admin.id) {
@@ -87,6 +101,12 @@ export async function previewRemoval(
       message: `This account owns a project with other people on it (${names}). Deleting would remove their work. Ask the owner to hand it over or remove the other members first.`,
     });
   }
+  if (sharedWorkspaces.length > 0) {
+    blockers.push({
+      code: "shared_workspace",
+      message: `This account owns a workspace with ${sharedWorkspaces[0].otherMembers} other member(s). Deleting would end their team. Ask the owner to transfer ownership or remove the members first.`,
+    });
+  }
 
   return {
     user: {
@@ -99,6 +119,7 @@ export async function previewRemoval(
     documents,
     subscriptionStatus: sub?.status ?? null,
     sharedProjects,
+    sharedWorkspaces,
     blockers,
   };
 }
@@ -180,6 +201,20 @@ export async function deleteAccount(
     WHERE documents.project_id = p.id AND documents.uploaded_by = ${targetId} AND p.owner_id <> ${targetId}
   `;
 
+  // 2b. Their workspace memberships end (R6, SR-5.2 case 2): rows are
+  //     soft-removed and kept as the record — the user link is released
+  //     and their email stays on the row as the historical fact, the
+  //     same shape a removal leaves. (Their OWN workspace is deleted in
+  //     step 3b; by then this has already ended their creator row,
+  //     which changes nothing — the container dies either way, and
+  //     case 1 above has already blocked any shared workspace.)
+  await database.sql`
+    UPDATE workspace_members
+    SET deleted_at = now(), invite_token_hash = NULL,
+        invited_email = COALESCE(invited_email, ${preview.user.email}), user_id = NULL
+    WHERE user_id = ${targetId} AND deleted_at IS NULL
+  `;
+
   // 3. Their own projects (and, by cascade, everything inside them).
   await database.sql`DELETE FROM projects WHERE owner_id = ${targetId}`;
 
@@ -241,6 +276,9 @@ export async function deleteOwnAccount(
   if (preview.sharedProjects.length > 0) {
     const names = preview.sharedProjects.map((p) => p.name).join(", ");
     return { ok: false, status: 409, error: `You own a project with other people on it (${names}). Remove the other members first, then delete your account.` };
+  }
+  if (preview.sharedWorkspaces.length > 0) {
+    return { ok: false, status: 409, error: "Other people are members of your workspace. Transfer ownership to another Admin, or remove the members, first — then delete your account." };
   }
   return deleteAccount(database, userId, nobody, deleteBlob, "self");
 }

@@ -276,6 +276,105 @@ export type ProjectMember = {
   is_ccb_reviewer?: boolean;
 };
 
+// R6 workspace surface types (mirror netlify/functions/workspace.mts).
+export type WorkspaceSummary = {
+  ownWorkspace: {
+    workspaceId: string;
+    displayName: string;
+    name: string | null;
+    role: "admin" | "member";
+    isCreator: boolean;
+    cap?: number;
+    seatsUsed?: number;
+  } | null;
+  memberships: {
+    rowId: string;
+    workspaceId: string;
+    displayName: string;
+    name: string | null;
+    role: "admin" | "member";
+    isCreator: boolean;
+  }[];
+  invitations: {
+    workspaceId: string;
+    displayName: string;
+    inviterName: string | null;
+    invitedAt: string;
+  }[];
+};
+
+export type PeoplePayload = {
+  workspace: {
+    id: string;
+    name: string | null;
+    displayName: string;
+    createdBy: string;
+    cap: number;
+    seatsUsed: number;
+  };
+  myRole: "admin" | "member" | null;
+  isCreator: boolean;
+  members: {
+    rowId: string;
+    userId: string;
+    name: string;
+    email: string | null;
+    role: "admin" | "member";
+    isCreator: boolean;
+    joinedAt: string | null;
+  }[];
+  invited: {
+    rowId: string;
+    email: string;
+    userId: string | null;
+    invitedAt: string;
+    expiresAt: string;
+    invitedByName: string | null;
+    suspended: boolean;
+  }[];
+  mappingPending?: number;
+};
+
+export type ProjectPeoplePayload = {
+  project: { id: string; ownerId: string; workspaceId: string | null };
+  workspace: { id: string; name: string | null; created_by: string } | null;
+  viewerIsWorkspaceAdmin: boolean;
+  people: {
+    key: string;
+    userId: string | null;
+    name: string;
+    email: string | null;
+    marker: string;
+    viaWorkspace: boolean;
+    legacyRowId: string | null;
+    isCcbReviewer: boolean;
+  }[];
+};
+
+export type MappingPreviewRow = {
+  ownerText: string;
+  taskCount: number;
+  projectNames: string[];
+  kind: "candidate" | "stakeholder" | "multi" | "ambiguous" | "none";
+  candidate: { userId: string; name: string; rule: string; ruleLabel: string } | null;
+  stakeholderName: string | null;
+};
+
+export type MappingDecisionBatch = {
+  batchId: string;
+  ownerText: string;
+  decision: "member" | "stakeholder" | "text" | "auto_self_match";
+  memberName: string | null;
+  decidedByName: string | null;
+  decidedAt: string;
+  taskCount: number;
+  projectNames: string[];
+};
+
+export type InviteLandingInfo =
+  | { state: "ok"; workspaceName: string; inviterName: string; invitedEmail: string; expiresAt: string }
+  | { state: "expired" | "suspended" | "gone" };
+
 export type Meeting = {
   id: string;
   title: string;
@@ -320,6 +419,9 @@ export type Task = {
   description: string | null;
   status: "not_started" | "in_progress" | "blocked" | "done";
   owner_name: string | null;
+  // R6: the member reference behind the picker, when the owner is a real
+  // person. owner_name stays the dual-written display cache.
+  owner_user_id?: string | null;
   start_date: string | null;
   due_date: string | null;
   stakeholder_id: string | null;
@@ -1065,6 +1167,7 @@ export type MyTodayData = {
     title: string;
     status: Task["status"];
     owner_name: string | null;
+    owner_user_id?: string | null;
     due_date: string | null;
     start_date: string | null;
     project_id: string;
@@ -1073,6 +1176,9 @@ export type MyTodayData = {
   }[];
   recentlyDone: { id: string; updated_at: string }[];
   truncated: boolean;
+  // R6: which owner resolution applies to this payload ("legacy" until
+  // Flip 2). Absent on older payloads — treat as legacy.
+  owner_resolution?: "legacy" | "member_first";
 };
 
 export type CalendarItemKind = "task" | "milestone" | "decision";
@@ -1304,16 +1410,19 @@ export const api = {
     request<{ ok: true }>("/stakeholders", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listTasks: (projectId: string) => request<{ tasks: Task[] }>(`/tasks?projectId=${projectId}`),
-  createTask: (projectId: string, title: string, ownerName?: string, dueDate?: string, parentTaskId?: string, startDate?: string, status?: Task["status"], description?: string, phaseId?: string, stakeholderId?: string | null) =>
+  createTask: (projectId: string, title: string, ownerName?: string, dueDate?: string, parentTaskId?: string, startDate?: string, status?: Task["status"], description?: string, phaseId?: string, stakeholderId?: string | null, ownerUserId?: string | null) =>
     request<{ task: Task }>("/tasks", {
       method: "POST",
-      body: JSON.stringify({ projectId, title, ownerName, dueDate, parentTaskId, startDate, status, description, phaseId, stakeholderId }),
+      body: JSON.stringify({ projectId, title, ownerName, dueDate, parentTaskId, startDate, status, description, phaseId, stakeholderId, ...(ownerUserId !== undefined ? { ownerUserId } : {}) }),
     }),
-  updateTask: (id: string, patch: Partial<Pick<Task, "status" | "title" | "owner_name" | "due_date" | "parent_task_id" | "start_date" | "description" | "roadmap_item_id" | "priority" | "stakeholder_id">>) =>
+  updateTask: (id: string, patch: Partial<Pick<Task, "status" | "title" | "owner_name" | "owner_user_id" | "due_date" | "parent_task_id" | "start_date" | "description" | "roadmap_item_id" | "priority" | "stakeholder_id">>) =>
     request<{ task: Task }>("/tasks", {
       method: "PATCH",
       body: JSON.stringify({
         id, status: patch.status, title: patch.title, ownerName: patch.owner_name,
+        // R6: the picker writes the member reference alongside the name;
+        // only sent when the caller set it (an explicit null unlinks).
+        ...("owner_user_id" in patch ? { ownerUserId: patch.owner_user_id } : {}),
         dueDate: patch.due_date, parentTaskId: patch.parent_task_id, startDate: patch.start_date,
         description: patch.description,
         // Only sent when the caller set it; an explicit null unlinks the phase.
@@ -1690,6 +1799,64 @@ export const api = {
     request<{ member: ProjectMember }>("/members", { method: "POST", body: JSON.stringify({ projectId, email }) }),
   removeMember: (projectId: string, id: string) =>
     request<{ ok: true }>(`/members?projectId=${projectId}&id=${id}`, { method: "DELETE" }),
+
+  // R6: the workspace (People) surface — one team per account, invites,
+  // membership lifecycle, and the §1.5 owner mapping.
+  getWorkspaceSummary: () => request<WorkspaceSummary>("/workspace"),
+  getPeople: (workspaceId: string) =>
+    request<PeoplePayload>(`/workspace?action=people&workspaceId=${workspaceId}`),
+  getProjectPeople: (projectId: string) =>
+    request<ProjectPeoplePayload>(`/workspace?action=people&projectId=${projectId}`),
+  inviteToWorkspace: (workspaceId: string, email: string) =>
+    request<{ ok: true; toast: string }>("/workspace?action=invite", {
+      method: "POST", body: JSON.stringify({ workspaceId, email }),
+    }),
+  resendWorkspaceInvite: (workspaceId: string, rowId: string) =>
+    request<{ ok: true }>("/workspace?action=resend", {
+      method: "POST", body: JSON.stringify({ workspaceId, rowId }),
+    }),
+  revokeWorkspaceInvite: (workspaceId: string, rowId: string) =>
+    request<{ ok: true }>("/workspace?action=revoke", {
+      method: "POST", body: JSON.stringify({ workspaceId, rowId }),
+    }),
+  resolveSuspendedInvite: (workspaceId: string, rowId: string, remedy: "resend" | "withdraw") =>
+    request<{ ok: true }>("/workspace?action=suspended", {
+      method: "POST", body: JSON.stringify({ workspaceId, rowId, remedy }),
+    }),
+  renameWorkspace: (workspaceId: string, name: string) =>
+    request<{ ok: true }>("/workspace?action=rename", {
+      method: "POST", body: JSON.stringify({ workspaceId, name }),
+    }),
+  setWorkspaceMemberRole: (workspaceId: string, rowId: string, role: "admin" | "member") =>
+    request<{ ok: true }>("/workspace?action=role", {
+      method: "POST", body: JSON.stringify({ workspaceId, rowId, role }),
+    }),
+  transferWorkspaceOwnership: (workspaceId: string, newOwnerId: string, password: string) =>
+    request<{ ok: true }>("/workspace?action=transfer", {
+      method: "POST", body: JSON.stringify({ workspaceId, newOwnerId, password }),
+    }),
+  respondToWorkspaceInvite: (workspaceId: string, accept: boolean) =>
+    request<{ ok: true }>("/workspace?action=respond", {
+      method: "POST", body: JSON.stringify({ workspaceId, accept }),
+    }),
+  removeWorkspaceMember: (workspaceId: string, rowId: string) =>
+    request<{ ok: true; unassignedOpenTasks: number }>(`/workspace?workspaceId=${workspaceId}&rowId=${rowId}`, { method: "DELETE" }),
+  getOwnerMapping: (workspaceId: string) =>
+    request<{ preview: MappingPreviewRow[]; sorted: MappingDecisionBatch[] }>(`/workspace?action=mapping&workspaceId=${workspaceId}`),
+  confirmOwnerMapping: (workspaceId: string, ownerText: string, decision: "member" | "stakeholder" | "text", memberUserId?: string) =>
+    request<{ ok: true; batchId: string; tasksWritten: number }>("/workspace?action=mapping-confirm", {
+      method: "POST", body: JSON.stringify({ workspaceId, ownerText, decision, memberUserId }),
+    }),
+  undoOwnerMapping: (batchId: string) =>
+    request<{ ok: true; reverted: number }>("/workspace?action=mapping-undo", {
+      method: "POST", body: JSON.stringify({ batchId }),
+    }),
+  getInviteLanding: (token: string) =>
+    request<InviteLandingInfo>(`/workspace-invite-public?token=${encodeURIComponent(token)}`),
+  respondToInviteLanding: (action: "accept" | "decline", token?: string) =>
+    request<{ ok: true }>("/workspace-invite-public", {
+      method: "POST", body: JSON.stringify({ action, token }),
+    }),
 
   // v161: "Clear example data" (project settings).
   getExampleDataStatus: (projectId: string) =>

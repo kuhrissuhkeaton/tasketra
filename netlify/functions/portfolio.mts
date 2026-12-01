@@ -1,7 +1,8 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess } from "../lib/ownership.ts";
+import { hasProjectAccess, projectAccessCondition } from "../lib/ownership.ts";
+import { getAccessMode } from "../lib/flags.ts";
 import { json } from "../lib/http.ts";
 import { objectiveProgress } from "../lib/okr.ts";
 import { gatherHealthInputs } from "../lib/healthInputs.ts";
@@ -80,6 +81,11 @@ export default withSentry(async (req: Request) => {
   const filterStage: string | null = requestedStage || null;
 
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
 
   const [
     projects,
@@ -99,8 +105,7 @@ export default withSentry(async (req: Request) => {
         (p.owner_id = ${userId}) AS is_owner
       FROM projects p
       WHERE p.archived = false
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
       ORDER BY p.created_at DESC
     `,
@@ -111,7 +116,7 @@ export default withSentry(async (req: Request) => {
         AND t.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+            AND ${cond()}
             AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
         )
       GROUP BY t.status
@@ -127,7 +132,7 @@ export default withSentry(async (req: Request) => {
         AND i.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+            AND ${cond()}
             AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
         )
       GROUP BY i.severity
@@ -146,7 +151,7 @@ export default withSentry(async (req: Request) => {
         AND o.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+            AND ${cond()}
             AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
         )
       GROUP BY o.id
@@ -158,7 +163,7 @@ export default withSentry(async (req: Request) => {
       WHERE r.type = 'milestone' AND r.status != 'done' AND r.deleted_at IS NULL
         AND COALESCE(r.start_date, r.end_date) IS NOT NULL
         AND p.archived = false
-        AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
       ORDER BY COALESCE(r.start_date, r.end_date) ASC
       LIMIT 5
@@ -173,7 +178,7 @@ export default withSentry(async (req: Request) => {
       WHERE r.type = 'milestone' AND r.status != 'done' AND r.deleted_at IS NULL
         AND r.start_date IS NULL AND r.end_date IS NULL
         AND p.archived = false
-        AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
     `,
     // The stated status (v143): each project's most recent status update
@@ -186,7 +191,7 @@ export default withSentry(async (req: Request) => {
         AND su.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+            AND ${cond()}
             AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
         )
       ORDER BY su.project_id, su.created_at DESC
@@ -206,7 +211,7 @@ export default withSentry(async (req: Request) => {
         AND r.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+            AND ${cond()}
             AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
         )
       GROUP BY r.project_id
@@ -232,8 +237,7 @@ export default withSentry(async (req: Request) => {
         AND dr.status = 'open'
         AND p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
       ORDER BY dr.created_at ASC
       LIMIT 200
@@ -251,8 +255,7 @@ export default withSentry(async (req: Request) => {
         AND r.status != 'resolved'
         AND p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
       ORDER BY r.created_at ASC
       LIMIT 200
@@ -267,8 +270,7 @@ export default withSentry(async (req: Request) => {
         AND i.status != 'resolved'
         AND p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND (${filterProjectId}::uuid IS NULL OR p.id = ${filterProjectId}::uuid) AND (${filterStage}::text IS NULL OR p.stage = ${filterStage}::text)
       ORDER BY i.created_at DESC
       LIMIT 200

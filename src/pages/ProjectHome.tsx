@@ -24,6 +24,7 @@ import { useAuth } from "../lib/auth-context";
 import { AppSidebar } from "../components/AppSidebar";
 import { STRIP_TABS, groupOf, sectionLabel, hiddenSections, visibleGroups } from "../lib/projectNav";
 import { useConfirm } from "../components/ConfirmDialog";
+import { WhoPicker, ownerPickToBody, type OwnerPick } from "../components/WhoPicker";
 import { RegisterRow, RegisterSummary, RegisterEmpty } from "../components/ui";
 import { StatCards, StatCard, LayerGroup, HowItWorks, TeachEmpty } from "../components/Layered";
 import { daysUntil, lateFlag, expiryFlag } from "../lib/rowFlags";
@@ -1377,6 +1378,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   const [dependsOnPick, setDependsOnPick] = useState("");
   const [title, setTitle] = useState("");
   const [owner, setOwner] = useState("");
+  const [ownerPick, setOwnerPick] = useState<OwnerPick | null>(null);
   const [start, setStart] = useState("");
   const [due, setDue] = useState("");
   const [newStatus, setNewStatus] = useState<Task["status"]>("not_started");
@@ -1399,11 +1401,14 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   const [addingSubtaskFor, setAddingSubtaskFor] = useState<string | null>(null);
   const [subTitle, setSubTitle] = useState("");
   const [subOwner, setSubOwner] = useState("");
+  const [subPick, setSubPick] = useState<OwnerPick | null>(null);
   const [subStart, setSubStart] = useState("");
   const [subDue, setSubDue] = useState("");
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editOwner, setEditOwner] = useState("");
+  const [editPick, setEditPick] = useState<OwnerPick | null>(null);
+  const [editOwnerUserId, setEditOwnerUserId] = useState<string | null>(null);
   const [editStart, setEditStart] = useState("");
   const [editDue, setEditDue] = useState("");
   const [editDescription, setEditDescription] = useState("");
@@ -1480,7 +1485,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     if (!title.trim()) return;
     setError("");
     try {
-      const { task } = await api.createTask(projectId, title.trim(), owner || undefined, due || undefined, undefined, start || undefined, newStatus, undefined, newPhase || undefined, newStakeholder || undefined);
+      const { task } = await api.createTask(projectId, title.trim(), owner || undefined, due || undefined, undefined, start || undefined, newStatus, undefined, newPhase || undefined, newStakeholder || undefined, ownerPick?.kind === "person" ? ownerPick.userId : undefined);
       noteProjectActivity(projectId, "task");
       noteProjectChanged(projectId);
       // v150: the new task joins the list the moment it saves, instead of
@@ -1492,6 +1497,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
       setGroupOpen(groupOfTask({ id: "", title: title.trim(), status: newStatus, owner_name: owner || null, due_date: due || null }), true);
       setTitle("");
       setOwner("");
+      setOwnerPick(null);
       setStart("");
       setDue("");
       setNewStatus("not_started");
@@ -1507,12 +1513,13 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   async function addSubtask(e: React.FormEvent, parentId: string) {
     e.preventDefault();
     if (!subTitle.trim()) return;
-    const { task } = await api.createTask(projectId, subTitle.trim(), subOwner || undefined, subDue || undefined, parentId, subStart || undefined, undefined, undefined, undefined, subStakeholder || undefined);
+    const { task } = await api.createTask(projectId, subTitle.trim(), subOwner || undefined, subDue || undefined, parentId, subStart || undefined, undefined, undefined, undefined, subStakeholder || undefined, subPick?.kind === "person" ? subPick.userId : undefined);
     noteProjectActivity(projectId, "task");
     noteProjectChanged(projectId);
     setTasks((cur) => (cur.some((t) => t.id === task.id) ? cur : [...cur, task]));
     setSubTitle("");
     setSubOwner("");
+    setSubPick(null);
     setSubStart("");
     setSubDue("");
     setSubStakeholder("");
@@ -1538,6 +1545,8 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     setDrawerTaskId(t.id);
     setEditTitle(t.title);
     setEditOwner(t.owner_name || "");
+    setEditOwnerUserId(t.owner_user_id ?? null);
+    setEditPick(null);
     setEditStart((t.start_date || "").slice(0, 10));
     setEditDue((t.due_date || "").slice(0, 10));
     setEditDescription(t.description || "");
@@ -1565,7 +1574,10 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
       // Wave 2 (M5): emptied fields now send an explicit null so the
       // server clears them -- before, they were dropped from the request
       // and the old date/owner/notes silently stayed.
-      title: editTitle.trim(), owner_name: editOwner || null,
+      title: editTitle.trim(),
+      ...(editPick
+        ? { owner_name: ownerPickToBody(editPick).ownerName, owner_user_id: ownerPickToBody(editPick).ownerUserId }
+        : { owner_name: editOwner || null }),
       start_date: editStart || null, due_date: editDue || null,
       description: editDescription || null,
       // Only sent when it changed, like the phase link below.
@@ -1685,7 +1697,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     <div>
       <AddForm className="inline-form inline-form-wide" onSubmit={addTask}>
         <input aria-label="Task title" aria-required="true" placeholder="Task title" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
+        <WhoPicker compact projectId={projectId} currentName={owner || null} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { setOwnerPick(pick); setOwner(pick.kind === "person" ? pick.name : pick.kind === "invited-new" ? pick.email : pick.kind === "text" ? pick.name : ""); }} />
         <span className="datefield">
           <span className="datefield-label" aria-hidden="true">Start</span>
           <DateField title="Start date (optional)" ariaLabel="Start date (optional)" value={start} onChange={setStart} />
@@ -1839,7 +1851,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
                               onSubmit={(e) => addSubtask(e, t.id)}
                             >
                               <input aria-label="Sub-task title" aria-required="true" placeholder="Sub-task title" value={subTitle} onChange={(e) => setSubTitle(e.target.value)} autoFocus />
-                              <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={subOwner} onChange={(e) => setSubOwner(e.target.value)} />
+                              <WhoPicker compact projectId={projectId} currentName={subOwner || null} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { setSubPick(pick); setSubOwner(pick.kind === "person" ? pick.name : pick.kind === "invited-new" ? pick.email : pick.kind === "text" ? pick.name : ""); }} />
                               {stakeholders.length > 0 && (
                                 <select value={subStakeholder} onChange={(e) => setSubStakeholder(e.target.value)} title="Stakeholder or role (optional) -- assign this sub-task to a role or a named stakeholder" aria-label="Stakeholder or role (optional)">
                                   <option value="">No stakeholder</option>
@@ -1928,8 +1940,8 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
             </div>
             <div className="drawer-field-row">
               <div className="drawer-field">
-                <label htmlFor="f-projecthome-1281">Owner</label>
-                <input id="f-projecthome-1281" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} placeholder="Unassigned" />
+                <label>Owner</label>
+                <WhoPicker projectId={projectId} currentName={editOwner || null} currentUserId={editOwnerUserId} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { setEditPick(pick); const body = ownerPickToBody(pick); setEditOwner(body.ownerName || ""); setEditOwnerUserId(body.ownerUserId); }} />
               </div>
               <div className="drawer-field">
                 <label htmlFor="f-projecthome-1285">Status</label>
@@ -7052,7 +7064,12 @@ function TeamTab({ projectId, isOwner, onSetupChange }: { projectId: string; isO
   const confirmDialog = useConfirm();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [owner, setOwner] = useState<{ id: string; email: string } | null>(null);
+  // (Panel C reads the owner from the derived people payload now.)
+  const [projectPeople, setProjectPeople] = useState<import("../lib/api").ProjectPeoplePayload | null>(null);
+  const [wsEmail, setWsEmail] = useState("");
+  const [wsInviteMsg, setWsInviteMsg] = useState("");
+  const [wsInviteError, setWsInviteError] = useState("");
+  const [teamDisplayName, setTeamDisplayName] = useState("");
   const [savingSetup, setSavingSetup] = useState(false);
   const [setupError, setSetupError] = useState("");
   const [members, setMembers] = useState<ProjectMember[]>([]);
@@ -7074,7 +7091,15 @@ function TeamTab({ projectId, isOwner, onSetupChange }: { projectId: string; isO
       api.listTasks(projectId),
       api.getProject(projectId),
     ]);
-    setOwner(owner);
+    // R6 (Panel C): the derived "People on this project" truth list.
+    api.getProjectPeople(projectId).then(async (pp) => {
+      setProjectPeople(pp);
+      if (pp.workspace && pp.viewerIsWorkspaceAdmin) {
+        const team = await api.getPeople(pp.workspace.id).catch(() => null);
+        if (team) setTeamDisplayName(team.workspace.displayName);
+      }
+    }).catch(() => setProjectPeople(null));
+    void owner;
     setMembers(members);
     setWorkload(computeWorkload(tasks));
     setProject(project);
@@ -7151,11 +7176,6 @@ function TeamTab({ projectId, isOwner, onSetupChange }: { projectId: string; isO
     }
   }
 
-  async function toggleReviewer(m: ProjectMember) {
-    await api.setCcbReviewer(projectId, m.id, !m.is_ccb_reviewer);
-    load();
-  }
-
   async function invite(e: React.FormEvent) {
     e.preventDefault();
     if (!email.trim()) return;
@@ -7168,6 +7188,30 @@ function TeamTab({ projectId, isOwner, onSetupChange }: { projectId: string; isO
     } catch (err: any) {
       setError(err.message || "Could not send invite.");
     }
+  }
+
+  async function inviteToWorkspace(e: React.FormEvent) {
+    e.preventDefault();
+    const workspaceId = projectPeople?.workspace?.id ?? projectPeople?.project.workspaceId;
+    if (!workspaceId || !wsEmail.trim()) return;
+    setWsInviteError("");
+    setWsInviteMsg("");
+    try {
+      const result = await api.inviteToWorkspace(workspaceId, wsEmail.trim());
+      const { track } = await import("../lib/analytics");
+      track("teammate_invited", { surface: "workspace" });
+      setWsInviteMsg(result.toast);
+      setWsEmail("");
+      load();
+    } catch (err: any) {
+      setWsInviteError(err.message || "Could not send the invitation.");
+    }
+  }
+
+  async function toggleReviewerRow(row: import("../lib/api").ProjectPeoplePayload["people"][number]) {
+    if (!row.legacyRowId) return;
+    await api.setCcbReviewer(projectId, row.legacyRowId, !row.isCcbReviewer);
+    load();
   }
 
   async function remove(m: ProjectMember, isSelf: boolean) {
@@ -7238,65 +7282,84 @@ function TeamTab({ projectId, isOwner, onSetupChange }: { projectId: string; isO
       )}
 
       <div className="settings-card">
-        <p className="settings-card-label">Members</p>
+        <p className="settings-card-label">People on this project</p>
         <p className="muted" style={{ marginBottom: 16 }}>
-          People with access can see and edit everything in this project. Only the owner can invite or remove members.
+          Everyone who can see and work on this project: your team, plus anyone added to this project only.
         </p>
 
-        {owner && (
-          <div className="member-row">
-            <div className="member-avatar" style={{ background: avatarColor(owner.email) }}>{initials(owner.email)}</div>
-            <div className="member-info">
-              <div className="member-name">{owner.email}{owner.email === user?.email && " (you)"}</div>
-              <div className="member-email">{owner.email}</div>
-            </div>
-            <span className="role-pill">Owner</span>
-          </div>
-        )}
-        {members.map((m) => {
-          const isSelf = m.email === user?.email;
+        {(projectPeople?.people ?? []).map((person) => {
+          const legacy = person.legacyRowId ? members.find((m) => m.id === person.legacyRowId) : undefined;
+          const isSelf = person.userId === user?.id;
           return (
-            <div className="member-row" key={m.id}>
-              <div className="member-avatar" style={{ background: avatarColor(m.email) }}>{initials(m.email)}</div>
+            <div className="member-row" key={person.key}>
+              <div className="member-avatar" style={{ background: avatarColor(person.email ?? person.name) }}>{initials(person.email ?? person.name)}</div>
               <div className="member-info">
-                <div className="member-name">{m.email}{isSelf && " (you)"}</div>
-                <div className="member-email">{m.status === "active" ? "Active" : "Invited · awaiting sign-up"}</div>
+                <div className="member-name">{person.name}{isSelf && " (you)"}</div>
+                <div className="member-email">{person.marker}</div>
               </div>
-              <span className="role-pill">Member</span>
-              {project?.ccb_enabled && (
+              {project?.ccb_enabled && person.legacyRowId && (
                 isOwner ? (
                   <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--slate)", marginLeft: 10, cursor: "pointer" }}>
-                    <input type="checkbox" checked={!!m.is_ccb_reviewer} onChange={() => toggleReviewer(m)} />
+                    <input type="checkbox" checked={person.isCcbReviewer} onChange={() => toggleReviewerRow(person)} />
                     CCB reviewer
                   </label>
-                ) : m.is_ccb_reviewer ? (
+                ) : person.isCcbReviewer ? (
                   <span className="role-pill" style={{ marginLeft: 10 }}>CCB reviewer</span>
                 ) : null
               )}
-              {(isOwner || isSelf) && (
-                <button className="btn-link btn-link-danger" type="button" onClick={() => remove(m, isSelf)} style={{ marginLeft: 10 }}>
+              {legacy && (isOwner || isSelf) && (
+                <button className="btn-link btn-link-danger" type="button" onClick={() => remove(legacy, isSelf)} style={{ marginLeft: 10 }}>
                   {isSelf ? "Leave" : "Remove"}
                 </button>
               )}
             </div>
           );
         })}
-        {members.length === 0 && (
-          <p className="muted" style={{ marginTop: 10 }}>No one else has access yet. Invite a teammate below.</p>
+        {projectPeople && projectPeople.people.length <= 1 && (
+          <p className="muted" style={{ marginTop: 10 }}>No one else has access yet. Invite your team below.</p>
         )}
 
-        {isOwner && (
-          <form className="inline-form" onSubmit={invite} style={{ marginTop: 16, marginBottom: 0 }}>
-            <input aria-label="Teammate email"
+        {projectPeople?.viewerIsWorkspaceAdmin && projectPeople.workspace && (
+          <form className="inline-form" onSubmit={inviteToWorkspace} style={{ marginTop: 16, marginBottom: 0 }}>
+            <input aria-label="Teammate email for your workspace"
               type="email"
               placeholder="teammate@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={wsEmail}
+              onChange={(e) => setWsEmail(e.target.value)}
             />
-            <button className="btn btn-primary">Invite</button>
+            <button className="btn btn-primary">Invite to your workspace</button>
           </form>
         )}
+        {projectPeople?.viewerIsWorkspaceAdmin && projectPeople.workspace && (
+          <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+            They will see only your team's name{teamDisplayName ? ` (${teamDisplayName})` : ""} and your name ({user?.display_name || user?.email}). No project names, nothing from inside your projects.
+          </p>
+        )}
+        {wsInviteMsg && <p style={{ color: "var(--success)", fontSize: 13, marginTop: 6 }}>{wsInviteMsg}</p>}
+        {wsInviteError && <p className="muted" style={{ color: "var(--red)", marginTop: 8 }}>{wsInviteError}</p>}
+
+        {isOwner && (
+          <>
+            <form className="inline-form" onSubmit={invite} style={{ marginTop: 16, marginBottom: 0 }}>
+              <input aria-label="Teammate email"
+                type="email"
+                placeholder="teammate@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <button className="btn">Add to this project only</button>
+            </form>
+            <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+              They're added to this project right away, as today — no invitation step.
+            </p>
+          </>
+        )}
         {error && <p className="muted" style={{ color: "var(--red)", marginTop: 8 }}>{error}</p>}
+        {projectPeople?.workspace && (
+          <p style={{ marginTop: 14, marginBottom: 0 }}>
+            <a href={`/app/people?workspaceId=${projectPeople.workspace.id}`}>Manage your team in People →</a>
+          </p>
+        )}
       </div>
 
       <div className="settings-card">

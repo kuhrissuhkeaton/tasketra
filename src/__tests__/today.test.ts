@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  addDays, bucketTasks, closedToday, daysLate, greeting, isAfterHours, isMineOrUnassigned, localDateKey, pickJumpProject, startHere, weekendMode, wrapUpNote,
+  addDays, bucketTasks, closedToday, daysLate, greeting, isAfterHours, isMineOrUnassigned, isMineResolved, localDateKey, pickJumpProject, startHere, weekendMode, wrapUpNote,
   type TodayTask,
 } from "../lib/today";
 
@@ -37,6 +37,21 @@ describe("isMineOrUnassigned", () => {
   it("with no display name, only email forms match", () => {
     expect(isMineOrUnassigned({ owner_name: "karissa" }, { email: "karissa@example.com" })).toBe(true);
     expect(isMineOrUnassigned({ owner_name: "Karissa Keaton" }, { email: "karissa@example.com" })).toBe(false);
+  });
+});
+
+describe("isMineResolved (R6 §2.8)", () => {
+  const me = { id: "u-me", email: "karissa@example.com", display_name: "Karissa Keaton" };
+  it("legacy resolution delegates to the string match, unassigned merge included", () => {
+    expect(isMineResolved({ owner_name: "Karissa Keaton", owner_user_id: null }, me, "legacy")).toBe(true);
+    expect(isMineResolved({ owner_name: null, owner_user_id: null }, me, "legacy")).toBe(true);
+    expect(isMineResolved({ owner_name: "Sam", owner_user_id: "u-other" }, me, "legacy")).toBe(false);
+  });
+  it("member_first is an exact id match — text naming me no longer counts, and unassigned no longer merges", () => {
+    expect(isMineResolved({ owner_name: "Whoever", owner_user_id: "u-me" }, me, "member_first")).toBe(true);
+    expect(isMineResolved({ owner_name: "Karissa Keaton", owner_user_id: null }, me, "member_first")).toBe(false);
+    expect(isMineResolved({ owner_name: null, owner_user_id: null }, me, "member_first")).toBe(false);
+    expect(isMineResolved({ owner_name: "Karissa Keaton", owner_user_id: "u-other" }, me, "member_first")).toBe(false);
   });
 });
 

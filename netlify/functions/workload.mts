@@ -3,7 +3,10 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { gatherHealthInputs } from "../lib/healthInputs.ts";
+import { getOwnerResolution } from "../lib/flags.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { getAccessMode } from "../lib/flags.ts";
+import { projectAccessCondition } from "../lib/ownership.ts";
 
 // Read-only. The one call the Workload page needs: every open leaf task on
 // every project the signed-in user can see (owned or an active member of --
@@ -14,10 +17,13 @@ import { withSentry } from "../lib/sentry.ts";
 // like /api/my-today, so the server never re-derives a day from a timestamp.
 //
 // Two deliberate choices, both pinned by the v147 spec:
-// - A task's "owner" is the free-text owner_name the task already carries
-//   (trimmed), falling back to the linked stakeholder's name, falling back
-//   to "Unassigned". Tasketra has no account-level assignee; inventing one
-//   here would misstate who the work belongs to.
+// - A task's "owner" is resolved by the shared order (R6 §2.8): under
+//   the legacy resolution, the free-text owner_name the task carries
+//   (trimmed), falling back to the linked stakeholder's name, falling
+//   back to "Unassigned" (the v147 spec). Under member_first, a real
+//   member reference (owner_user_id) resolves first. Tasketra invented
+//   no assignee the data didn't have; R6's picker is what creates the
+//   member references the new order reads.
 // - The milestone window is anchored server-side: windowStart is the Sunday
 //   of the current week in UTC, and the window runs 28 days (through the
 //   Saturday of the fourth week). The client anchors its week columns on
@@ -62,7 +68,22 @@ export default withSentry(async (req: Request) => {
   if (req.method !== "GET") return json({ error: "Method not allowed" }, { status: 405 });
 
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
   const { start: windowStart, end: windowEnd } = currentWindow();
+
+  // R6 (§2.8): the owner resolution order, behind owner_resolution.
+  // Legacy keeps today's exact order (typed text → stakeholder →
+  // Unassigned). member_first resolves the member reference first —
+  // display name from the user row — then the stakeholder, then the
+  // typed text, then Unassigned (plan §1.6 step 6).
+  const resolution = await getOwnerResolution(database);
+  const ownerExpr = resolution === "member_first"
+    ? database.sql`COALESCE(NULLIF(btrim(u.display_name), ''), u.email, s.name, NULLIF(btrim(t.owner_name), ''), 'Unassigned')`
+    : database.sql`COALESCE(NULLIF(btrim(t.owner_name), ''), s.name, 'Unassigned')`;
 
   const [
     projects,
@@ -74,27 +95,27 @@ export default withSentry(async (req: Request) => {
       FROM projects p
       WHERE p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
     `,
     // The grid's raw material: open leaf tasks only (a parent task's due
     // date is a rollup, not a deadline -- the my-calendar leaf rule). The
     // owner fallback is resolved in SQL so the client never has to know
-    // the order: trimmed owner_name, then the stakeholder's name, then the
-    // literal "Unassigned".
+    // the order: ownerExpr above carries it (legacy: trimmed owner_name,
+    // then the stakeholder's name, then the literal "Unassigned";
+    // member_first puts the member reference first, §2.8).
     database.sql`
-      SELECT COALESCE(NULLIF(btrim(t.owner_name), ''), s.name, 'Unassigned') AS owner,
+      SELECT ${ownerExpr} AS owner,
              to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
              t.project_id, p.name AS project_name
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
       LEFT JOIN stakeholders s ON s.id = t.stakeholder_id
+      LEFT JOIN users u ON u.id = t.owner_user_id
       WHERE t.deleted_at IS NULL
         AND t.status != 'done'
         AND p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
       ORDER BY owner, t.due_date NULLS LAST, t.title
       LIMIT ${TASK_LIMIT}
@@ -114,8 +135,7 @@ export default withSentry(async (req: Request) => {
         AND ri.start_date <= ${windowEnd}::date
         AND p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
       ORDER BY ri.start_date, ri.title
     `,
   ]);

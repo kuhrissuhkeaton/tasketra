@@ -75,12 +75,34 @@ export default withSentry(async (req: Request) => {
   // A founding spot is NOT given here. It is awarded when the person confirms
   // their email (see markEmailVerified), so an address nobody can read, or a
   // typo, can never hold one.
+  //
+  // R6 (§2.6): signup provisioning rides in the SAME statement — the new
+  // account's workspace (name NULL; surfaces fall back to "{name}'s
+  // team") and its creator membership (admin, active, joined now). The
+  // driver gives no transaction across separate queries, so the three
+  // inserts are one statement's CTEs: either the whole provisioning
+  // lands or the signup fails — no half-provisioned accounts, and the
+  // one-workspace-per-user invariant holds from birth, not by repair.
   let user: { id: string; email: string; session_version: number };
   try {
     [user] = await database.sql`
-      INSERT INTO users (email, email_canonical, password_hash, referred_by, terms_accepted_at, timezone)
-      VALUES (${email}, ${canonical}, ${passwordHash}, ${referredBy}, ${acceptedTerms ? new Date().toISOString() : null}, ${timezone})
-      RETURNING id, email, session_version
+      WITH new_user AS (
+        INSERT INTO users (email, email_canonical, password_hash, referred_by, terms_accepted_at, timezone)
+        VALUES (${email}, ${canonical}, ${passwordHash}, ${referredBy}, ${acceptedTerms ? new Date().toISOString() : null}, ${timezone})
+        RETURNING id, email, session_version
+      ),
+      new_workspace AS (
+        INSERT INTO workspaces (created_by)
+        SELECT id FROM new_user
+        RETURNING id
+      ),
+      new_membership AS (
+        INSERT INTO workspace_members (workspace_id, user_id, role, status, joined_at)
+        SELECT w.id, u.id, 'admin', 'active', now()
+        FROM new_workspace w CROSS JOIN new_user u
+        RETURNING id
+      )
+      SELECT id, email, session_version FROM new_user
     `;
   } catch (err: any) {
     // Two sign-ups for the same mailbox at the same instant: the unique index

@@ -16,7 +16,7 @@ import {
   daysLate,
   greeting,
   isAfterHours,
-  isMineOrUnassigned,
+  isMineResolved,
   pickJumpProject,
   startHere,
   weekendMode,
@@ -70,13 +70,14 @@ export default function Today() {
   useEffect(() => { load(); }, [load]);
 
   const viewer = useMemo(
-    () => ({ email: user?.email ?? "", display_name: user?.display_name ?? null }),
-    [user?.email, user?.display_name],
+    () => ({ id: user?.id ?? null, email: user?.email ?? "", display_name: user?.display_name ?? null }),
+    [user?.id, user?.email, user?.display_name],
   );
+  const resolution = data?.owner_resolution ?? "legacy";
 
   const visible = useMemo(
-    () => (mine ? tasks.filter((t) => isMineOrUnassigned(t, viewer)) : tasks),
-    [tasks, mine, viewer],
+    () => (mine ? tasks.filter((t) => isMineResolved(t, viewer, resolution)) : tasks),
+    [tasks, mine, viewer, resolution],
   );
   const buckets = useMemo(() => bucketTasks(visible, todayKey), [visible, todayKey]);
   const focus = startHere(buckets);

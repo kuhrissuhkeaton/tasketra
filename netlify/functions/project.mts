@@ -2,7 +2,8 @@ import type { Config } from "@netlify/functions";
 import crypto from "node:crypto";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { isProjectOwner } from "../lib/ownership.ts";
+import { isProjectManager, projectAccessCondition } from "../lib/ownership.ts";
+import { getAccessMode } from "../lib/flags.ts";
 import { json } from "../lib/http.ts";
 import { logActivity } from "../lib/activity.ts";
 import { withSentry } from "../lib/sentry.ts";
@@ -16,6 +17,11 @@ export default withSentry(async (req: Request) => {
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
 
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
 
   if (req.method === "GET") {
     const url = new URL(req.url);
@@ -36,8 +42,7 @@ export default withSentry(async (req: Request) => {
           + (SELECT count(*)::int FROM documents d WHERE d.project_id = p.id AND d.deleted_at IS NULL)) AS content_count
       FROM projects p
       WHERE p.id = ${id}
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
     `;
     if (!project) return json({ error: "Not found" }, { status: 404 });
     return json({ project });
@@ -47,7 +52,7 @@ export default withSentry(async (req: Request) => {
     const body = await req.json().catch(() => null) as any;
     const id = body?.id;
     if (!id) return json({ error: "id is required" }, { status: 400 });
-    if (!(await isProjectOwner(userId, id))) return json({ error: "Not found" }, { status: 404 });
+    if (!(await isProjectManager(userId, id))) return json({ error: "Not found" }, { status: 404 });
 
     if (body.restore) {
       await database.sql`UPDATE projects SET archived = false, deleted_at = NULL WHERE id = ${id}`;
@@ -217,7 +222,7 @@ export default withSentry(async (req: Request) => {
     const url = new URL(req.url);
     const id = url.searchParams.get("id");
     if (!id) return json({ error: "id required" }, { status: 400 });
-    if (!(await isProjectOwner(userId, id))) return json({ error: "Not found" }, { status: 404 });
+    if (!(await isProjectManager(userId, id))) return json({ error: "Not found" }, { status: 404 });
 
     const [existing] = await database.sql`SELECT name FROM projects WHERE id = ${id}`;
     await database.sql`UPDATE projects SET archived = true, deleted_at = now() WHERE id = ${id}`;

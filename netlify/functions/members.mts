@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
+import { hasProjectAccess, isProjectManager, isProjectOwner } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { logActivity } from "../lib/activity.ts";
 import { sendEmail } from "../lib/notify.ts";
@@ -39,7 +39,7 @@ export default withSentry(async (req: Request) => {
     const projectId = body?.projectId;
     if (!id || !projectId) return json({ error: "id and projectId required" }, { status: 400 });
     if (typeof body?.isCcbReviewer !== "boolean") return json({ error: "isCcbReviewer (boolean) is required" }, { status: 400 });
-    if (!(await isProjectOwner(userId, projectId))) return json({ error: "Not authorized" }, { status: 403 });
+    if (!(await isProjectManager(userId, projectId))) return json({ error: "Not authorized" }, { status: 403 });
 
     const [member] = await database.sql`
       UPDATE project_members SET is_ccb_reviewer = ${body.isCcbReviewer}
@@ -128,7 +128,7 @@ export default withSentry(async (req: Request) => {
     const [member] = await database.sql`SELECT * FROM project_members WHERE id = ${id} AND project_id = ${projectId}`;
     if (!member) return json({ error: "Not found" }, { status: 404 });
 
-    const isOwner = await isProjectOwner(userId, projectId);
+    const isOwner = await isProjectManager(userId, projectId);
     const isSelf = member.user_id === userId;
     if (!isOwner && !isSelf) return json({ error: "Not authorized" }, { status: 403 });
 

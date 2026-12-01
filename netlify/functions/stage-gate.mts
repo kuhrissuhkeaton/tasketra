@@ -2,7 +2,7 @@ import type { Config } from "@netlify/functions";
 import crypto from "node:crypto";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
+import { hasProjectAccess, isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { logActivity } from "../lib/activity.ts";
 import { withSentry } from "../lib/sentry.ts";
@@ -64,7 +64,7 @@ export default withSentry(async (req: Request) => {
     if (!isStage(body?.from) || !isStage(body?.to) || body.from === body.to) {
       return json({ error: "from and to must be two different stages." }, { status: 400 });
     }
-    if (!(await isProjectOwner(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    if (!(await isProjectManager(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const [project] = await database.sql`SELECT name, charter FROM projects WHERE id = ${projectId}`;
     if (!project) return json({ error: "Not found" }, { status: 404 });

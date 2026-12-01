@@ -6,6 +6,7 @@ import { avatarColor, initials } from "../lib/avatar";
 import { PageHeader, SoftCard } from "../components/ui";
 import { DeleteAccountCard } from "../components/DeleteAccountCard";
 import { ConnectAiCard } from "../components/ConnectAiCard";
+import { TeamCard } from "../components/TeamCard";
 import { readStoredTheme, setTheme, type Theme } from "../lib/theme";
 import { readDensity, writeDensity, type Density } from "../lib/density";
 import { useDelight } from "../lib/delight";
@@ -304,6 +305,8 @@ export default function Account() {
             </>
           )}
         </SoftCard>
+
+        <TeamCard />
 
         <ConnectAiCard />
 

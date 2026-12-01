@@ -33,6 +33,8 @@ const WhatsNew = lazy(() => import("./pages/WhatsNew"));
 const Billing = lazy(() => import("./pages/Billing"));
 const Checkout = lazy(() => import("./pages/Checkout"));
 const Account = lazy(() => import("./pages/Account"));
+const People = lazy(() => import("./pages/People"));
+const InvitePublic = lazy(() => import("./pages/InvitePublic"));
 const Founding = lazy(() => import("./pages/Founding"));
 const MyActivity = lazy(() => import("./pages/MyActivity"));
 const AdminWaitlist = lazy(() => import("./pages/AdminWaitlist"));
@@ -114,6 +116,8 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/invite/:token" element={<InvitePublic />} />
+            <Route path="/invite" element={<InvitePublic />} />
             <Route path="/app" element={<Protected><Today /></Protected>} />
             <Route path="/app/projects" element={<Protected><Dashboard /></Protected>} />
             <Route path="/app/dashboard" element={<Navigate to="/app/projects?view=dashboard" replace />} />
@@ -127,6 +131,7 @@ export default function App() {
             <Route path="/app/billing" element={<Protected><Billing /></Protected>} />
             <Route path="/app/billing/checkout" element={<Protected><Checkout /></Protected>} />
             <Route path="/app/account" element={<Protected><Account /></Protected>} />
+            <Route path="/app/people" element={<Protected><People /></Protected>} />
             <Route path="/app/founding" element={<Protected><Founding /></Protected>} />
             <Route path="/app/activity" element={<Protected><MyActivity /></Protected>} />
             <Route path="/admin/waitlist" element={<AdminProtected><AdminWaitlist /></AdminProtected>} />

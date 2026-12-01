@@ -40,9 +40,11 @@ export function DeleteAccountCard({
     <section className="tw-card ui-narrow billing-card danger-card">
       <h2 className="ui-card-title">Delete your account</h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        This permanently deletes your account, the projects you own, and everything in them (tasks, documents,
-        budgets and so on). It can't be undone. If you have a paid subscription, cancel it from Billing first. If other
-        people are on a project you own, remove them first.
+        This permanently deletes your account and the workspace you own, including its projects and everything in
+        them (tasks, documents, budgets and so on). It can't be undone. If you have a paid subscription, cancel it
+        from Billing first — deletion is paused while a subscription is active. If other people are members of your
+        workspace, deletion is paused until you transfer ownership to another Admin or remove the members. Your
+        memberships in other people's workspaces simply end.
       </p>
       {!open ? (
         <button type="button" className="btn" onClick={() => setOpen(true)}>Delete my account...</button>

@@ -109,3 +109,37 @@ export type ApiTokenAuthRow = {
 export type IdRow = {
   id: string;
 };
+
+/** R6 (the §5.5 note above, discharged): the workspace tables' row types
+ *  land with the release that reads them. Covers exactly the columns the
+ *  R6 queries select.
+ *  workspaces.ts getWorkspaceRow: the workspace joined to its creator. */
+export type WorkspaceRow = {
+  id: string;
+  name: string | null;
+  created_by: string;
+  created_at: string;
+  creator_display_name: string | null;
+  creator_email: string;
+};
+
+/** workspace_members, as the invite lifecycle reads a full row
+ *  (workspaces.ts resend / token lookup). */
+export type WorkspaceMemberRow = {
+  id: string;
+  workspace_id: string;
+  user_id: string | null;
+  invited_email: string | null;
+  role: string;
+  status: string;
+  invite_token_hash: string | null;
+  invited_by: string | null;
+  invited_at: string;
+  joined_at: string | null;
+  deleted_at: string | null;
+};
+
+/** feature_flags (flags.ts): SELECT value FROM feature_flags WHERE key = ? */
+export type FeatureFlagRow = {
+  value: string;
+};

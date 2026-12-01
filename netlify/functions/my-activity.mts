@@ -3,6 +3,8 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { getAccessMode } from "../lib/flags.ts";
+import { projectAccessCondition } from "../lib/ownership.ts";
 
 // "My activity": the signed-in user's own actions across their projects, newest
 // first. Only projects they still own or belong to are included. Entries from
@@ -13,15 +15,17 @@ export default withSentry(async (req: Request) => {
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
 
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
   const rows = await database.sql`
     SELECT a.id, a.project_id, p.name AS project_name, a.entity_type, a.entity_title, a.action, a.summary, a.created_at
     FROM activity_log a
     JOIN projects p ON p.id = a.project_id
     WHERE a.actor_id = ${userId}
-      AND (
-        p.owner_id = ${userId}
-        OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${userId} AND m.status = 'active')
-      )
+      AND ${cond()}
     ORDER BY a.created_at DESC
     LIMIT 200
   `;

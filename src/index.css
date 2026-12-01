@@ -1202,6 +1202,25 @@ a.dash-list-title:hover { text-decoration: underline; }
 .avatar-stack .member-avatar { border: 2px solid var(--panel); margin-left: -8px; }
 .avatar-stack .member-avatar:first-child { margin-left: 0; }
 
+/* --- Who? picker (R6) --- */
+.who-picker-pop {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-md, 0 8px 30px rgba(0,0,0,0.18)); padding: 10px;
+  max-height: 70vh; overflow-y: auto;
+}
+.who-picker-title { font-size: 13px; font-weight: 700; color: var(--navy); margin: 2px 4px 8px; }
+.who-picker-section {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--slate); margin: 12px 4px 6px;
+}
+.who-picker-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: none; border: none; border-radius: 8px; padding: 7px 6px;
+  font-size: 14px; color: var(--ink); cursor: pointer;
+}
+.who-picker-row:hover { background: var(--cream); }
+.who-picker-invite, .who-picker-other { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 2px; }
+
 /* --- Billing --- */
 .billing-card {
   padding: 20px 24px;

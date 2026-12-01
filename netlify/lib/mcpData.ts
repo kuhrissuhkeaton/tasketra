@@ -8,7 +8,8 @@
 
 import { buildSnapshot } from "./snapshotData.ts";
 import { gatherHealthInputs } from "./healthInputs.ts";
-import { hasProjectAccess } from "./ownership.ts";
+import { hasProjectAccess, projectAccessCondition } from "./ownership.ts";
+import { getAccessMode } from "./flags.ts";
 
 /** Date columns arrive as Date objects from the driver. Normalize to a
  *  YYYY-MM-DD key (same helper as snapshotData). */
@@ -40,14 +41,15 @@ export async function projectOrThrow(database: any, userId: string, projectId: u
 }
 
 export async function mcpListProjects(database: any, userId: string) {
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
   const projects = await database.sql`
     SELECT p.id, p.name, p.stage, p.created_at,
       (SELECT count(*)::int FROM decision_requests dr WHERE dr.project_id = p.id AND dr.status = 'open' AND dr.deleted_at IS NULL) AS open_decisions,
       (SELECT count(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < now()::date AND t.deleted_at IS NULL) AS overdue_tasks
     FROM projects p
     WHERE p.archived = false
-      AND (p.owner_id = ${userId}
-        OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+      AND ${cond()}
     ORDER BY p.created_at DESC
   `;
   return {
@@ -107,6 +109,8 @@ export async function mcpListTasks(database: any, userId: string, args: any) {
 }
 
 export async function mcpGetDecisionsWaiting(database: any, userId: string) {
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
   const rows = await database.sql`
     SELECT dr.id, dr.title, dr.context, dr.deadline, dr.created_at,
            p.id AS project_id, p.name AS project_name, s.name AS owner_name
@@ -114,8 +118,7 @@ export async function mcpGetDecisionsWaiting(database: any, userId: string) {
     JOIN projects p ON p.id = dr.project_id
     LEFT JOIN stakeholders s ON s.id = dr.owner_stakeholder_id
     WHERE dr.status = 'open' AND dr.deleted_at IS NULL AND p.archived = false
-      AND (p.owner_id = ${userId}
-        OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+      AND ${cond()}
     ORDER BY dr.deadline NULLS LAST, dr.created_at
     LIMIT 100
   `;
@@ -166,6 +169,8 @@ export async function mcpListRisks(database: any, userId: string, args: any) {
 }
 
 export async function mcpGetToday(database: any, userId: string) {
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
   const today = new Date().toISOString().slice(0, 10);
   const [openTasks, recentlyDone] = await Promise.all([
     database.sql`
@@ -176,8 +181,7 @@ export async function mcpGetToday(database: any, userId: string) {
       WHERE t.deleted_at IS NULL
         AND t.status != 'done'
         AND p.archived = false
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
       ORDER BY t.due_date NULLS LAST, t.created_at
       LIMIT 400
@@ -189,8 +193,7 @@ export async function mcpGetToday(database: any, userId: string) {
         AND t.status = 'done'
         AND t.updated_at >= now() - interval '2 days'
         AND p.archived = false
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
       LIMIT 100
     `,
   ]);

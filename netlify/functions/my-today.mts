@@ -3,6 +3,8 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { getAccessMode, getOwnerResolution } from "../lib/flags.ts";
+import { projectAccessCondition } from "../lib/ownership.ts";
 
 // Read-only. The one call the Today screen needs: the open tasks across every
 // project the signed-in user can see (owned, or an active member of -- the
@@ -27,18 +29,22 @@ export default withSentry(async (req: Request) => {
   if (req.method !== "GET") return json({ error: "Method not allowed" }, { status: 405 });
 
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
 
   const [openTasks, recentlyDone] = await Promise.all([
     database.sql`
-      SELECT t.id, t.title, t.status, t.owner_name, t.due_date, t.start_date, t.project_id,
+      SELECT t.id, t.title, t.status, t.owner_name, t.owner_user_id, t.due_date, t.start_date, t.project_id,
              p.name AS project_name, p.stage AS project_stage
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
       WHERE t.deleted_at IS NULL
         AND t.status != 'done'
         AND p.archived = false
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
         AND t.id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
       ORDER BY t.due_date NULLS LAST, t.created_at
       LIMIT ${OPEN_LIMIT}
@@ -51,8 +57,7 @@ export default withSentry(async (req: Request) => {
         AND t.status = 'done'
         AND t.updated_at >= now() - interval '2 days'
         AND p.archived = false
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
       ORDER BY t.updated_at DESC
       LIMIT ${DONE_LIMIT}
     `,
@@ -64,6 +69,9 @@ export default withSentry(async (req: Request) => {
       title: t.title,
       status: t.status,
       owner_name: t.owner_name,
+      // R6 (§2.8): the member reference rides along so the client can
+      // resolve "mine" exactly under member_first.
+      owner_user_id: t.owner_user_id ?? null,
       due_date: t.due_date ? String(t.due_date).slice(0, 10) : null,
       // R4 (plan §3.4 S1): payload parity — wherever due_date goes,
       // start_date goes too, so Today can honour the start-date contract.
@@ -74,6 +82,8 @@ export default withSentry(async (req: Request) => {
     })),
     recentlyDone: (recentlyDone as any[]).map((t) => ({ id: t.id, updated_at: t.updated_at })),
     truncated: (openTasks as any[]).length >= OPEN_LIMIT,
+    // R6 (§2.8): which owner resolution the client applies to this payload.
+    owner_resolution: await getOwnerResolution(database),
   });
 });
 

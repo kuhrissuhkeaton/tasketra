@@ -14,9 +14,11 @@ describe("my-today endpoint", () => {
     expect(src).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/);
   });
   it("scopes every query to projects the user owns or is an active member of", () => {
-    const scopes = src.match(/p\.owner_id = \$\{userId\}/g) ?? [];
-    expect(scopes.length).toBe(2);
-    expect(src.match(/pm\.status = 'active'/g)?.length).toBe(2);
+    // R6: the owner-or-member scoping lives in ownership.ts's shared
+    // projectAccessCondition fragment (the idiom-2 rewrite); both of
+    // my-today's queries must embed it, flag-dispatched per request.
+    expect(src).toContain("projectAccessCondition");
+    expect(src.match(/\$\{cond\(\)\}/g)?.length).toBe(2);
     expect(src).toContain("p.archived = false");
     expect(src).toContain("t.deleted_at IS NULL");
   });

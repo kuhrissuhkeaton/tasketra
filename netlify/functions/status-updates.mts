@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
+import { hasProjectAccess, isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
 import { withSentry } from "../lib/sentry.ts";
@@ -71,7 +71,7 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Not found" }, { status: 404 });
     }
     const isAuthor = existing.author_user_id !== null && existing.author_user_id === userId;
-    if (!isAuthor && !(await isProjectOwner(userId, existing.project_id))) {
+    if (!isAuthor && !(await isProjectManager(userId, existing.project_id))) {
       return json({ error: "Only the person who posted this check-in, or the project owner, can change it." }, { status: 403 });
     }
 

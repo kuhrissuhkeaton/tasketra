@@ -7,6 +7,8 @@ export type TodayTask = {
   title: string;
   status: "not_started" | "in_progress" | "blocked" | "done";
   owner_name: string | null;
+  // R6: the member reference, when the owner is a real person.
+  owner_user_id?: string | null;
   due_date: string | null; // YYYY-MM-DD
   start_date?: string | null; // YYYY-MM-DD (R4: payload parity with due_date)
   project_id: string;
@@ -42,6 +44,25 @@ const norm = (s: string) => s.trim().toLowerCase();
  * viewer's when it has no owner, or the owner matches their display name, their
  * full email, or the part of their email before the @.
  */
+/**
+ * R6 (§2.8): the shared "mine" resolver. Under the legacy resolution the
+ * string-matching above is the rule. Under member_first, "mine" is exact
+ * — owner_user_id IS the viewer — and the silent unassigned merge
+ * retires: a task whose text names you but was never matched to you no
+ * longer counts as yours, and unassigned work no longer folds into the
+ * Mine view. The mapping preview in People is the remedy for the text.
+ */
+export function isMineResolved(
+  task: Pick<TodayTask, "owner_name" | "owner_user_id">,
+  user: { id?: string | null; email: string; display_name?: string | null },
+  resolution: "legacy" | "member_first",
+): boolean {
+  if (resolution === "member_first") {
+    return !!user.id && task.owner_user_id != null && task.owner_user_id === user.id;
+  }
+  return isMineOrUnassigned(task, user);
+}
+
 export function isMineOrUnassigned(task: Pick<TodayTask, "owner_name">, user: { email: string; display_name?: string | null }): boolean {
   const owner = (task.owner_name ?? "").trim();
   if (!owner) return true;

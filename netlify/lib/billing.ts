@@ -16,6 +16,11 @@ import type { ProjectCountRow, StorageTotalRow, SubscriptionStatusRow, UserFound
 
 export const FREE_PROJECT_LIMIT = 3;
 export const MEMBER_LIMIT_PER_PROJECT = 25;
+// R6 (§4.7): the cap's unit moves to the workspace — copy and enforcement
+// move together in this release. The level stays 25; the legacy
+// per-project cap above stays exactly as it is for the legacy
+// per-project invite path, which survives Step 1.
+export const MEMBER_LIMIT_PER_WORKSPACE = 25;
 
 // "past_due" = a renewal payment failed. Pro access continues for a grace
 // period while Stripe retries the card and the customer is asked to fix it;

@@ -2,7 +2,7 @@ import type { Config } from "@netlify/functions";
 import crypto from "node:crypto";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { isProjectOwner } from "../lib/ownership.ts";
+import { isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { isShareKind } from "../lib/shareLinks.ts";
@@ -35,7 +35,7 @@ export default withSentry(async (req: Request) => {
   }
   if (!projectId) return json({ error: "projectId required" }, { status: 400 });
   if (!isShareKind(kind)) return json({ error: "Unknown document kind." }, { status: 400 });
-  if (!(await isProjectOwner(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+  if (!(await isProjectManager(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
   const active = async () => {
     const [row] = await database.sql`

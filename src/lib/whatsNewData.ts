@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v183",
+    date: "Nov 30, 2026",
+    title: "Your team gets a workspace: invite once, assign to real people.",
+    body: "Until now, sharing in Tasketra was project by project, and a task's owner was a name you typed — which meant the app often couldn't tell that the name on a task and the person signed in were the same human. That changes with this update. Every account now has a workspace: the home for your projects and your team. Invite someone once, from the new People page, and they're a member of your workspace — no more adding the same person to every project. Invitations are real invitations now: the person gets an email showing only your team name and your name, and they choose to accept or decline. A task's Owner is now a picker of real people, so 'my work' finally means the same thing on Today, in Tasks, and on Workload. Two honest notes. If a task's owner was typed as text and never matched to a person, it now shows as unassigned with its text kept, rather than being guessed as yours — your workspace Admin can match those names properly in People, under 'Task owners to sort out', and nothing typed was ever deleted. And the team limit is now stated the way it always worked in practice: up to 25 members in your workspace, on both plans. Our Privacy Policy and Terms have been updated for teams, in the same release.",
+  },
+  {
     version: "v181",
     date: "Nov 30, 2026",
     title: "More mistakes you can fix: decisions, key results, and task dates.",

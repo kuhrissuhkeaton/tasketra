@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess, isProjectOwner } from "../lib/ownership.ts";
+import { hasProjectAccess, isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { logActivity, type EntityType } from "../lib/activity.ts";
 import { EXAMPLE_MANIFEST } from "../lib/exampleData.ts";
@@ -136,7 +136,7 @@ export default withSentry(async (req: Request) => {
     const projectId = body?.projectId;
     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
     // Removing content is an owner-level action, like deleting the project.
-    if (!(await isProjectOwner(userId, projectId))) return json({ error: "Only the project owner can clear example data" }, { status: 403 });
+    if (!(await isProjectManager(userId, projectId))) return json({ error: "Only the project owner or a workspace Admin can clear example data" }, { status: 403 });
     const rows = await findExampleRows(database, projectId);
     if (!rows) return json({ error: "Not found" }, { status: 404 });
 

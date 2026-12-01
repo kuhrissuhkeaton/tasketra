@@ -8,31 +8,19 @@ import { db } from "../../lib/db.ts";
 import { deleteAccount } from "../../lib/accountRemoval.ts";
 import adminAccountsHandler from "../admin-accounts.mts";
 
-// R5 guardrails (R5-PACKAGE §6):
-//  1. The dual-shape fence: in R5 the workspace tables are written ONLY
-//     by the migration and the backfill script, and read ONLY by the
-//     backfill and the widening-report script. No application code —
-//     functions, lib, or client — may reference `workspaces` or
-//     `workspace_members` yet; R6 is where reading them becomes legal.
-//     This test greps the tree so the fence is a test, not a hope.
-//     (The fence is on the two table names, per the package. A column
-//     name fence would false-positive: admin_project_views.owner_user_id
-//     predates R5 and is a different column entirely.)
-//     Two allowlisted exceptions, named rather than silently ignored:
-//     · netlify/lib/rows.ts carries a prose comment from the R1 typed-
-//       layer work noting that these tables "do not exist until the R5
-//       migration" — a comment, not a query.
-//     · netlify/lib/accountRemoval.ts MUST reference the tables, to
-//       delete from them: the repo's schema guard (admin-accounts
-//       suite) requires every no-action FK to users to be handled by
-//       the removal code, and workspaces.created_by is one. Its
-//       references are confined to that duty — the HANDLED list entry,
-//       comments, and the single DELETE statement. It never SELECTs
-//       from the workspace tables; account removal is a write-down
-//       path, not an access reader. If a future change needs more than
-//       that from this file, the fence should fail until the package
-//       for that change says otherwise.
-//  2. Plan test T-W5-4: a workspace admin gains NOTHING on admin-*
+// R5 guardrails, evolved for R6 (R6-PACKAGE §1.4/§3):
+//  1. The fence, replaced — not deleted. In R5 nothing outside the
+//     migration/backfill/report could reference the workspace tables.
+//     R6 is the release that reads them, so the fence becomes an
+//     ALLOWLIST of the named R6 modules: any other application file
+//     referencing `workspaces` or `workspace_members` fails here until
+//     a package names it. The point stands as it did in R5 — workspace
+//     reads happen in the V2 layer, not wherever a query felt like it.
+//  2. The idiom guardrail (R6-PACKAGE §6): the hand-copied
+//     owner-OR-member EXISTS shape may survive ONLY inside
+//     ownership.ts, where the legacy branch and the shared V2 fragment
+//     live. Every idiom-2 site embeds the fragment instead.
+//  3. Plan test T-W5-4: a workspace admin gains NOTHING on admin-*
 //     surfaces. Platform admin stays the ADMIN_EMAIL gate
 //     (adminGate.getStrictAdmin, fail-closed), entirely independent of
 //     workspace roles.
@@ -49,8 +37,26 @@ function* walk(dir: string): Generator<string> {
   }
 }
 
-describe("R5 guardrail: the workspace dual-shape fence", () => {
-  it("no application file references workspaces / workspace_members (rows.ts comment allowlisted)", () => {
+describe("R6 guardrail: the workspace allowlist fence", () => {
+  // The named R6 modules permitted to reference the workspace tables,
+  // each with its reason (R6-PACKAGE §3, step R6-1). A new reference
+  // anywhere else fails this test until a package names the module.
+  const ALLOWLIST: Record<string, string> = {
+    "netlify/lib/rows.ts": "the typed layer: workspace row types + prose (R1/R6)",
+    "netlify/lib/ownership.ts": "the V2 access layer: helpers + the shared aggregation fragment",
+    "netlify/lib/workspaces.ts": "the workspace domain: invites, membership lifecycle, People payloads",
+    "netlify/lib/ownerMapping.ts": "the §1.5 owner mapping: classifier, confirm/undo, the R1 automation",
+    "netlify/lib/accountRemoval.ts": "account removal: the workspaces.created_by duty + SR-5.2's three cases",
+    "netlify/lib/emailVerification.ts": "verification links invited workspace rows to the new account (never accepts)",
+    "netlify/functions/workspace.mts": "the workspace endpoints (People, invites, lifecycle, mapping)",
+    "netlify/functions/workspace-invite-public.mts": "the public invite landing endpoints (token-resolved)",
+    "netlify/functions/auth-register.mts": "signup provisioning: workspace + creator membership in the signup statement",
+    "netlify/functions/projects.mts": "project creation stamps the creator's workspace_id (the provisioning invariant)",
+    "netlify/functions/tasks.mts": "the task owner picker: imports the layer's picker-owner validation + display-name helper; names no workspace table in its own SQL",
+    "src/components/DeleteAccountCard.tsx": "SR-5.2 copy: the package-mandated deletion text mentions workspaces in prose; the component reads no workspace table",
+  };
+
+  function scan(): { file: string; line: number; text: string }[] {
     const scanRoots = [
       join(repoRoot, "netlify", "functions"),
       join(repoRoot, "netlify", "lib"),
@@ -68,28 +74,25 @@ describe("R5 guardrail: the workspace dual-shape fence", () => {
         });
       }
     }
-    const unexpected = hits.filter(
-      (h) => h.file !== "netlify/lib/rows.ts" && h.file !== "netlify/lib/accountRemoval.ts"
-    );
-    expect(unexpected, `workspace table references outside the fence:\n${JSON.stringify(unexpected, null, 2)}`).toEqual([]);
-    // The allowlisted rows.ts mention must stay what it is: the R1
-    // comment saying the tables land with R5 — nothing query-shaped.
-    for (const h of hits.filter((x) => x.file === "netlify/lib/rows.ts")) {
-      expect(h.text.startsWith("//")).toBe(true);
+    return hits;
+  }
+
+  it("workspace table references live only in the named R6 modules", () => {
+    const unexpected = scan().filter((h) => !(h.file in ALLOWLIST));
+    expect(unexpected, `workspace table references outside the R6 allowlist:\n${JSON.stringify(unexpected, null, 2)}`).toEqual([]);
+  });
+
+  it("the hand-copied owner-OR-member EXISTS shape survives only inside ownership.ts", () => {
+    const shapeOffenders = new Set<string>();
+    for (const root of [join(repoRoot, "netlify", "functions"), join(repoRoot, "netlify", "lib")]) {
+      for (const file of walk(root)) {
+        const text = readFileSync(file, "utf-8");
+        if (/FROM project_members \w+ WHERE \w+\.project_id = p\.id/.test(text)) {
+          shapeOffenders.add(relative(repoRoot, file));
+        }
+      }
     }
-    // The allowlisted accountRemoval.ts references must stay confined
-    // to the removal duty: comments, the HANDLED_NO_ACTION_LINKS entry,
-    // and the DELETE statement itself. No reads.
-    for (const h of hits.filter((x) => x.file === "netlify/lib/accountRemoval.ts")) {
-      const allowed =
-        h.text.startsWith("//") ||
-        h.text.includes('"workspaces.created_by"') ||
-        h.text.includes("DELETE FROM workspaces");
-      expect(allowed, `accountRemoval.ts:${h.line} references the workspace tables outside the removal duty: ${h.text}`).toBe(true);
-    }
-    const removalSource = readFileSync(join(repoRoot, "netlify", "lib", "accountRemoval.ts"), "utf-8");
-    expect(/SELECT[\s\S]{0,200}?FROM\s+workspaces/i.test(removalSource)).toBe(false);
-    expect(/FROM\s+workspace_members/i.test(removalSource)).toBe(false);
+    expect([...shapeOffenders].filter((f) => f !== "netlify/lib/ownership.ts")).toEqual([]);
   });
 });
 

@@ -6,9 +6,10 @@ import { readFileSync } from "node:fs";
 // DatabaseConnection and their queries carry the row types from
 // netlify/lib/rows.ts. This static test is the fence: it fails if an
 // untyped `database: any` handle reappears in a fenced file, or if the
-// typing is removed wholesale. (ownership.ts takes no database parameter
-// -- it calls db() internally -- so for that file the fence asserts the
-// row generics on its queries directly.)
+// typing is removed wholesale. (R6 widened ownership.ts: it now also
+// takes DatabaseConnection handles for the shared access fragment and
+// the workspace-role reads, so the generics count below follows the
+// module — three ExistenceRow access checks plus the role read.)
 const FENCED = ["ownership.ts", "adminGate.ts", "apiTokens.ts", "billing.ts"];
 const WITH_HANDLE = ["adminGate.ts", "apiTokens.ts", "billing.ts"];
 
@@ -31,7 +32,7 @@ describe("typed data layer fence (plan §5.5)", () => {
 
   it("ownership.ts types its queries with row generics", () => {
     const generics = source("ownership.ts").match(/database\.sql</g) ?? [];
-    expect(generics.length).toBe(2);
+    expect(generics.length).toBe(4);
     expect(source("ownership.ts")).toContain("database.sql<ExistenceRow>");
   });
 

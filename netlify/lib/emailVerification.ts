@@ -103,6 +103,22 @@ export async function markEmailVerified(
     UPDATE project_members SET user_id = ${userId}, status = 'active', joined_at = now()
     WHERE invited_email = ${updated.email} AND status = 'invited'
   `;
+  // R6 (§2.6): workspace invitations addressed to this email are LINKED
+  // to the account the same way — user_id filled in so the invite is
+  // addressable in-app — but never ACCEPTED. The accept step is the
+  // invitee's own act (SR-1.1), taken on the landing page or in
+  // Account; this hook only proves the mailbox and the account match.
+  // The NOT EXISTS guard keeps the (workspace, user) uniqueness intact
+  // if the account somehow already holds a row in that workspace.
+  await database.sql`
+    UPDATE workspace_members wm SET user_id = ${userId}
+    WHERE wm.invited_email = ${updated.email} AND wm.status = 'invited'
+      AND wm.user_id IS NULL AND wm.deleted_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM workspace_members other
+        WHERE other.workspace_id = wm.workspace_id AND other.user_id = ${userId} AND other.deleted_at IS NULL
+      )
+  `;
   return { newlyVerified: true, founding: !!updated.founding_member };
 }
 

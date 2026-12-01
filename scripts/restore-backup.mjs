@@ -330,6 +330,12 @@ async function main() {
       for (const { table, deferred } of loadPlan) {
         const rows = dbJson[table];
         if (!rows) continue; // schema table with no export rows (the designed exclusions)
+        // The backup is the source of truth for every table it carries:
+        // clear rows the schema rebuild seeded (R6's feature_flags is the
+        // first migration that seeds a table) so the load cannot collide
+        // with them on a unique key. The pre-flight has already refused
+        // any target holding real data, so only seeds can be present.
+        await client.query(`DELETE FROM "${table}"`);
         if (rows.length === 0) {
           console.log(`LOAD ${table}: 0 rows`);
           continue;

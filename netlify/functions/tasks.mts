@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { displayNameOf, resolvePickerOwner } from "../lib/workspaces.ts";
 import { json } from "../lib/http.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
 import { CENTURY_COUNT, CENTURY_SUMMARY } from "../lib/delight.ts";
@@ -59,7 +60,7 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const tasks = await database.sql`
-      SELECT id, title, description, status, owner_name, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at,
+      SELECT id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at,
         (SELECT count(*)::int FROM task_task_links WHERE task_id = tasks.id) AS depends_on_count,
         (SELECT count(*)::int FROM task_task_links WHERE depends_on_task_id = tasks.id) AS blocks_count
       FROM tasks WHERE project_id = ${projectId} AND deleted_at IS NULL
@@ -106,10 +107,25 @@ export default withSentry(async (req: Request) => {
 
     const status = VALID_STATUSES.includes(body?.status) ? body.status : "not_started";
 
+    // R6 (§2.5): the picker may name a real person. ownerUserId is
+    // validated against the project's workspace; the display name is
+    // dual-written into owner_name so every text-era surface (and a
+    // rollback to legacy) still reads the same name.
+    let ownerUserId: string | null = null;
+    let ownerName: string | null = body?.ownerName || null;
+    if (typeof body?.ownerUserId === "string" && body.ownerUserId) {
+      const person = await resolvePickerOwner(database, projectId, body.ownerUserId);
+      if (!person) {
+        return json({ error: "That person isn't a member of this project's workspace." }, { status: 400 });
+      }
+      ownerUserId = person.id;
+      ownerName = displayNameOf(person);
+    }
+
     const [task] = await database.sql`
-      INSERT INTO tasks (project_id, title, description, owner_name, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, status, priority)
-      VALUES (${projectId}, ${title}, ${body?.description || null}, ${body?.ownerName || null}, ${body?.startDate || null}, ${body?.dueDate || null}, ${stakeholderId}, ${parentTaskId}, ${phaseId}, ${status}, ${body?.priority || null})
-      RETURNING id, title, description, status, owner_name, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at
+      INSERT INTO tasks (project_id, title, description, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, status, priority)
+      VALUES (${projectId}, ${title}, ${body?.description || null}, ${ownerName}, ${ownerUserId}, ${body?.startDate || null}, ${body?.dueDate || null}, ${stakeholderId}, ${parentTaskId}, ${phaseId}, ${status}, ${body?.priority || null})
+      RETURNING id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at
     `;
     await logActivity(database, { projectId, entityType: "task", entityId: task.id, entityTitle: task.title, action: "created" });
     return json({ task }, { status: 201 });
@@ -221,12 +237,40 @@ export default withSentry(async (req: Request) => {
       if (stakeholderError) return json({ error: stakeholderError }, { status: 400 });
     }
 
+    // R6 (§2.5): ownerUserId joins the set-or-clear family, with the
+    // picker's dual-write rules:
+    //  · a person pick sets owner_user_id AND dual-writes owner_name to
+    //    their current display name (it wins over any ownerName sent
+    //    alongside);
+    //  · ownerUserId: null (Unassigned) clears the link, and clears the
+    //    name too unless ownerName is also sent;
+    //  · a text-only ownerName write supersedes any existing link —
+    //    "Someone else…" is recorded by name only, so the link clears.
+    const hasOwnerUser = "ownerUserId" in body;
+    const nextOwnerUserId: string | null = hasOwnerUser ? (body.ownerUserId || null) : null;
+    let dualWrittenName: string | null = null;
+    if (hasOwnerUser && nextOwnerUserId) {
+      const person = await resolvePickerOwner(database, existing.project_id, nextOwnerUserId);
+      if (!person) {
+        return json({ error: "That person isn't a member of this project's workspace." }, { status: 400 });
+      }
+      dualWrittenName = displayNameOf(person);
+    }
+    const hasEffectiveOwner = hasOwnerName || hasOwnerUser;
+    const effectiveOwnerName: string | null = nextOwnerUserId
+      ? dualWrittenName
+      : hasOwnerName
+        ? nextOwnerName
+        : null;
+    const effectiveOwnerUserId: string | null = nextOwnerUserId;
+
     const [task] = await database.sql`
       UPDATE tasks SET
         title = COALESCE(${body.title ?? null}, title),
         description = CASE WHEN ${hasDescription} THEN ${nextDescription} ELSE description END,
         status = COALESCE(${body.status ?? null}, status),
-        owner_name = CASE WHEN ${hasOwnerName} THEN ${nextOwnerName} ELSE owner_name END,
+        owner_name = CASE WHEN ${hasEffectiveOwner} THEN ${effectiveOwnerName} ELSE owner_name END,
+        owner_user_id = CASE WHEN ${hasEffectiveOwner} THEN ${effectiveOwnerUserId}::uuid ELSE owner_user_id END,
         start_date = CASE WHEN ${hasStartDate} THEN ${nextStartDate} ELSE start_date END,
         due_date = CASE WHEN ${hasDueDate} THEN ${nextDueDate} ELSE due_date END,
         parent_task_id = CASE WHEN ${hasParent} THEN ${nextParentId}::uuid ELSE parent_task_id END,
@@ -235,12 +279,12 @@ export default withSentry(async (req: Request) => {
         priority = CASE WHEN ${hasPriority} THEN ${nextPriority}::text ELSE priority END,
         updated_at = now()
       WHERE id = ${id}
-      RETURNING id, title, description, status, owner_name, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at
+      RETURNING id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at
     `;
 
     const summary = diffSummary(existing, {
       title: body.title, status: body.status,
-      owner_name: hasOwnerName ? nextOwnerName : undefined,
+      owner_name: hasEffectiveOwner ? effectiveOwnerName : undefined,
       start_date: hasStartDate ? nextStartDate : undefined,
       due_date: hasDueDate ? nextDueDate : undefined,
       description: hasDescription ? nextDescription : undefined,

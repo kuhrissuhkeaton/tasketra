@@ -27,6 +27,11 @@ export default function Terms() {
         Tell us right away at <a href="mailto:info@tasketra.com">info@tasketra.com</a> if you suspect unauthorized
         access.
       </p>
+      <p>
+        If you are a workspace Admin, you are responsible for who you invite to your workspace and for managing
+        its members and their roles. If you join a workspace, its Admins can manage your membership, and its
+        members can see your name, your role, and the work you do in the workspace's projects.
+      </p>
 
       <h2>3. Your project data</h2>
       <p>
@@ -38,6 +43,11 @@ export default function Terms() {
       <p>
         You're responsible for having the rights to anything you put into Tasketra and for complying with any
         obligations you have to third parties (like clients or teammates) whose information you enter.
+      </p>
+      <p>
+        If you create content in a workspace you share with others, that content remains available to the
+        workspace if you later leave it or are removed from it, so the team's work is not lost when someone
+        departs. Whether it is later edited or deleted is a decision for the workspace's Admins.
       </p>
 
       <h2>4. Public sharing features</h2>
@@ -94,14 +104,18 @@ export default function Terms() {
         We may change our prices or plans in the future. If we do, we'll give existing subscribers advance notice
         before any change takes effect on their account.
       </p>
+      <p>
+        Plans and billing belong to an individual account. A workspace is covered by its creator's plan; joining
+        a workspace never charges the member who joins, and inviting members does not change anyone's billing.
+      </p>
 
       <h2>8. Termination</h2>
       <p>
         You can stop using the Service and delete your account at any time from the Account page or by emailing info@tasketra.com. We may suspend or
         terminate your access if you violate these Terms or the Acceptable Use Policy, or if we discontinue the
-        Service. On deletion, your projects are moved to a recoverable Trash for a limited period before being
-        permanently removed; see our <a href="/legal/privacy">Privacy Policy</a> for details on data retention and
-        deletion.
+        Service. On deletion, your personal data is removed from our live systems right away (and no later than
+        30 days); encrypted backups are overwritten within about 90 days. See our{" "}
+        <a href="/legal/privacy">Privacy Policy</a> for details on data retention.
       </p>
 
       <h2>9. Disclaimers</h2>

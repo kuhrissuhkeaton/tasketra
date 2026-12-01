@@ -4,6 +4,8 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { gatherHealthInputs } from "../lib/healthInputs.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { getAccessMode } from "../lib/flags.ts";
+import { projectAccessCondition } from "../lib/ownership.ts";
 
 // Read-only. The one call the Weekly sync page needs: a cross-project rollup
 // over every project the signed-in user can see (owned or an active member
@@ -32,6 +34,11 @@ export default withSentry(async (req: Request) => {
   if (req.method !== "GET") return json({ error: "Method not allowed" }, { status: 405 });
 
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
 
   const [
     projects,
@@ -45,8 +52,7 @@ export default withSentry(async (req: Request) => {
       FROM projects p
       WHERE p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
       ORDER BY p.created_at DESC
     `,
     // The stated status (v143), exactly as portfolio.mts derives it: each
@@ -58,7 +64,7 @@ export default withSentry(async (req: Request) => {
         AND su.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false AND p.closed_at IS NULL
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+            AND ${cond()}
         )
       ORDER BY su.project_id, su.created_at DESC
     `,
@@ -70,7 +76,7 @@ export default withSentry(async (req: Request) => {
         AND dr.project_id IN (
           SELECT p.id FROM projects p
           WHERE p.archived = false AND p.closed_at IS NULL
-            AND (p.owner_id = ${userId} OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+            AND ${cond()}
         )
       GROUP BY dr.project_id
     `,
@@ -95,8 +101,7 @@ export default withSentry(async (req: Request) => {
         AND dr.status = 'open'
         AND p.archived = false
         AND p.closed_at IS NULL
-        AND (p.owner_id = ${userId}
-          OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'))
+        AND ${cond()}
       ORDER BY dr.deadline ASC NULLS LAST, dr.created_at ASC
       LIMIT ${ASK_LIMIT}
     `,

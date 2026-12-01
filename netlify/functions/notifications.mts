@@ -4,6 +4,8 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
 import { isAdminEmail } from "../lib/adminGate.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { getAccessMode } from "../lib/flags.ts";
+import { projectAccessCondition } from "../lib/ownership.ts";
 
 // The notification bell. Nothing here is a new record of "something happened":
 // every item is a read-only lens on data that already exists (decision
@@ -36,6 +38,11 @@ export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
   const database = db();
+  // R6: the shared access fragment (ownership.ts) — one SQL shape for
+  // "projects this user can see", parameterised by the access_mode flag
+  // read once for this request. A fresh fragment per embedding.
+  const accessMode = await getAccessMode(database);
+  const cond = () => projectAccessCondition(database, accessMode, userId);
 
   if (req.method === "PATCH") {
     const body = (await req.json().catch(() => null)) as any;
@@ -73,10 +80,7 @@ export default withSentry(async (req: Request) => {
     JOIN projects p ON p.id = dr.project_id
     WHERE dr.deleted_at IS NULL AND p.deleted_at IS NULL AND rec.deleted_at IS NULL
       AND rec.responded_at > now() - ${WINDOW}::interval
-      AND (
-        p.owner_id = ${userId}
-        OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${userId} AND m.status = 'active')
-      )
+      AND ${cond()}
     ORDER BY rec.responded_at DESC
     LIMIT 20
   `;
@@ -107,10 +111,7 @@ export default withSentry(async (req: Request) => {
     WHERE a.actor_id IS NOT NULL AND a.actor_id != ${userId}
       AND a.created_at > now() - ${WINDOW}::interval
       AND p.deleted_at IS NULL
-      AND (
-        p.owner_id = ${userId}
-        OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${userId} AND m.status = 'active')
-      )
+      AND ${cond()}
     ORDER BY a.created_at DESC
     LIMIT 10
   `;
