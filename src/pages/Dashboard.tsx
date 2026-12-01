@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, type Project, type ProjectStage, type PortfolioData, type PortfolioProjectSummary, type PortfolioDecision, type PortfolioRisk, type Task, type Issue, type UserTemplate, type MyTodayData, type CalendarItem } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { StageChip, STAGES, STAGE_LABEL } from "../components/StageRail";
 import TwoDoorsPicker, { lastRoute, rememberRoute, type ProjectRoute } from "../components/TwoDoors";
 import type { ProjectSize, ProjectApproach } from "../lib/projectView";
@@ -1047,6 +1048,7 @@ export default function Dashboard() {
       <div className="project-shell">
         <AppSidebar />
         <main id="main-content" className="project-main">
+          <ContentSheet>
           <FirstRunScreen
             onChoose={startFirstProject}
             busy={firstRunBusy}
@@ -1059,6 +1061,7 @@ export default function Dashboard() {
             )}
           />
           {deletedSection}
+          </ContentSheet>
         </main>
       </div>
     );
@@ -1069,6 +1072,7 @@ export default function Dashboard() {
       <AppSidebar />
 
       <main id="main-content" className={`project-main tw-main${view === "dashboard" ? " project-main-wide" : ""}`}>
+        <ContentSheet>
         <div className="page-head">
           <div>
             <h1>Projects</h1>
@@ -1429,6 +1433,7 @@ export default function Dashboard() {
         )}
 
         {deletedSection}
+        </ContentSheet>
       </main>
     </div>
   );

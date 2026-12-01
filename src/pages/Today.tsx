@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { TodayCheckIn } from "../components/TodayCheckIn";
 import { GettingStartedCard } from "../components/GettingStartedCard";
 import { StatusExplainer } from "../components/StatusExplainer";
@@ -261,6 +262,7 @@ export default function Today() {
     <div className="project-shell r3-today">
       <AppSidebar />
       <main id="main-content" className="project-main tw-main">
+        <ContentSheet>
         <div className="page-head">
           <div>
             <h1>{greeting(now.getHours())}{firstName ? `, ${firstName}` : ""}</h1>
@@ -499,6 +501,7 @@ export default function Today() {
             )}
           </div>
         )}
+        </ContentSheet>
       </main>
     </div>
   );

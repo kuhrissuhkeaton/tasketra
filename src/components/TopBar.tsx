@@ -4,20 +4,24 @@ import { useAuth } from "../lib/auth-context";
 import { api } from "../lib/api";
 import { avatarColor, initials } from "../lib/avatar";
 import { sectionLabel } from "../lib/projectNav";
-import { Wordmark } from "./Wordmark";
 import { GlobalSearch } from "./GlobalSearch";
 import { NotificationBell } from "./NotificationBell";
 import { FeedbackModal } from "./FeedbackModal";
 
 /**
  * v184 (redesign Phase 1, token sheet §4 layer 1): the top bar. 60px, the
- * --page background, no border. Logo at the left; the current place beside
- * it as breadcrumb + page ("Portal · Tasks"); at the right exactly four
+ * --page background, no border. The current place at the left as
+ * breadcrumb + page ("Portal · Tasks"); at the right exactly four
  * quiet round controls -- search, help, notifications, and the avatar
  * (36px). Everything account-shaped lives in the avatar menu: Account,
  * Billing, Feedback, Tour, Community, Legal, Sign out (plus Founder hub
  * for founding members and the Admin pages for admins). Nothing else ever
  * goes up here.
+ *
+ * v184.1: the wordmark no longer sits at this bar's left -- on the light
+ * --page ground it disappeared into the background (Kk, at the v184
+ * visual gate). It lives at the head of the sidebar now, on the dark
+ * bar it was drawn for (see AppSidebar).
  */
 
 const PAGE_LABELS: Record<string, string> = {
@@ -119,9 +123,6 @@ export function TopBar() {
 
   return (
     <header className="app-topbar">
-      <Link to="/app" className="topbar-logo" aria-label="Tasketra home">
-        <Wordmark size="sm" beta mark />
-      </Link>
       <div className="topbar-crumb" title={crumbTitle}>{crumb}</div>
       <div className="topbar-actions">
         <GlobalSearch variant="icon" />

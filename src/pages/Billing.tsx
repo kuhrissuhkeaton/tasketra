@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { useAuth } from "../lib/auth-context";
 import { api, type BillingStatus } from "../lib/api";
 import { fmtMoment } from "../lib/format";
@@ -130,6 +131,7 @@ export default function Billing() {
     <div className="project-shell">
       <AppSidebar />
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <PageHeader
           title="Billing"
           subtitle={plan === "founding" ? "Founding member \u00b7 free forever" : PLAN_LABEL[plan]}
@@ -241,6 +243,7 @@ export default function Billing() {
         </SoftCard>
 
         {plan === "founding" && <AddOnsCard />}
+        </ContentSheet>
       </main>
     </div>
   );

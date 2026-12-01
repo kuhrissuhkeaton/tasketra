@@ -22,6 +22,7 @@ import { localDateKey } from "../lib/today";
 import { capacityLevel, CAPACITY_LABEL, CAPACITY_PILL, type CapacityLevel } from "../lib/capacity";
 import { useAuth } from "../lib/auth-context";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { STRIP_TABS, groupOf, sectionLabel, hiddenSections, visibleGroups } from "../lib/projectNav";
 import { useConfirm } from "../components/ConfirmDialog";
 import { WhoPicker, ownerPickToBody, type OwnerPick } from "../components/WhoPicker";
@@ -332,6 +333,7 @@ export default function ProjectHome() {
       </AppSidebar>
 
       <main id="main-content" className={`project-main${TABLE_TABS.has(tab) ? " project-main-tables" : ""}`}>
+        <ContentSheet>
         {viewLabel && (
           <nav className="breadcrumb" aria-label="Breadcrumb">
             <ol>
@@ -460,6 +462,7 @@ export default function ProjectHome() {
         {tab === "export" && <ExportTab projectId={id} projectName={project?.name || ""} />}
         {tab === "connections" && <ConnectionsTab projectId={id} />}
         {tab === "trash" && <TrashTab projectId={id} />}
+        </ContentSheet>
       </main>
 
       {tour.active && (

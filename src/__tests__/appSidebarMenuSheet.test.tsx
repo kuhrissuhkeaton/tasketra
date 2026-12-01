@@ -98,10 +98,14 @@ describe("Menu sheet at phone width (R3-pre)", () => {
     await render();
     await openSheet();
     const first = sheetFocusables()[0];
-    // v184: the team switcher leads the sheet now (the New project
-    // button that used to head the nav is gone; Projects keeps the
-    // create path).
-    expect(first.getAttribute("href")).toBe("/app/people");
+    // v184.1: the wordmark heads the sheet now (it moved into the
+    // sidebar from the top bar), so the brand's home link is the first
+    // focusable; the team switcher follows it. (In v184 the switcher
+    // led, once the New project button that used to head the nav was
+    // gone; Projects keeps the create path.)
+    expect(first.getAttribute("href")).toBe("/app");
+    expect(first.getAttribute("aria-label")).toBe("Tasketra home");
+    expect(sheetFocusables()[1].getAttribute("href")).toBe("/app/people");
     expect(document.activeElement).toBe(first);
   });
 

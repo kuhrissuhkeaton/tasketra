@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { api, type WorkloadData } from "../lib/api";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { PageHeader, SoftCard } from "../components/ui";
@@ -70,6 +71,7 @@ export default function Workload() {
     <div className="project-shell">
       <AppSidebar />
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <PageHeader
           title="Workload"
           subtitle={grid
@@ -141,6 +143,7 @@ export default function Workload() {
             </>
           )
         )}
+        </ContentSheet>
       </main>
     </div>
   );

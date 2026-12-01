@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 //
-// v174 sidebar structure, as amended by v184 (redesign Phase 1): the
-// frame's top bar carries logo/search/bell/avatar (the avatar menu holds
-// Account, Billing, Feedback, Tour, Community, Legal, Sign out, and the
-// Admin pages); the dark bar holds the six work items with red
-// needs-a-look badges, then the quiet zone (Learn, What's new, My
-// activity) below a hairline; no New project button (Projects keeps the
-// create path); the phone account list still replaces the nested menu.
+// v174 sidebar structure, as amended by v184 (redesign Phase 1) and
+// v184.1: the frame's top bar carries search/bell/avatar (the avatar
+// menu holds Account, Billing, Feedback, Tour, Community, Legal, Sign
+// out, and the Admin pages); the wordmark heads the dark bar itself
+// (v184.1 -- it disappeared into the top bar's light background); the
+// dark bar holds the six work items with red needs-a-look badges, then
+// the quiet zone (Learn, What's new, My activity) below a hairline; no
+// New project button (Projects keeps the create path); the phone
+// account list still replaces the nested menu.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -131,5 +133,24 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     expect(actions.querySelector(".topbar-bell-btn")).not.toBeNull();
     expect(actions.querySelector(".topbar-avatar-btn")).not.toBeNull();
     expect(container.querySelector(".topbar-crumb")?.textContent).toBe("Today");
+  });
+
+  it("the wordmark heads the sidebar, not the top bar (v184.1)", async () => {
+    await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
+    // The top bar starts with the breadcrumb now -- no logo up there.
+    const topbar = container.querySelector(".app-topbar")!;
+    expect(topbar.querySelector(".brand-lockup")).toBeNull();
+    expect(topbar.firstElementChild?.classList.contains("topbar-crumb")).toBe(true);
+    // The brand sits at the top of the sidebar body (so the phone Menu
+    // sheet shows it too), as the home link, glyph + name + Beta tag.
+    const wordmark = container.querySelector(".sidebar-body .sidebar-wordmark")!;
+    expect(wordmark).not.toBeNull();
+    expect(wordmark.getAttribute("href")).toBe("/app");
+    expect(wordmark.getAttribute("aria-label")).toBe("Tasketra home");
+    expect(wordmark.querySelector(".brand-lockup-name")?.textContent).toBe("tasketra");
+    expect(wordmark.querySelector(".brand-lockup-beta")?.textContent).toBe("Beta");
+    // It heads the bar: it comes before the team switcher.
+    const switcher = container.querySelector(".side-switcher")!;
+    expect(wordmark.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

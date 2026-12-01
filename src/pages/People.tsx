@@ -4,6 +4,7 @@ import { api, type MappingPreviewRow, type PeoplePayload } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { avatarColor, initials } from "../lib/avatar";
 import { useConfirm } from "../components/ConfirmDialog";
+import { ContentSheet } from "../components/ContentSheet";
 import { track } from "../lib/analytics";
 import { fmtDay } from "../lib/format";
 
@@ -66,6 +67,7 @@ export default function People() {
   return (
     <div className="project-shell">
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <div className="settings-max">
           <h1 style={{ marginBottom: 4 }}>{teamName}</h1>
           <p className="muted" style={{ marginTop: 0 }}>
@@ -204,6 +206,7 @@ export default function People() {
             <Link to="/app/account">Back to Account</Link>
           </p>
         </div>
+        </ContentSheet>
       </main>
     </div>
   );

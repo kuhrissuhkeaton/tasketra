@@ -226,7 +226,7 @@
   --red-border: #E3C9C0;
   --text-ok: #3D5F24;     /* green TEXT on tint/cream surfaces; lime-green in dark so it stays readable */
   --success: #46702A; /* 4.9:1 on cream, 5.8:1 on white (was #4F7A2E, 4.25:1 on cream) */
-  --border: #E7DFC8;
+  --border: #E3DCC8;
 
   /* Status colors for chart FILLS specifically (donut/pie arcs), distinct
      from the --tag- and pill- pastels above. Those pastels are tuned for
@@ -258,11 +258,12 @@
 
   /* v184 (redesign Phase 1): the Noon-system tokens, token sheet §1
      verbatim. --ink / --lime / --ivory above already carried the sheet's
-     values; the ones below are new. The sheet's --border is #E3DCC8; the
-     app's existing --border (#E7DFC8, used by every panel in the app) is
-     kept for this chrome-only phase so no content surface changes shade
-     mid-redesign -- the frame's own components use these tokens, and the
-     border unification is Wren's call at the visual gate. */
+     values; the ones below are new. v184.1: --border above is now the
+     sheet's #E3DCC8 everywhere (Kk's Option B ruling at the v184 visual
+     gate), replacing the app's older #E7DFC8 so every panel edge takes
+     the one tint. The dark blocks keep their own --border (#3A4530, a
+     dark-surface divider, not a tint of either light value).
+     --border-soft below is a different token and stays as it was. */
   --paper: #F2EBD9;        /* cream surfaces, active states on dark */
   --page: #F7F3E8;         /* app background behind the content sheet */
   --card: #FFFDF8;         /* panels, cards, the content sheet */
@@ -3657,8 +3658,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .project-main { background: transparent; }
 
 /* --- Layer 1: the top bar -------------------------------------------
-   60px, --page background, no border. Logo left, breadcrumb + page
-   beside it, four quiet round controls at the right. Nothing else. */
+   60px, --page background, no border. Breadcrumb + page at the left,
+   four quiet round controls at the right. Nothing else. (v184.1: the
+   wordmark moved into the sidebar -- on the light --page ground it
+   disappeared into the background; on the dark bar it reads. See the
+   .sidebar-wordmark rules in layer 2.) */
 .app-topbar {
   flex: 0 0 100%; height: 60px; box-sizing: border-box;
   display: flex; align-items: center; gap: var(--space-4);
@@ -3666,10 +3670,6 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   background: var(--page);
   position: sticky; top: 0; z-index: 58;
 }
-.topbar-logo { display: inline-flex; align-items: center; text-decoration: none; flex-shrink: 0; }
-.topbar-logo .brand-lockup-name { color: var(--ink); }
-.topbar-logo .brand-lockup-beta { color: var(--ink); border-color: rgba(28, 36, 21, 0.35); }
-:root[data-theme="dark"] .topbar-logo .brand-lockup-name { color: var(--paper); }
 .topbar-crumb {
   font-size: 15px; font-weight: 600; color: var(--navy);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
@@ -3737,6 +3737,15 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 /* The bar row keeps only the collapse control, at the right where the
    bar's actions used to sit. */
 .sidebar-bar { justify-content: flex-end; }
+/* v184.1: the wordmark heads the bar, at the top of the sidebar body
+   (so the phone Menu sheet, which IS the body, shows the brand too).
+   The name and Beta pill take the ivory styling .sidebar already gives
+   .brand-lockup; the Level glyph is drawn for dark surfaces. The base
+   .sidebar-wordmark rule (block, 24px below) is the pre-v184 one,
+   reused. In the collapsed icon rail there is no room for the name --
+   the switcher and account foot hide there too. */
+.sidebar-wordmark { text-decoration: none; align-self: flex-start; }
+.sidebar-collapsed .sidebar-wordmark { display: none; }
 /* The switcher: a card-styled block at the top of the bar. */
 .side-switcher {
   display: block; text-decoration: none; box-sizing: border-box;
@@ -3841,6 +3850,9 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   .sidebar .sidebar-bar { display: none; }
   .stat-card-row { grid-template-columns: repeat(2, 1fr); }
   .topbar-crumb { font-size: 14px; }
+  /* v184.1: the sheet's padding steps down one scale step on phones,
+     where the main column's own padding is already tighter. */
+  .content-sheet { padding: var(--space-4); }
 }
 @media print {
   .app-topbar { display: none !important; }

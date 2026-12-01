@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { api, type ActivityItem } from "../lib/api";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { PageHeader, SoftCard, AlignedList, ListGroupHead, ListRow } from "../components/ui";
@@ -36,6 +37,7 @@ export default function MyActivity() {
     <div className="project-shell">
       <AppSidebar />
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <PageHeader
           title="My activity"
           subtitle={items ? (items.length === 0 ? "Nothing yet" : `Your ${items.length} most recent actions across your projects`) : "Loading your activity..."}
@@ -67,6 +69,7 @@ export default function MyActivity() {
             </AlignedList>
           </SoftCard>
         )}
+        </ContentSheet>
       </main>
     </div>
   );

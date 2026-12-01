@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { api, type WeeklySyncAsk, type WeeklySyncData, type WeeklySyncProject } from "../lib/api";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { PageHeader } from "../components/ui";
@@ -177,6 +178,7 @@ export default function WeeklySync() {
     <div className="project-shell r3-sync">
       <AppSidebar />
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <PageHeader
           title="Weekly sync"
           subtitle={data
@@ -389,6 +391,7 @@ export default function WeeklySync() {
             </section>
           </>
         )}
+        </ContentSheet>
       </main>
     </div>
   );

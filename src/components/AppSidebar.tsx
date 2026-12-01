@@ -4,6 +4,7 @@ import { useAuth } from "../lib/auth-context";
 import { api } from "../lib/api";
 import { isHighExposureRisk } from "../lib/riskExposure";
 import { NavIcon } from "./NavIcon";
+import { Wordmark } from "./Wordmark";
 import { TopBar } from "./TopBar";
 import { CountBadge } from "./CountBadge";
 import { PhoneBottomBar } from "./PhoneBottomBar";
@@ -245,9 +246,11 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
 
   return (
     <>
-    {/* v184: the frame's top bar (logo, breadcrumb, search / help / bell /
+    {/* v184: the frame's top bar (breadcrumb, search / help / bell /
         avatar) sits above the shell; the sidebar below it is the dark
-        work bar only. */}
+        work bar. v184.1: the wordmark heads this bar (below, at the top
+        of the sidebar body) -- it disappeared into the top bar's light
+        background, and the dark bar is the surface it was drawn for. */}
     <TopBar />
     <aside ref={asideRef} className={sidebarClass}>
       {/* Keyboard shortcut past the navigation: visible only when focused. */}
@@ -265,10 +268,11 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
       >
         Skip to main content
       </a>
-      {/* v184: the wordmark, search and bell moved to the top bar. What
-          stays here is the desktop collapse control, right-aligned where
-          the bar's actions used to sit. On phones this row is hidden --
-          the top bar carries the chrome there too. */}
+      {/* v184: search and the bell moved to the top bar. What stays here
+          is the desktop collapse control, right-aligned where the bar's
+          actions used to sit. On phones this row is hidden -- the top
+          bar carries the chrome there, and the wordmark below heads the
+          Menu sheet itself. */}
       <div className="sidebar-bar">
         <div className="sidebar-bar-actions">
           <button
@@ -307,6 +311,17 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
         aria-modal={sheetActive ? true : undefined}
         aria-label={sheetActive ? "Menu" : undefined}
       >
+      {/* v184.1: the wordmark heads the bar, on the dark surface where
+          it reads (it sat in the top bar in v184 and disappeared into
+          that light background -- Kk's call at the visual gate). It
+          sits at the top of the sidebar body so the phone Menu sheet
+          (which is this body) opens with the brand too. Same lockup
+          the top bar carried: the Level glyph, the name, the Beta tag;
+          the .sidebar rules give it the ivory styling. */}
+      <Link to="/app" className="sidebar-wordmark" aria-label="Tasketra home">
+        <Wordmark size="sm" beta mark />
+      </Link>
+
       {/* v184 (token sheet §4 layer 2): the switcher at the top of the
           bar, styled like a card. One workspace per account in the R6
           model, so this names the team and links to its home (People);

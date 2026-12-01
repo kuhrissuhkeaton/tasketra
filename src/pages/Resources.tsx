@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { PageHeader, RegisterRow } from "../components/ui";
 import { api } from "../lib/api";
 import { PROJECT_TEMPLATES, planPhases, templateSummary } from "../lib/projectTemplates";
@@ -402,6 +403,7 @@ export default function Resources() {
       <div className="project-shell">
         <AppSidebar />
         <main id="main-content" className="project-main">
+          <ContentSheet>
           <p style={{ margin: "0 0 10px" }}>
             <Link to="/app/resources">← Learn</Link>
           </p>
@@ -448,6 +450,7 @@ export default function Resources() {
               </ul>
             </div>
           )}
+          </ContentSheet>
         </main>
       </div>
     );
@@ -714,6 +717,7 @@ export default function Resources() {
       <AppSidebar />
 
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <PageHeader
           title="Learn"
           subtitle="Guides, templates, and plain-English reference for running a project. Follow the Start here path if you are new; the guides are the same ones the app's sections link to from their How this works notes."
@@ -793,6 +797,7 @@ export default function Resources() {
         })}
 
         <ApplyTemplateDrawer open={applyTemplateId !== null} onClose={() => setApplyTemplateId(null)} templateId={applyTemplateId ?? undefined} />
+        </ContentSheet>
       </main>
     </div>
   );

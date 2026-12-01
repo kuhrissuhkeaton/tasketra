@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type PortfolioData, type PortfolioDecision } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { fmtDay } from "../lib/format";
 import { decisionWaitWords } from "../lib/decisionWait";
@@ -59,6 +60,7 @@ export default function PortfolioDecisions() {
     <div className="project-shell">
       <AppSidebar />
       <main className="project-main">
+        <ContentSheet>
         <div className="page-head">
           <div>
             <h1>Decisions</h1>
@@ -114,6 +116,7 @@ export default function PortfolioDecisions() {
             </div>
           ))}
         </div>
+        </ContentSheet>
       </main>
     </div>
   );

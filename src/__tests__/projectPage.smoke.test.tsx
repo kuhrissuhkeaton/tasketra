@@ -248,6 +248,15 @@ describe("project page smoke test", () => {
     expect(errors, errors.join("\n---\n")).toEqual([]);
   });
 
+  it("project screens sit on the content sheet (v184.1)", async () => {
+    await mountProject("standard", "procurement");
+    // ProjectHome's one shared layout wraps every tab's content: the
+    // sheet is the main column's only child and holds the tab content.
+    const main = host.querySelector("main.project-main")!;
+    expect(main.firstElementChild?.classList.contains("content-sheet")).toBe(true);
+    expect(main.querySelectorAll(".content-sheet")).toHaveLength(1);
+  });
+
   it("table-heavy tabs get the wider column, prose tabs keep the narrow one", async () => {
     await mountProject("standard", "procurement");
     expect(host.querySelector("main.project-main")!.classList.contains("project-main-tables")).toBe(true);

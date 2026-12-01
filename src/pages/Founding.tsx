@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PageHeader, SoftCard, RegisterRow } from "../components/ui";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { useAuth } from "../lib/auth-context";
 import { api, type FoundingMe, type FoundingWallMember, type ReferralInfo } from "../lib/api";
 import { fmtMoment } from "../lib/format";
@@ -53,7 +54,9 @@ export default function Founding() {
       <div className="project-shell">
         <AppSidebar />
         <main id="main-content" className="project-main">
+          <ContentSheet>
           <PageHeader title="Founder hub" subtitle="This page is for founding members." />
+          </ContentSheet>
         </main>
       </div>
     );
@@ -63,6 +66,7 @@ export default function Founding() {
     <div className="project-shell">
       <AppSidebar />
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <PageHeader title="Founder hub" subtitle="Your founding badge, your referral link, and the founders' wall." />
         {error && <p className="form-error" role="alert">{error}</p>}
 
@@ -121,6 +125,7 @@ export default function Founding() {
           )}
           {wall && wall.length === 0 && <p className="muted">No one has joined the wall yet.</p>}
         </SoftCard>
+        </ContentSheet>
       </main>
     </div>
   );

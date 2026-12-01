@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v184.1",
+    date: "Dec 1, 2026",
+    title: "The frame, refined: the logo's new home, and every screen on one sheet.",
+    body: "Three small refinements to the new frame, from a first look at it in real use. The Tasketra logo has moved from the top bar into the dark bar at the side, where it sits on the deep green it was drawn for and reads clearly instead of fading into the pale background. Every main screen -- Today, Projects, your project pages, Decisions, Risks & Issues, Weekly Sync, Workload, People, Account, Learn and the rest -- now sits on one soft sheet, so the panels on a screen rest on a single surface rather than floating on the background. And the thin edge around every panel is now one consistent tint across the whole app, a touch crisper than before. Nothing about your projects has changed -- same work, same numbers, in a frame that sits a little more quietly around them.",
+  },
+  {
     version: "v184",
     date: "Dec 1, 2026",
     title: "A calmer frame: your work in one place, your account in one menu.",

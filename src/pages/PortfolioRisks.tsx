@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type PortfolioData, type PortfolioIssue, type PortfolioRisk } from "../lib/api";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { sortRisks, riskScore } from "../lib/riskExposure";
 
@@ -51,6 +52,7 @@ export default function PortfolioRisks() {
     <div className="project-shell">
       <AppSidebar />
       <main className="project-main">
+        <ContentSheet>
         <div className="page-head">
           <div>
             <h1>Risks &amp; Issues</h1>
@@ -109,6 +111,7 @@ export default function PortfolioRisks() {
             )}
           </>
         )}
+        </ContentSheet>
       </main>
     </div>
   );

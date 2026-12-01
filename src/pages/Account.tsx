@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AppSidebar } from "../components/AppSidebar";
+import { ContentSheet } from "../components/ContentSheet";
 import { useAuth } from "../lib/auth-context";
 import { api, type ReferralInfo } from "../lib/api";
 import { avatarColor, initials } from "../lib/avatar";
@@ -169,6 +170,7 @@ export default function Account() {
     <div className="project-shell">
       <AppSidebar />
       <main id="main-content" className="project-main">
+        <ContentSheet>
         <PageHeader title="Account" subtitle="Your profile, appearance, password, referral link and AI connection." />
 
         <SoftCard title="Profile picture" className="ui-narrow billing-card">
@@ -311,6 +313,7 @@ export default function Account() {
         <ConnectAiCard />
 
         <DeleteAccountCard email={user.email} />
+        </ContentSheet>
       </main>
     </div>
   );
