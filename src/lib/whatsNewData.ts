@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v184.2",
+    date: "Dec 1, 2026",
+    title: "The corner, straightened out: the logo at the top of the bar, titles over their pages.",
+    body: "Two more refinements to the frame, again from looking at it in real use. The dark bar at the side now runs the full height of your screen, and the Tasketra logo sits at the very top of it, in line with the bar across the top -- before, the logo sat a little way down the bar with empty space above it, and the top bar stretched across the whole window, sidebar included. That top bar now covers just the page you are looking at, so the title at its left -- a project's name, or Today -- sits over that page, where you would expect to find it. And inside a project, the project switcher at the top of the sidebar no longer repeats the project name above itself: the name lives in the switcher, once. One fix in the same pass: in dark mode, the search, help and notification buttons at the top right could fade into the background until only your picture showed -- they now stay clearly visible in dark mode as well as light. Nothing about your projects has changed -- same work, same numbers, in a frame whose corners now line up.",
+  },
+  {
     version: "v184.1",
     date: "Dec 1, 2026",
     title: "The frame, refined: the logo's new home, and every screen on one sheet.",

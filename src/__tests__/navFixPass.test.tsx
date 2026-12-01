@@ -4,7 +4,9 @@
 // a full-strength link underline; D2 the Overview snapshot card's "Share by
 // link" opens the real share controls (the same ShareBox / share-links
 // machinery the snapshot page uses) instead of linking to the print view;
-// D3 .side-project-name has the truncation rule its component documents.
+// D3 the sidebar's project-name contract -- originally "the static name
+// truncates per its rule"; since v184.2 the static name is retired and
+// the contract is that the switcher alone carries the name.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -34,12 +36,14 @@ describe("CSS contracts (D1, D3)", () => {
     expect(rule).not.toContain("35%");
   });
 
-  it("D3: .side-project-name has a rule, and it truncates with an ellipsis", async () => {
+  it("D3: the static project name is retired; the switcher carries the name (v184.2)", async () => {
     const css = await readText("src/index.css");
-    const rule = css.match(/\.side-project-name \{[^}]*\}/)?.[0] ?? "";
-    expect(rule).toContain("text-overflow: ellipsis");
-    expect(rule).toContain("white-space: nowrap");
-    expect(rule).toContain("overflow: hidden");
+    // No rule for the retired static name element may remain -- the
+    // name must not be carried (or truncated) in two places at once.
+    expect(css).not.toContain(".side-project-name");
+    // The switcher that carries the name instead has its select rule.
+    const rule = css.match(/\.side-project-switcher select \{[^}]*\}/)?.[0] ?? "";
+    expect(rule).toContain("width: 100%");
   });
 });
 

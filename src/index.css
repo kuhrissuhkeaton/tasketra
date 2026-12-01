@@ -277,6 +277,10 @@
   /* Spacing scale (token sheet §3): 4 / 8 / 12 / 16 / 24 / 32 / 48 only. */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --space-5: 24px; --space-6: 32px; --space-7: 48px;
+  /* The frame's one header height (token sheet §4: the top bar is
+     60px; v184.2): the top bar and the sidebar's header row share this
+     single value, so the corner reads as one row across the screen. */
+  --topbar-height: 60px;
 
   --radius: 16px;
   --radius-sm: 10px;
@@ -3184,7 +3188,9 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 }
 .search-input {
   width: 100%; border: none; border-bottom: 1px solid var(--border); padding: 14px 16px;
-  font: inherit; font-size: 16px; background: var(--panel); color: var(--ink); box-sizing: border-box;
+  /* v184.2: --navy, not --ink -- --ink never flips, so typed text was
+     ink-on-dark in dark mode (the top bar dark bug, inside the panel). */
+  font: inherit; font-size: 16px; background: var(--panel); color: var(--navy); box-sizing: border-box;
 }
 .search-input:focus { outline: none; border-bottom-color: var(--lime-deep, var(--lime)); }
 .search-results { max-height: 50vh; overflow-y: auto; padding: 8px; }
@@ -3372,13 +3378,9 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   color: var(--slate-2);
   text-transform: capitalize;
 }
-/* The project name in the sidebar block truncates in the narrow sidebar
-   (the full name is on hover via the title attribute, v160 F-24). */
-.side-project-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* (v184.2: the static project-name element that used to sit above the
+   switcher, and its rules, are retired -- the project switcher is the
+   project name's only home in the sidebar now.) */
 .side-grow-btn {
   width: 100%;
   background: none;
@@ -3653,7 +3655,9 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 
 /* The shell wraps: the top bar takes the full first row, the side bar
    and the main column the second. The page background is the sheet's
-   --page ground now. */
+   --page ground now. (v184.2 replaces this arrangement with a grid --
+   full-height side bar, top bar over the content column only -- in
+   the section at the end of this file.) */
 .project-shell { flex-wrap: wrap; background: var(--page); }
 .project-main { background: transparent; }
 
@@ -3664,7 +3668,7 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
    disappeared into the background; on the dark bar it reads. See the
    .sidebar-wordmark rules in layer 2.) */
 .app-topbar {
-  flex: 0 0 100%; height: 60px; box-sizing: border-box;
+  flex: 0 0 100%; height: var(--topbar-height); box-sizing: border-box;
   display: flex; align-items: center; gap: var(--space-4);
   padding: 0 var(--space-4);
   background: var(--page);
@@ -3675,20 +3679,29 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
 }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+/* v184.2 (dark mode fix): these controls take their colours from
+   --navy, the foreground token that flips in BOTH dark entry paths
+   (the data-theme="dark" block and the prefers-color-scheme block).
+   In light they compute to exactly the old values (--navy is the
+   same #1C2415 as --ink there); in dark they become the cream
+   foreground on the dark page. The v184 rules used fixed ink values
+   with a data-theme-only override, so under the system theme (no
+   data-theme attribute, OS dark) the buttons stayed ink-on-ink and
+   effectively disappeared -- only the avatar showed. No per-theme
+   override is needed any more, and none should be re-added. */
 .topbar-icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; border-radius: 50%;
-  border: 1.5px solid rgba(28, 36, 21, 0.3); background: none;
-  color: var(--ink); cursor: pointer; text-decoration: none; font: inherit;
+  border: 1.5px solid color-mix(in srgb, var(--navy) 30%, transparent); background: none;
+  color: var(--navy); cursor: pointer; text-decoration: none; font: inherit;
 }
-:root[data-theme="dark"] .topbar-icon-btn { border-color: rgba(242, 235, 217, 0.4); color: var(--paper); }
-.topbar-icon-btn:hover { background: rgba(28, 36, 21, 0.06); }
+.topbar-icon-btn:hover { background: color-mix(in srgb, var(--navy) 6%, transparent); }
 .topbar-help-glyph { font-size: 16px; font-weight: 700; line-height: 1; }
-/* The bell in the top bar: same button, light-ground colours, and its
-   unread badge takes the badge red (a needs-a-look count). */
-.topbar-bell-btn { border-color: rgba(28, 36, 21, 0.3); color: var(--ink); }
-:root[data-theme="dark"] .topbar-bell-btn { border-color: rgba(242, 235, 217, 0.4); color: var(--paper); }
-.topbar-bell-btn:hover { background: rgba(28, 36, 21, 0.06); }
+/* The bell in the top bar: same button, theme-token colours (the
+   v184.2 note above), and its unread badge takes the badge red (a
+   needs-a-look count). */
+.topbar-bell-btn { border-color: color-mix(in srgb, var(--navy) 30%, transparent); color: var(--navy); }
+.topbar-bell-btn:hover { background: color-mix(in srgb, var(--navy) 6%, transparent); }
 .topbar-bell-btn .sidebar-bell-badge { background: var(--badge-red); color: #fff; border-radius: 999px; }
 .notif-panel-topbar { left: auto; right: 16px; top: 64px; }
 
@@ -3728,8 +3741,10 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .topbar-menu-note { font-size: 13px; color: var(--muted); padding: 0 var(--space-3); margin: var(--space-1) 0; }
 
 /* --- Layer 2: the side bar ------------------------------------------
-   The dark bar now starts under the top bar. Active item = soft pill
-   (the sheet's rule), not the old lime block. */
+   Active item = soft pill (the sheet's rule), not the old lime block.
+   (v184 placed the bar under the top bar -- the top/height below;
+   v184.2 runs it the full height instead, in the section at the end
+   of this file.) */
 .sidebar { top: 60px; height: calc(100vh - 60px); }
 .side-tab.active { background: rgba(242, 235, 217, 0.14); color: var(--paper); font-weight: 700; }
 .side-tab.active .nav-icon-wrap { background: rgba(207, 234, 70, 0.16); }
@@ -3762,9 +3777,9 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .sidebar-account-email { display: block; font-size: 12.5px; color: #9A9C8E; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-collapsed .side-switcher, .sidebar-collapsed .sidebar-account-foot { display: none; }
 
-/* The project name never truncates (closes O9 for the sidebar header):
-   it wraps instead, and the project switcher shows on desktop too. */
-.side-project-name { overflow: visible; text-overflow: clip; white-space: normal; word-break: break-word; line-height: 1.35; }
+/* The project switcher shows on desktop too. (Until v184.2 a static
+   project name sat above it, wrapping per the O9 fix; the switcher is
+   the name's only home now -- see the v184.2 section at the end.) */
 .side-project-switcher { display: block; margin: 2px 0 6px; }
 .side-project-switcher select {
   width: 100%; min-height: 44px; padding: 8px 10px; border-radius: var(--radius-sm);
@@ -3856,4 +3871,85 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 }
 @media print {
   .app-topbar { display: none !important; }
+}
+
+/* =====================================================================
+   v184.2 -- the corner fix (Kk's rulings at the v184.1 visual gate).
+   The dark side bar runs the full height of the screen, with the logo
+   at its very top; the top bar lives only over the content column, so
+   the page title is left-aligned with the sidebar's right edge, over
+   the page it names. The shell becomes a grid: column 1 is the side
+   bar (spanning both rows), column 2 is the top bar over the main
+   column. Both header surfaces share --topbar-height (60px, the
+   token sheet's top bar height and the value .app-topbar already
+   carried), so the corner reads as one row. Appended last so these
+   rules win over the v184 frame rules above at equal specificity.
+   ===================================================================== */
+
+/* The shell grid; the base tracks are the desktop ones. */
+.project-shell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: var(--topbar-height) minmax(0, 1fr);
+}
+/* The top bar: only over the content column. It spans both rows with
+   align-self: start so its sticky pin keeps the shell's full height
+   to travel in, exactly as the old full-width flex row gave it. */
+.app-topbar {
+  grid-column: 2; grid-row: 1 / -1; align-self: start;
+}
+.project-main { grid-column: 2; grid-row: 2; }
+/* A shell whose only child is a main (People's loading and
+   no-workspace states render no sidebar) lets the main take the
+   whole shell instead of the content column. */
+.project-shell > .project-main:only-child { grid-column: 1 / -1; grid-row: 1 / -1; }
+
+@media (min-width: 861px) {
+  /* The side bar: full height, from the very top of the screen. */
+  .sidebar {
+    grid-column: 1; grid-row: 1 / -1; align-self: start;
+    top: 0; height: 100vh; padding-top: 0;
+  }
+  /* The header row: one row at the top bar's height -- the wordmark
+     at the left, the collapse control at the right, no band above
+     the logo. (The row's flex display comes from the v174-era
+     min-width rule above; this sets its height and drops the old
+     below-the-row margin.) */
+  .sidebar-bar {
+    height: var(--topbar-height); margin-bottom: 0; flex-shrink: 0;
+  }
+  /* The wordmark copy inside the sidebar body is the phone Menu
+     sheet's brand; on desktop the header row carries the logo. */
+  .sidebar-wordmark-sheet { display: none; }
+  /* The team switcher keeps the breathing room the wordmark's
+     margin-bottom used to give the top of the body. */
+  .side-switcher { margin-top: var(--space-5); }
+  /* The collapsed rail: the header row stacks inside the one header
+     height -- the Level glyph (the lockup's text and Beta tag hide)
+     above the expand control. Nothing overlaps, nothing clips. */
+  .sidebar-collapsed .sidebar-bar {
+    flex-direction: column; justify-content: center; gap: var(--space-1);
+  }
+  .sidebar-collapsed .sidebar-wordmark { display: inline-flex; }
+  .sidebar-collapsed .brand-lockup-text { display: none; }
+}
+
+@media (max-width: 860px) {
+  /* Phone: one column, the frame order as it was -- the top bar
+     spanning the content, the slim side bar strip under it, then the
+     main column. The top bar spans the rows (align-self: start from
+     the base rule above) so its sticky pin still travels the shell. */
+  .project-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--topbar-height) auto minmax(0, 1fr);
+  }
+  .app-topbar { grid-column: 1; grid-row: 1 / -1; }
+  .sidebar { grid-column: 1; grid-row: 2; }
+  .project-main { grid-column: 1; grid-row: 3; }
+}
+
+@media print {
+  /* The v174 print rule made the shell a block; the grid above is
+     later in the file, so restate it here. */
+  .project-shell { display: block; }
 }

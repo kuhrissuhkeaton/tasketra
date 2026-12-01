@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 //
-// v174 sidebar structure, as amended by v184 (redesign Phase 1) and
-// v184.1: the frame's top bar carries search/bell/avatar (the avatar
-// menu holds Account, Billing, Feedback, Tour, Community, Legal, Sign
-// out, and the Admin pages); the wordmark heads the dark bar itself
-// (v184.1 -- it disappeared into the top bar's light background); the
-// dark bar holds the six work items with red needs-a-look badges, then
+// v174 sidebar structure, as amended by v184 (redesign Phase 1),
+// v184.1 and v184.2: the frame's top bar carries search/bell/avatar
+// (the avatar menu holds Account, Billing, Feedback, Tour, Community,
+// Legal, Sign out, and the Admin pages); the wordmark heads the dark
+// bar itself (v184.1 -- it disappeared into the top bar's light
+// background), in the bar's own header row at the very top, beside the
+// collapse control (v184.2 -- the bar runs the full height now, and
+// the body's wordmark copy is the phone Menu sheet's brand); the dark
+// bar holds the six work items with red needs-a-look badges, then
 // the quiet zone (Learn, What's new, My activity) below a hairline; no
 // New project button (Projects keeps the create path); the phone
 // account list still replaces the nested menu.
@@ -152,5 +155,27 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     // It heads the bar: it comes before the team switcher.
     const switcher = container.querySelector(".side-switcher")!;
     expect(wordmark.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("the sidebar's header row holds the wordmark and the collapse control (v184.2)", async () => {
+    await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
+    // One header row at the very top of the full-height bar: the logo
+    // at the left, the collapse control in the same row -- no separate
+    // bar row and no empty band above the logo.
+    const bar = container.querySelector(".sidebar-bar")!;
+    expect(bar).not.toBeNull();
+    const logo = bar.querySelector(".sidebar-wordmark")!;
+    expect(logo).not.toBeNull();
+    expect(logo.getAttribute("href")).toBe("/app");
+    expect(logo.getAttribute("aria-label")).toBe("Tasketra home");
+    expect(logo.querySelector(".brand-lockup-name")?.textContent).toBe("tasketra");
+    expect(bar.querySelector(".sidebar-collapse-btn")).not.toBeNull();
+    // The header row precedes the sidebar body inside the aside.
+    const body = container.querySelector(".sidebar-body")!;
+    expect(bar.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The body's own wordmark copy is the phone sheet's brand (the
+    // header row carries the logo on desktop; CSS shows one or the
+    // other per width).
+    expect(body.querySelector(".sidebar-wordmark-sheet")).not.toBeNull();
   });
 });

@@ -247,10 +247,13 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
   return (
     <>
     {/* v184: the frame's top bar (breadcrumb, search / help / bell /
-        avatar) sits above the shell; the sidebar below it is the dark
-        work bar. v184.1: the wordmark heads this bar (below, at the top
-        of the sidebar body) -- it disappeared into the top bar's light
-        background, and the dark bar is the surface it was drawn for. */}
+        avatar); the sidebar is the dark work bar. v184.1: the wordmark
+        moved into this bar -- it disappeared into the top bar's light
+        background, and the dark bar is the surface it was drawn for.
+        v184.2: the shell is a grid (index.css) -- this bar runs the
+        full height of the screen beside the top bar, which now lives
+        only over the content column; the wordmark sits in the bar's
+        header row at the very top (below). */}
     <TopBar />
     <aside ref={asideRef} className={sidebarClass}>
       {/* Keyboard shortcut past the navigation: visible only when focused. */}
@@ -268,12 +271,20 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
       >
         Skip to main content
       </a>
-      {/* v184: search and the bell moved to the top bar. What stays here
-          is the desktop collapse control, right-aligned where the bar's
-          actions used to sit. On phones this row is hidden -- the top
-          bar carries the chrome there, and the wordmark below heads the
-          Menu sheet itself. */}
+      {/* v184.2: this row is the sidebar's header row -- the same
+          height as the top bar (--topbar-height), so the corner reads
+          as one row: the wordmark at the left, the desktop collapse
+          control at the right. It sits at the very top of the
+          full-height bar; in v184.1 the wordmark lived below this row
+          (at the top of the body), which left an empty dark band above
+          it -- Kk's catch at the v184.1 visual gate. On phones this row
+          is hidden (CSS) -- the top bar carries the chrome there, and
+          the wordmark copy inside the body below heads the Menu sheet
+          itself. */}
       <div className="sidebar-bar">
+        <Link to="/app" className="sidebar-wordmark" aria-label="Tasketra home">
+          <Wordmark size="sm" beta mark />
+        </Link>
         <div className="sidebar-bar-actions">
           <button
             type="button"
@@ -313,12 +324,14 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
       >
       {/* v184.1: the wordmark heads the bar, on the dark surface where
           it reads (it sat in the top bar in v184 and disappeared into
-          that light background -- Kk's call at the visual gate). It
-          sits at the top of the sidebar body so the phone Menu sheet
-          (which is this body) opens with the brand too. Same lockup
-          the top bar carried: the Level glyph, the name, the Beta tag;
-          the .sidebar rules give it the ivory styling. */}
-      <Link to="/app" className="sidebar-wordmark" aria-label="Tasketra home">
+          that light background -- Kk's call at the visual gate).
+          v184.2: THIS copy is the phone Menu sheet's brand -- the sheet
+          is this body, so it opens with the logo at its top. On desktop
+          it is hidden (CSS): the header row above carries the wordmark
+          there, at the very top of the full-height bar. Same lockup
+          throughout: the Level glyph, the name, the Beta tag; the
+          .sidebar rules give it the ivory styling. */}
+      <Link to="/app" className="sidebar-wordmark sidebar-wordmark-sheet" aria-label="Tasketra home">
         <Wordmark size="sm" beta mark />
       </Link>
 

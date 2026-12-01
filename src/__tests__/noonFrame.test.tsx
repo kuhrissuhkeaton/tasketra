@@ -4,8 +4,13 @@
 // 9+ rule, exact accessible label), HelpCircle (tap to open, one at a
 // time, tap elsewhere closes), StatCardRow (at most four cards),
 // TabsSearchRow (views of one list; tab counts stay neutral, never the
-// red badge), and the TopBar breadcrumb.
+// red badge), and the TopBar breadcrumb. v184.2 adds the top bar's
+// dark-mode CSS contract (jsdom cannot run the cascade, so -- like
+// navFixPass's D1/D3 -- it reads the stylesheet and pins the rules).
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+
+// @ts-ignore node types are not in the app tsconfig
+const readText = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8") as string;
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -124,5 +129,52 @@ describe("TabsSearchRow", () => {
     expect(container.querySelector(".tabs-search-count")?.textContent).toBe("22");
     act(() => { tabs[2].click(); });
     expect(onTab).toHaveBeenCalledWith("blocked");
+  });
+});
+
+describe("top bar controls in dark mode (v184.2 CSS contract)", () => {
+  // The bug: the top bar's icon buttons used fixed ink colours with a
+  // dark override only under [data-theme="dark"], so on the system
+  // path (no data-theme attribute, OS dark -- the default theme) they
+  // stayed ink-on-ink and disappeared; only the avatar showed. The
+  // fix derives every colour from --navy, which flips in both dark
+  // blocks. jsdom cannot evaluate the cascade or the media query, so
+  // these assertions pin the rules themselves.
+  const rule = (css: string, sel: string) => css.match(new RegExp(`\\${sel} \\{[^}]*\\}`))?.[0] ?? "";
+
+  it("the icon buttons (search, help) take glyph, border and hover from --navy, never fixed ink", async () => {
+    const css = await readText("src/index.css");
+    const btn = rule(css, ".topbar-icon-btn");
+    expect(btn).toContain("color: var(--navy)");
+    expect(btn).toContain("color-mix(in srgb, var(--navy) 30%, transparent)");
+    expect(btn).not.toContain("--ink");
+    expect(btn).not.toContain("28, 36, 21");
+    const hover = rule(css, ".topbar-icon-btn:hover");
+    expect(hover).toContain("color-mix(in srgb, var(--navy) 6%, transparent)");
+    expect(hover).not.toContain("28, 36, 21");
+  });
+
+  it("the bell button follows the same token rule, badge included", async () => {
+    const css = await readText("src/index.css");
+    const bell = rule(css, ".topbar-bell-btn");
+    expect(bell).toContain("color: var(--navy)");
+    expect(bell).toContain("color-mix(in srgb, var(--navy) 30%, transparent)");
+    expect(bell).not.toContain("--ink");
+    const badge = rule(css, ".topbar-bell-btn .sidebar-bell-badge");
+    expect(badge).toContain("background: var(--badge-red)");
+    expect(badge).toContain("color: #fff");
+  });
+
+  it("no data-theme-only dark override remains for the top bar controls (the system path must work too)", async () => {
+    const css = await readText("src/index.css");
+    expect(css).not.toContain('[data-theme="dark"] .topbar-icon-btn');
+    expect(css).not.toContain('[data-theme="dark"] .topbar-bell-btn');
+  });
+
+  it("the search panel's input text flips too", async () => {
+    const css = await readText("src/index.css");
+    const input = rule(css, ".search-input");
+    expect(input).toContain("color: var(--navy)");
+    expect(input).not.toContain("var(--ink)");
   });
 });

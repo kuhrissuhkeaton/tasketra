@@ -2,9 +2,12 @@
 // sidebar now, one contextual column instead of the two stacked tab bars
 // that used to sit on top of every project page. The global destinations
 // stay above this in AppSidebar; this component renders only the project
-// block: its name and stage, its sections in the v174 job-shaped groups
-// (Plan / Track / People / Wrap up, plus the ungrouped settings tail),
-// and the "More sections" grow list.
+// block: its switcher and stage, its sections in the v174 job-shaped
+// groups (Plan / Track / People / Wrap up, plus the ungrouped settings
+// tail), and the "More sections" grow list. Since v184.2 the project
+// name lives only in the switcher -- the static name that used to sit
+// above it repeated the same name twice in one column (Kk, at the
+// v184.1 visual gate).
 //
 // Behavior is unchanged underneath: selecting a section is the same
 // ?tab= navigation the pill bars used, the size system still decides
@@ -47,17 +50,23 @@ export function ProjectSidebarNav({
 }) {
   const [growOpen, setGrowOpen] = useState(false);
   const navigate = useNavigate();
-  // Phone Menu sheet only (CSS hides this above 860px): a project
-  // switcher at the top of the project's zone in the sheet.
+  // The project switcher at the top of the project's zone (in the phone
+  // Menu sheet and, since v184, on desktop too). Since v184.2 it is the
+  // project name's only home in the sidebar, so it renders from the
+  // first paint: the current project is always in its list, even before
+  // the full list loads (or if loading it fails).
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
     let live = true;
     api
       .listProjects()
       .then(({ projects: list }) => { if (live) setProjects(list.map((p) => ({ id: p.id, name: p.name }))); })
-      .catch(() => { /* the switcher just doesn't render */ });
+      .catch(() => { /* the switcher keeps the current project, below */ });
     return () => { live = false; };
   }, []);
+  const switcherProjects = projects.some((p) => p.id === projectId)
+    ? projects
+    : [{ id: projectId, name: projectName }, ...projects];
 
   function item(sec: NavSection) {
     const active = activeTab === sec.id;
@@ -97,25 +106,25 @@ export function ProjectSidebarNav({
   return (
     <div className="side-project-block">
       <div className="side-nav-group">
-        {/* v184: the project name never truncates (closes O9) -- it
-            wraps in the sidebar header; the title stays as a nicety. */}
-        <div className="side-nav-label side-project-name" title={projectName}>
-          {projectName}
+        {/* v184.2: the switcher alone carries the project name -- the
+            static name that sat above it until now only repeated it
+            (Kk, at the v184.1 visual gate). The name itself is never
+            shortened in the data: the select's value is the full name,
+            the full name is the control's title, and the opened list
+            shows every project's full name. */}
+        <div className="side-project-switcher">
+          <label className="sr-only" htmlFor="side-project-switch">Switch project</label>
+          <select
+            id="side-project-switch"
+            value={projectId}
+            title={projectName}
+            onChange={(e) => navigate(`/app/projects/${e.target.value}`)}
+          >
+            {switcherProjects.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
         </div>
-        {projects.length > 1 && (
-          <div className="side-project-switcher">
-            <label className="sr-only" htmlFor="side-project-switch">Switch project</label>
-            <select
-              id="side-project-switch"
-              value={projectId}
-              onChange={(e) => navigate(`/app/projects/${e.target.value}`)}
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
-        )}
         {stageLabel && <div className="side-project-stage">{stageLabel} stage</div>}
       </div>
 

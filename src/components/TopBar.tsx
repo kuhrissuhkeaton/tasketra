@@ -22,6 +22,12 @@ import { FeedbackModal } from "./FeedbackModal";
  * --page ground it disappeared into the background (Kk, at the v184
  * visual gate). It lives at the head of the sidebar now, on the dark
  * bar it was drawn for (see AppSidebar).
+ *
+ * v184.2: the bar no longer spans the window. The shell grid places it
+ * only over the content column, starting at the sidebar's right edge,
+ * so the breadcrumb/page label sits over the page it names (Kk, at the
+ * v184.1 visual gate); the sidebar runs the full height beside it, its
+ * header row sharing this bar's height (--topbar-height).
  */
 
 const PAGE_LABELS: Record<string, string> = {
