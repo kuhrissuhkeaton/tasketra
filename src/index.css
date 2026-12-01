@@ -944,19 +944,17 @@ body.col-resize-active * { cursor: col-resize !important; user-select: none !imp
   padding: 20px 16px 16px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
   display: flex; flex-direction: column;
 }
-/* v164.1: the sidebar's own scrollbar, themed to the sidebar. The aside
-   is the scroll container (100vh, overflow-y: auto above); unstyled it
-   showed the platform's light native bar against the dark green, which
-   read as a foreign object. A slim ivory thumb on a transparent track
-   instead, still a real draggable scrollbar (never display: none), with
-   a stable gutter so the nav content does not shift sideways when the
-   bar appears. Scoped to .sidebar only -- every other scroll region
-   (tables, drawers, panels) keeps its own treatment. */
-.sidebar { scrollbar-width: thin; scrollbar-color: rgba(242, 235, 217, 0.35) transparent; scrollbar-gutter: stable; }
-.sidebar::-webkit-scrollbar { width: 8px; }
-.sidebar::-webkit-scrollbar-track { background: transparent; }
-.sidebar::-webkit-scrollbar-thumb { background: rgba(242, 235, 217, 0.3); border-radius: 4px; }
-.sidebar::-webkit-scrollbar-thumb:hover { background: rgba(242, 235, 217, 0.48); }
+/* The sidebar's scrollbar: none visible. v164.1 themed it (a slim ivory
+   thumb, never display: none) when the aside itself was the scroll
+   container; at the v184.2 visual gate Kk ruled the visible bar itself
+   unpolished, so v184.3 supersedes that call: the scroll region (the
+   sidebar body on desktop -- see the v184.3 section at the end of this
+   file) hides its bar entirely and scrolls by wheel, trackpad and
+   keyboard as sidebars in polished apps do. Scoped to the sidebar
+   only -- every other scroll region (tables, drawers, panels) keeps
+   its own treatment. */
+.sidebar { scrollbar-width: none; }
+.sidebar::-webkit-scrollbar { display: none; }
 .sidebar-wordmark { display: block; margin-bottom: 24px; }
 .sidebar .brand-lockup-name { color: var(--ivory); }
 .sidebar .brand-lockup-beta { color: var(--ivory); border-color: rgba(242, 235, 217, 0.35); }
@@ -3542,6 +3540,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
     width: 100%; min-height: 44px; padding: 8px 10px; border-radius: var(--radius-sm);
     border: 1.5px solid rgba(242, 235, 217, 0.4); background: var(--ink); color: var(--ivory);
     font-family: inherit; font-size: 15px; font-weight: 600;
+    /* v184.3: same drawn chevron as the desktop rule (see the project
+       switcher section), inset from the edge with room reserved. */
+    appearance: none; -webkit-appearance: none; padding-right: 38px;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%23F2EBD9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    background-repeat: no-repeat; background-position: right 14px center; background-size: 12px;
   }
 }
 @media print {
@@ -3749,9 +3752,13 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .side-tab.active { background: rgba(242, 235, 217, 0.14); color: var(--paper); font-weight: 700; }
 .side-tab.active .nav-icon-wrap { background: rgba(207, 234, 70, 0.16); }
 .side-tab.active .nav-icon-glyph * { stroke: var(--lime); }
-/* The bar row keeps only the collapse control, at the right where the
-   bar's actions used to sit. */
-.sidebar-bar { justify-content: flex-end; }
+/* The bar row: the wordmark at the left, the collapse control at the
+   right. (In v184 the row held only the collapse control and was set to
+   flex-end; v184.2 put the wordmark back in the row but this later rule
+   kept winning, shoving the whole lockup right -- the "smushed with
+   space to the left" Kk caught at the v184.2 gate. v184.3 restores
+   space-between.) */
+.sidebar-bar { justify-content: space-between; }
 /* v184.1: the wordmark heads the bar, at the top of the sidebar body
    (so the phone Menu sheet, which IS the body, shows the brand too).
    The name and Beta pill take the ivory styling .sidebar already gives
@@ -3785,6 +3792,13 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   width: 100%; min-height: 44px; padding: 8px 10px; border-radius: var(--radius-sm);
   border: 1.5px solid rgba(242, 235, 217, 0.4); background: var(--ink); color: var(--ivory);
   font-family: inherit; font-size: 15px; font-weight: 600; box-sizing: border-box;
+  /* v184.3: the native arrow sat small at the box's extreme edge and
+     read as jammed (Kk, v184.2 gate). A drawn chevron instead, inset
+     14px, with the right padding reserving its room so a long project
+     name ellipsizes before it ever reaches the arrow. */
+  appearance: none; -webkit-appearance: none; padding-right: 38px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%23F2EBD9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-repeat: no-repeat; background-position: right 14px center; background-size: 12px;
 }
 
 /* --- The count badge (token sheet §5) --------------------------------
@@ -3952,4 +3966,33 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   /* The v174 print rule made the shell a block; the grid above is
      later in the file, so restate it here. */
   .project-shell { display: block; }
+}
+
+/* --- v184.3: sidebar polish (Kk's v184.2 visual gate, Dec 1, 2026) ----
+   Two structural pieces live here; the rest of the round is with its
+   rules above (the header row's space-between, the hidden scrollbar,
+   the switcher chevron, the Beta tag beside the name in Wordmark).
+
+   1. The brand header never scrolls away. Until now the aside itself
+      was the scroll container, so on a long sidebar the whole column --
+      header, switcher, nav -- scrolled under the account foot. On
+      desktop the aside now clips, and the sidebar BODY is the scroll
+      region: the header row stays pinned at the top, the account foot
+      still lands at the bottom on short sidebars (the nav's flex: 1
+      pushes it there, inside the body), and long sidebars scroll their
+      middle under the brand. The body's scrollbar is hidden (the
+      .sidebar rules above carry Kk's no-visible-bar ruling).
+   2. The lockup's gaps come from the spacing scale: 12px from the
+      glyph to the name, 8px from the name to the Beta tag (the base
+      lockup rules carry 10px / 7px for the smaller surfaces). */
+
+@media (min-width: 861px) {
+  .sidebar { overflow: hidden; }
+  .sidebar-body {
+    display: flex; flex-direction: column; flex: 1; min-height: 0;
+    overflow-y: auto; scrollbar-width: none;
+  }
+  .sidebar-body::-webkit-scrollbar { display: none; }
+  .sidebar .brand-lockup { gap: var(--space-3); }
+  .sidebar .brand-lockup-name-row { gap: var(--space-2); }
 }

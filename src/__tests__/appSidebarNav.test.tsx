@@ -178,4 +178,20 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     // other per width).
     expect(body.querySelector(".sidebar-wordmark-sheet")).not.toBeNull();
   });
+
+  it("the Beta tag sits beside the name in the header lockup (v184.3)", async () => {
+    await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
+    // Kk at the v184.2 gate: the logo, name and Beta pill looked
+    // "smushed" -- the tag stacked under the name in the sidebar
+    // variant. It belongs in the name row, beside "tasketra", in both
+    // wordmark copies (header row and phone sheet).
+    for (const wordmark of Array.from(container.querySelectorAll(".sidebar-wordmark"))) {
+      const row = wordmark.querySelector(".brand-lockup-name-row")!;
+      expect(row).not.toBeNull();
+      expect(row.querySelector(".brand-lockup-name")?.textContent).toBe("tasketra");
+      expect(row.querySelector(".brand-lockup-beta")?.textContent).toBe("Beta");
+      // And nowhere else in the lockup: exactly one tag, in the row.
+      expect(wordmark.querySelectorAll(".brand-lockup-beta")).toHaveLength(1);
+    }
+  });
 });

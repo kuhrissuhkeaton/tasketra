@@ -39,7 +39,9 @@ type WordmarkProps = { size?: "sm" | "md"; className?: string; beta?: boolean; m
  * The optional `beta` prop adds a small outlined "Beta" tag next to the
  * name -- used on in-app screens (sidebar, auth) so people already using
  * the product are reminded this is beta software, distinct from the
- * marketing landing page's own "Join the beta" framing.
+ * marketing landing page's own "Join the beta" framing. It sits beside
+ * the name in every variant (v184.3: the sidebar lockup used to stack it
+ * under the name, which read as thrown together at the visual gate).
  */
 export function Wordmark({ size = "md", className = "", beta = false, mark = false }: WordmarkProps) {
   const betaPill = beta ? <span className="brand-lockup-beta">Beta</span> : null;
@@ -49,9 +51,8 @@ export function Wordmark({ size = "md", className = "", beta = false, mark = fal
       <span className="brand-lockup-text">
         <span className="brand-lockup-name-row">
           <span className="brand-lockup-name">tasketra</span>
-          {!mark && betaPill}
+          {betaPill}
         </span>
-        {mark && betaPill}
       </span>
     </span>
   );

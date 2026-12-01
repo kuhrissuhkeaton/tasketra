@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v184.3",
+    date: "Dec 1, 2026",
+    title: "Sidebar polish: the logo settles in, the bar stops showing, the switcher gets its arrow back.",
+    body: "A last polish pass on the frame, again from looking at it in real use. At the top of the dark sidebar, the Tasketra logo, its name and the small Beta tag now sit on one line, evenly spaced and aligned with the menu below them -- before, the tag tucked itself underneath the name and the whole group sat off to one side. The logo also stays put now: on a long sidebar it used to scroll away with the menu, and a thin scrollbar showed at the sidebar's edge; the logo now stays at the top while the menu scrolls beneath it, and no bar shows. And the project switcher's arrow, which sat cramped against the edge of its box, is now a proper arrow with room around it. Nothing about your projects has changed -- same work, same numbers, in a frame that now feels finished rather than assembled.",
+  },
+  {
     version: "v184.2",
     date: "Dec 1, 2026",
     title: "The corner, straightened out: the logo at the top of the bar, titles over their pages.",

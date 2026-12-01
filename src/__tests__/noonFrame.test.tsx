@@ -178,3 +178,45 @@ describe("top bar controls in dark mode (v184.2 CSS contract)", () => {
     expect(input).not.toContain("var(--ink)");
   });
 });
+
+describe("v184.3 sidebar polish (CSS contracts)", () => {
+  // All rules carrying a selector, joined: these properties are spread
+  // across the base rules and the v184.3 section, so the first-match
+  // helper above is not enough.
+  const rules = (css: string, sel: string) =>
+    Array.from(css.matchAll(new RegExp(`\\${sel} \\{[^}]*\\}`, "g"))).map((m) => m[0]).join("\n");
+
+  it("the header row spreads its ends: no flex-end rule shoves the lockup right", async () => {
+    const css = await readText("src/index.css");
+    // The v184-era rule (bar = collapse control only) survived v184.2
+    // and pushed the wordmark + control to the right as one cramped
+    // group. It is retired; space-between is the row's rule.
+    expect(css).not.toContain(".sidebar-bar { justify-content: flex-end; }");
+    expect(rules(css, ".sidebar-bar")).toContain("justify-content: space-between");
+  });
+
+  it("the sidebar shows no scrollbar, and the body is the scroll region under the pinned header", async () => {
+    const css = await readText("src/index.css");
+    expect(rules(css, ".sidebar")).toContain("scrollbar-width: none");
+    expect(rules(css, ".sidebar::-webkit-scrollbar")).toContain("display: none");
+    const body = rules(css, ".sidebar-body");
+    expect(body).toContain("overflow-y: auto");
+    expect(body).toContain("scrollbar-width: none");
+    expect(rules(css, ".sidebar-body::-webkit-scrollbar")).toContain("display: none");
+  });
+
+  it("the project switcher draws its own chevron, inset, with room reserved", async () => {
+    const css = await readText("src/index.css");
+    const sel = rules(css, ".side-project-switcher select");
+    expect(sel).toContain("appearance: none");
+    expect(sel).toContain("padding-right: 38px");
+    expect(sel).toContain("background-position: right 14px center");
+    expect(sel).toContain("data:image/svg+xml");
+  });
+
+  it("the sidebar lockup gaps come from the spacing scale", async () => {
+    const css = await readText("src/index.css");
+    expect(rules(css, ".sidebar .brand-lockup")).toContain("gap: var(--space-3)");
+    expect(rules(css, ".sidebar .brand-lockup-name-row")).toContain("gap: var(--space-2)");
+  });
+});
