@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+//
+// v184 (redesign Phase 1): the new frame components -- CountBadge (the
+// 9+ rule, exact accessible label), HelpCircle (tap to open, one at a
+// time, tap elsewhere closes), StatCardRow (at most four cards),
+// TabsSearchRow (views of one list; tab counts stay neutral, never the
+// red badge), and the TopBar breadcrumb.
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { CountBadge, countBadgeText } from "../components/CountBadge";
+import { HelpCircle } from "../components/HelpCircle";
+import { StatCard, StatCardRow } from "../components/StatCard";
+import { TabsSearchRow } from "../components/TabsSearchRow";
+
+let container: HTMLDivElement;
+let root: Root;
+beforeAll(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => { act(() => root.unmount()); container.remove(); });
+
+function render(node: React.ReactNode) {
+  act(() => { root.render(<MemoryRouter>{node}</MemoryRouter>); });
+}
+
+describe("CountBadge", () => {
+  it("shows the exact number up to 9 and 9+ above, with the exact count as its label", () => {
+    render(<CountBadge count={3} label="3 waiting" />);
+    const badge = container.querySelector(".count-badge")!;
+    expect(badge.textContent).toBe("3");
+    expect(badge.getAttribute("aria-label")).toBe("3 waiting");
+    act(() => root.unmount()); root = createRoot(container);
+    render(<CountBadge count={11} label="11 waiting" />);
+    const big = container.querySelector(".count-badge")!;
+    expect(big.textContent).toBe("9+");
+    expect(big.getAttribute("aria-label")).toBe("11 waiting");
+  });
+
+  it("renders nothing at zero", () => {
+    render(<CountBadge count={0} label="0 waiting" />);
+    expect(container.querySelector(".count-badge")).toBeNull();
+  });
+
+  it("countBadgeText follows the same rule", () => {
+    expect(countBadgeText(0)).toBe("");
+    expect(countBadgeText(9)).toBe("9");
+    expect(countBadgeText(10)).toBe("9+");
+  });
+});
+
+describe("HelpCircle", () => {
+  it("opens its tip card on tap, closes on a tap elsewhere, and only one opens at a time", () => {
+    render(
+      <>
+        <HelpCircle label="Help: No owner" what="These tasks have nobody responsible." tip="Assign in People." />
+        <HelpCircle label="Help: Baseline" what="The approved plan." tip="Lock it after the charter." />
+      </>,
+    );
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>(".help-circle-btn")];
+    expect(container.querySelector(".help-tip-card")).toBeNull();
+    act(() => { buttons[0].click(); });
+    expect(container.querySelector(".help-tip-card")?.textContent).toContain("nobody responsible");
+    expect(container.querySelector(".help-tip-label")?.textContent).toBe("Quick tip");
+    // Opening the second closes the first.
+    act(() => { buttons[1].click(); });
+    const cards = container.querySelectorAll(".help-tip-card");
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain("approved plan");
+    // A tap elsewhere closes it.
+    act(() => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(container.querySelector(".help-tip-card")).toBeNull();
+  });
+});
+
+describe("StatCardRow", () => {
+  it("renders at most four cards, each with label, value and context", () => {
+    render(
+      <StatCardRow
+        cards={[
+          <StatCard key="1" label="Open tasks" value={22} context="none done yet" />,
+          <StatCard key="2" label="Due this week" value={1} context="Initiation · Fri, Dec 4" />,
+          <StatCard key="3" label="No owner" value={22} context="every task" />,
+          <StatCard key="4" label="Overdue" value={0} context="nothing late" />,
+          <StatCard key="5" label="Extra" value={99} context="must be dropped" />,
+        ]}
+      />,
+    );
+    const cards = container.querySelectorAll(".stat-card");
+    expect(cards).toHaveLength(4);
+    expect(container.textContent).not.toContain("must be dropped");
+    expect(cards[0].querySelector(".stat-card-value")?.textContent).toBe("22");
+    expect(cards[0].querySelector(".stat-card-context")?.textContent).toBe("none done yet");
+  });
+});
+
+describe("TabsSearchRow", () => {
+  it("renders the views of one list as tabs; counts are neutral, never a red badge", () => {
+    const onTab = vi.fn();
+    render(
+      <TabsSearchRow
+        tabs={[
+          { id: "all", label: "All", count: 22 },
+          { id: "noowner", label: "No owner", count: 22 },
+          { id: "blocked", label: "Blocked", count: 0 },
+          { id: "done", label: "Done" },
+        ]}
+        activeId="all"
+        onTab={onTab}
+        tabsLabel="Task views"
+        searchValue=""
+        onSearch={() => {}}
+        searchPlaceholder="Search tasks…"
+      />,
+    );
+    const tabs = [...container.querySelectorAll<HTMLButtonElement>(".tabs-search-tab")];
+    expect(tabs.map((t) => t.textContent)).toEqual(["All22", "No owner22", "Blocked0", "Done"]);
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector(".count-badge")).toBeNull();
+    expect(container.querySelector(".tabs-search-count")?.textContent).toBe("22");
+    act(() => { tabs[2].click(); });
+    expect(onTab).toHaveBeenCalledWith("blocked");
+  });
+});

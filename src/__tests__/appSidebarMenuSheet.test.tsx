@@ -98,7 +98,10 @@ describe("Menu sheet at phone width (R3-pre)", () => {
     await render();
     await openSheet();
     const first = sheetFocusables()[0];
-    expect(first.getAttribute("href")).toBe("/app/projects?new=1");
+    // v184: the team switcher leads the sheet now (the New project
+    // button that used to head the nav is gone; Projects keeps the
+    // create path).
+    expect(first.getAttribute("href")).toBe("/app/people");
     expect(document.activeElement).toBe(first);
   });
 

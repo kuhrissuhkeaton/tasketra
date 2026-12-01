@@ -30,7 +30,7 @@ function timeAgo(iso: string | null): string {
  * load, when the tab regains focus and when opened -- never on a timer, to
  * keep function calls down. If the request fails it quietly shows nothing.
  */
-export function NotificationBell() {
+export function NotificationBell({ variant = "sidebar" }: { variant?: "sidebar" | "topbar" } = {}) {
   const { pathname } = useLocation();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [seenVersion, setSeenVersion] = useState<string | null>(null);
@@ -154,7 +154,7 @@ export function NotificationBell() {
       <button
         type="button"
         ref={buttonRef}
-        className="sidebar-bell-btn"
+        className={variant === "topbar" ? "sidebar-bell-btn topbar-bell-btn" : "sidebar-bell-btn"}
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -167,7 +167,7 @@ export function NotificationBell() {
         {badge && <span className="sidebar-bell-badge" aria-hidden="true">{badge}</span>}
       </button>
       {open && createPortal(
-        <div ref={panelRef} className="notif-panel" role="dialog" aria-label="Notifications" tabIndex={-1} onKeyDown={onPanelKeyDown}>
+        <div ref={panelRef} className={variant === "topbar" ? "notif-panel notif-panel-topbar" : "notif-panel"} role="dialog" aria-label="Notifications" tabIndex={-1} onKeyDown={onPanelKeyDown}>
           <div className="notif-head">
             <strong>Notifications</strong>
             <button type="button" className="notif-markall" onClick={markAllRead} disabled={unreadCount === 0}>

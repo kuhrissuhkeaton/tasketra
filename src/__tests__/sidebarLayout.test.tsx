@@ -47,20 +47,25 @@ describe("sidebar layout", () => {
     expect(nav).toContain("/app/projects");
     expect(nav).toContain("/app/sync");
     expect(nav).toContain("/app/workload");
-    // v174: the cross-project views live in the sidebar's Portfolio group,
-    // and What's new / My activity moved to the footer.
     expect(nav).toContain("/app/decisions");
     expect(nav).toContain("/app/risks");
+    // v184: Learn / What's new / My activity are the nav's quiet zone;
+    // Account and Billing live in the top bar's avatar menu (and in the
+    // footer's phone-only flat list), never in the nav itself.
     expect(nav).toContain("/app/resources");
-    expect(nav).not.toContain("/app/activity");
+    expect(nav).toContain("/app/whats-new");
+    expect(nav).toContain("/app/activity");
     expect(nav).not.toContain("/app/account");
     expect(nav).not.toContain("/app/billing");
     const foot = hrefs(".sidebar-footer");
-    expect(foot).toContain("/app/whats-new");
-    expect(foot).toContain("/app/activity");
     expect(foot).toContain("/app/account");
     expect(foot).toContain("/app/billing");
     expect(foot).not.toContain("/app/founding");
+    // The avatar menu carries the account destinations on desktop.
+    const menu = hrefs(".topbar-menu");
+    expect(menu).toContain("/app/account");
+    expect(menu).toContain("/app/billing");
+    expect(menu).toContain("/legal");
   });
 
   it("shows the Founder hub instead of Billing for founding members", () => {
@@ -68,6 +73,9 @@ describe("sidebar layout", () => {
     const foot = hrefs(".sidebar-footer");
     expect(foot).toContain("/app/founding");
     expect(foot).not.toContain("/app/billing");
+    const menu = hrefs(".topbar-menu");
+    expect(menu).toContain("/app/founding");
+    expect(menu).not.toContain("/app/billing");
   });
 
   it("shows the Admin group only to admins", () => {
@@ -81,8 +89,11 @@ describe("sidebar layout", () => {
 
   it("gives every footer row an icon so the rows line up", () => {
     mount({ id: "u1", email: "a@example.com", plan: "free" });
+    // v184: the footer's rows are the phone flat account list (Account,
+    // Billing, Sign out) -- the desktop account rows moved to the top
+    // bar's avatar menu.
     const rows = Array.from(container.querySelectorAll(".sidebar-footer .side-tab"));
-    expect(rows.length).toBeGreaterThanOrEqual(5);
+    expect(rows.length).toBeGreaterThanOrEqual(3);
     for (const row of rows) expect(row.querySelector("svg")).not.toBeNull();
   });
 });

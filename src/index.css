@@ -256,6 +256,27 @@
   --skel-base: #EAE3CF;
   --skel-highlight: #F6F2E4;
 
+  /* v184 (redesign Phase 1): the Noon-system tokens, token sheet §1
+     verbatim. --ink / --lime / --ivory above already carried the sheet's
+     values; the ones below are new. The sheet's --border is #E3DCC8; the
+     app's existing --border (#E7DFC8, used by every panel in the app) is
+     kept for this chrome-only phase so no content surface changes shade
+     mid-redesign -- the frame's own components use these tokens, and the
+     border unification is Wren's call at the visual gate. */
+  --paper: #F2EBD9;        /* cream surfaces, active states on dark */
+  --page: #F7F3E8;         /* app background behind the content sheet */
+  --card: #FFFDF8;         /* panels, cards, the content sheet */
+  --border-soft: #EAE4D2;  /* row dividers inside panels */
+  --muted: #6E7263;        /* secondary text, meta lines */
+  --faint: #9A9C8E;        /* captions, placeholders, disabled hints */
+  --badge-red: #C93A2E;    /* count badges; genuine danger */
+  --off-bg: #F7E3DF;  --off: #A34A3E;   /* off-track pill (with its reason) */
+  --risk-bg: #F7EED3; --risk: #8A6D1F;  /* at-risk pill (with its reason) */
+  --on-bg: #E7EDDF;   --on: #4C6440;    /* on-track pill */
+  /* Spacing scale (token sheet §3): 4 / 8 / 12 / 16 / 24 / 32 / 48 only. */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 24px; --space-6: 32px; --space-7: 48px;
+
   --radius: 16px;
   --radius-sm: 10px;
   --radius-pill: 999px;
@@ -288,6 +309,11 @@
     --navy: #F2EBD9;
     --cream: #1E2417;
     --panel: #242B1C;
+    --page: #1E2417;
+    --card: #242B1C;
+    --border-soft: #2E3626;
+    --muted: #A8A58F;
+    --faint: #7E826E;
     --slate: #A8A58F;
     --border: #3A4530;
     --red: #E2725A;
@@ -305,6 +331,14 @@
   --navy: #F2EBD9;
   --cream: #1E2417;
   --panel: #242B1C;
+  /* v184 tokens in dark: page/card follow the app's dark surfaces; the
+     fixed accents (paper, lime, badge-red, status pills) do not flip,
+     the same rule --ink/--ivory already follow. */
+  --page: #1E2417;
+  --card: #242B1C;
+  --border-soft: #2E3626;
+  --muted: #A8A58F;
+  --faint: #7E826E;
   --slate: #A8A58F;
   --border: #3A4530;
   --red: #E2725A;
@@ -3606,4 +3640,208 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   .today-list-row .status-select { font-size: 16px; }
   /* Font only: this field's 32px minimum height is a named exclusion. */
   .tw-date input { font-size: 16px; }
+}
+
+/* =====================================================================
+   v184 -- redesign Phase 1: the Noon frame (token sheet §4).
+   Four layers, in order: top bar, side bar, stat cards, the work. This
+   section is appended last so its frame rules win over the v174 sidebar
+   rules above at equal specificity; content rules are untouched --
+   existing screens render inside the frame unchanged underneath.
+   ===================================================================== */
+
+/* The shell wraps: the top bar takes the full first row, the side bar
+   and the main column the second. The page background is the sheet's
+   --page ground now. */
+.project-shell { flex-wrap: wrap; background: var(--page); }
+.project-main { background: transparent; }
+
+/* --- Layer 1: the top bar -------------------------------------------
+   60px, --page background, no border. Logo left, breadcrumb + page
+   beside it, four quiet round controls at the right. Nothing else. */
+.app-topbar {
+  flex: 0 0 100%; height: 60px; box-sizing: border-box;
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: 0 var(--space-4);
+  background: var(--page);
+  position: sticky; top: 0; z-index: 58;
+}
+.topbar-logo { display: inline-flex; align-items: center; text-decoration: none; flex-shrink: 0; }
+.topbar-logo .brand-lockup-name { color: var(--ink); }
+.topbar-logo .brand-lockup-beta { color: var(--ink); border-color: rgba(28, 36, 21, 0.35); }
+:root[data-theme="dark"] .topbar-logo .brand-lockup-name { color: var(--paper); }
+.topbar-crumb {
+  font-size: 15px; font-weight: 600; color: var(--navy);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.topbar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+.topbar-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 1.5px solid rgba(28, 36, 21, 0.3); background: none;
+  color: var(--ink); cursor: pointer; text-decoration: none; font: inherit;
+}
+:root[data-theme="dark"] .topbar-icon-btn { border-color: rgba(242, 235, 217, 0.4); color: var(--paper); }
+.topbar-icon-btn:hover { background: rgba(28, 36, 21, 0.06); }
+.topbar-help-glyph { font-size: 16px; font-weight: 700; line-height: 1; }
+/* The bell in the top bar: same button, light-ground colours, and its
+   unread badge takes the badge red (a needs-a-look count). */
+.topbar-bell-btn { border-color: rgba(28, 36, 21, 0.3); color: var(--ink); }
+:root[data-theme="dark"] .topbar-bell-btn { border-color: rgba(242, 235, 217, 0.4); color: var(--paper); }
+.topbar-bell-btn:hover { background: rgba(28, 36, 21, 0.06); }
+.topbar-bell-btn .sidebar-bell-badge { background: var(--badge-red); color: #fff; border-radius: 999px; }
+.notif-panel-topbar { left: auto; right: 16px; top: 64px; }
+
+/* The avatar and its menu. The avatar is 36px (token sheet §4); the
+   menu is a flat card -- border, no shadow (the sheet allows shadows
+   only on the help tip card). */
+.topbar-avatar-wrap { position: relative; }
+.topbar-avatar-btn {
+  display: inline-flex; padding: 0; border: none; background: none; cursor: pointer; border-radius: 50%;
+}
+.topbar-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; display: block; }
+.topbar-avatar-initials {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; color: var(--ink);
+}
+.topbar-menu {
+  position: absolute; right: 0; top: calc(100% + var(--space-2)); width: 248px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  padding: var(--space-2); z-index: 70; box-sizing: border-box;
+}
+.topbar-menu-head { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-soft); margin-bottom: var(--space-1); }
+.topbar-menu-name { display: block; font-size: 14px; font-weight: 700; color: var(--navy); }
+.topbar-menu-email { display: block; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-menu-item {
+  display: flex; align-items: center; width: 100%; box-sizing: border-box;
+  padding: 10px var(--space-3); border-radius: var(--space-2);
+  background: none; border: none; font: inherit; font-size: 14.5px; font-weight: 600;
+  color: var(--navy); text-decoration: none; text-align: left; cursor: pointer;
+  min-height: 44px;
+}
+.topbar-menu-item:hover { background: var(--surface-muted); }
+.topbar-menu-item:disabled { opacity: 0.55; cursor: default; }
+.topbar-menu-label {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); padding: var(--space-2) var(--space-3) var(--space-1);
+}
+.topbar-menu-note { font-size: 13px; color: var(--muted); padding: 0 var(--space-3); margin: var(--space-1) 0; }
+
+/* --- Layer 2: the side bar ------------------------------------------
+   The dark bar now starts under the top bar. Active item = soft pill
+   (the sheet's rule), not the old lime block. */
+.sidebar { top: 60px; height: calc(100vh - 60px); }
+.side-tab.active { background: rgba(242, 235, 217, 0.14); color: var(--paper); font-weight: 700; }
+.side-tab.active .nav-icon-wrap { background: rgba(207, 234, 70, 0.16); }
+.side-tab.active .nav-icon-glyph * { stroke: var(--lime); }
+/* The bar row keeps only the collapse control, at the right where the
+   bar's actions used to sit. */
+.sidebar-bar { justify-content: flex-end; }
+/* The switcher: a card-styled block at the top of the bar. */
+.side-switcher {
+  display: block; text-decoration: none; box-sizing: border-box;
+  background: rgba(242, 235, 217, 0.07); border: 1px solid rgba(242, 235, 217, 0.16);
+  border-radius: 14px; padding: var(--space-3) 14px; margin-bottom: var(--space-4);
+}
+.side-switcher-name { display: block; font-size: 14.5px; font-weight: 700; color: var(--paper); line-height: 1.3; }
+.side-switcher-sub { display: block; font-size: 12.5px; color: #AEB69C; margin-top: 2px; }
+/* The quiet zone: below a hairline, at the foot of the nav. */
+.side-quiet-zone { border-top: 1px solid rgba(242, 235, 217, 0.14); padding-top: var(--space-3); }
+/* The account at the foot of the bar. */
+.sidebar-account-foot { padding: 2px 14px var(--space-1); }
+.sidebar-account-name { display: block; font-size: 13.5px; font-weight: 700; color: var(--paper); }
+.sidebar-account-email { display: block; font-size: 12.5px; color: #9A9C8E; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-collapsed .side-switcher, .sidebar-collapsed .sidebar-account-foot { display: none; }
+
+/* The project name never truncates (closes O9 for the sidebar header):
+   it wraps instead, and the project switcher shows on desktop too. */
+.side-project-name { overflow: visible; text-overflow: clip; white-space: normal; word-break: break-word; line-height: 1.35; }
+.side-project-switcher { display: block; margin: 2px 0 6px; }
+.side-project-switcher select {
+  width: 100%; min-height: 44px; padding: 8px 10px; border-radius: var(--radius-sm);
+  border: 1.5px solid rgba(242, 235, 217, 0.4); background: var(--ink); color: var(--ivory);
+  font-family: inherit; font-size: 15px; font-weight: 600; box-sizing: border-box;
+}
+
+/* --- The count badge (token sheet §5) --------------------------------
+   Red circle, white bold number, 23px; exact to 9, "9+" above. */
+.count-badge {
+  margin-left: auto; flex-shrink: 0;
+  width: 23px; height: 23px; border-radius: 50%;
+  background: var(--badge-red); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums;
+}
+
+/* --- Layer 3: the content sheet + stat cards ------------------------- */
+.content-sheet {
+  background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+  padding: var(--space-5); box-sizing: border-box;
+}
+.stat-card-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-4); }
+.stat-card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  padding: var(--space-4); box-sizing: border-box; min-width: 0;
+}
+.stat-card-label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted);
+}
+.stat-card-value { font-size: 30px; font-weight: 700; color: var(--navy); line-height: 1.15; margin-top: var(--space-1); font-variant-numeric: tabular-nums; }
+.stat-card-context { font-size: 13px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+
+/* --- Layer 4: tabs + search over one list ---------------------------- */
+.tabs-search-row {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+}
+.tabs-search-tabs { display: inline-flex; background: var(--surface-muted); border-radius: var(--radius-sm); padding: 2px; }
+.tabs-search-tab {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px;
+  padding: 6px 14px; border: none; border-radius: 8px; background: none;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.tabs-search-tab.active { background: var(--card); color: var(--navy); }
+.tabs-search-count { font-size: 12.5px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
+.tabs-search-controls { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
+.tabs-search-input {
+  font: inherit; font-size: 16px; color: var(--navy);
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 8px 12px; min-height: 40px; box-sizing: border-box;
+}
+
+/* --- Help circles (token sheet §5) -----------------------------------
+   17px circled ?, muted outline; the tip card is the one shadowed
+   surface the sheet allows. */
+.help-circle { position: relative; display: inline-flex; vertical-align: middle; }
+.help-circle-btn {
+  width: 17px; height: 17px; border-radius: 50%; flex-shrink: 0;
+  border: 1.5px solid var(--faint); background: none; color: var(--muted);
+  font: inherit; font-size: 11px; font-weight: 700; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+}
+.help-tip-card {
+  position: absolute; left: 0; top: calc(100% + var(--space-2)); z-index: 80;
+  width: 248px; box-sizing: border-box;
+  background: var(--ink); color: var(--paper); border-radius: 10px;
+  padding: var(--space-3) 14px; box-shadow: var(--shadow-lift);
+  font-size: 13.5px; line-height: 1.45; text-align: left;
+}
+.help-tip-what { display: block; }
+.help-tip-tip { display: block; margin-top: var(--space-2); }
+.help-tip-label {
+  display: block; font-size: 11px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.12em; color: var(--lime); margin-bottom: 2px;
+}
+
+/* --- Phone: frame order does not change ------------------------------ */
+@media (max-width: 860px) {
+  .sidebar { top: 0; height: auto; }
+  /* The top bar carries the chrome on phones too; the sidebar's own
+     bar row (collapse control) is desktop-only. */
+  .sidebar .sidebar-bar { display: none; }
+  .stat-card-row { grid-template-columns: repeat(2, 1fr); }
+  .topbar-crumb { font-size: 14px; }
+}
+@media print {
+  .app-topbar { display: none !important; }
 }

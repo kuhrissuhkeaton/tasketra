@@ -16,6 +16,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { NavGroup } from "./AppSidebar";
+import { CountBadge } from "./CountBadge";
 import { NavIcon, type NavIconName } from "./NavIcon";
 import { api } from "../lib/api";
 import type { NavGroup as NavGroupData, NavSection } from "../lib/projectNav";
@@ -61,9 +62,7 @@ export function ProjectSidebarNav({
   function item(sec: NavSection) {
     const active = activeTab === sec.id;
     const badge = sec.id === "decisions" && decisionsWaiting > 0 && (
-      <span className="side-badge" aria-label={`${decisionsWaiting} waiting`}>
-        {decisionsWaiting}
-      </span>
+      <CountBadge count={decisionsWaiting} label={`${decisionsWaiting} waiting`} />
     );
     if (sec.href) {
       return (
@@ -98,8 +97,8 @@ export function ProjectSidebarNav({
   return (
     <div className="side-project-block">
       <div className="side-nav-group">
-        {/* The label truncates in the narrow sidebar; the full project
-            name is on hover (kept from v160, F-24). */}
+        {/* v184: the project name never truncates (closes O9) -- it
+            wraps in the sidebar header; the title stays as a nicety. */}
         <div className="side-nav-label side-project-name" title={projectName}>
           {projectName}
         </div>
@@ -132,7 +131,11 @@ export function ProjectSidebarNav({
             <div className="side-nav-items">{item(sections[0])}</div>
           </div>
         ) : (
-          <NavGroup key={group.id} label={group.label}>
+          // v184 (token sheet §4): Wrap up collapses to one line -- the
+          // group starts collapsed; Plan / Track / People start open as
+          // before. (On phones groups never sit collapsed; the v174 CSS
+          // still wins there.)
+          <NavGroup key={group.id} label={group.label} defaultCollapsed={group.id === "wrapup"}>
             {sections.map(item)}
           </NavGroup>
         ),

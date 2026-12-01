@@ -85,11 +85,13 @@ describe("ProjectSidebarNav", () => {
 
   it("shows the decisions badge only when decisions are waiting", () => {
     render({ decisionsWaiting: 3 });
-    expect(host?.querySelector(".side-badge")?.textContent).toBe("3");
+    // v184: the badge is the shared red CountBadge (token sheet §5).
+    expect(host?.querySelector(".count-badge")?.textContent).toBe("3");
+    expect(host?.querySelector(".count-badge")?.getAttribute("aria-label")).toBe("3 waiting");
     act(() => root?.unmount());
     root = createRoot(host!);
     render({ decisionsWaiting: 0 });
-    expect(host?.querySelector(".side-badge")).toBeNull();
+    expect(host?.querySelector(".count-badge")).toBeNull();
   });
 
   it("opens a tab when an item is clicked", () => {

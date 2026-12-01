@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
 import { api } from "../lib/api";
-import { avatarColor, initials } from "../lib/avatar";
-import { Wordmark } from "./Wordmark";
-import { FeedbackModal } from "./FeedbackModal";
+import { isHighExposureRisk } from "../lib/riskExposure";
 import { NavIcon } from "./NavIcon";
-import { NotificationBell } from "./NotificationBell";
-import { GlobalSearch } from "./GlobalSearch";
+import { TopBar } from "./TopBar";
+import { CountBadge } from "./CountBadge";
 import { PhoneBottomBar } from "./PhoneBottomBar";
 import { readSidebarCollapsed, writeSidebarCollapsed, readNavGroupCollapsed, writeNavGroupCollapsed } from "../lib/sidebarState";
 
@@ -92,12 +90,6 @@ export function NavGroup({
 export function AppSidebar({ children }: { children?: ReactNode }) {
   const { user, logout } = useAuth();
   const { pathname, search } = useLocation();
-  const navigate = useNavigate();
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  // v159 (F-19): the footer account rows became a compact user menu.
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [tourBusy, setTourBusy] = useState(false);
-  const [helpNotice, setHelpNotice] = useState<string | null>(null);
   // Phone-width menu sheet. On desktop the sidebar is always open and this
   // does nothing; below 860px the navigation sits in a sheet the bottom
   // bar's Menu button opens (PhoneBottomBar).
@@ -112,40 +104,44 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
   // Desktop only: tuck the sidebar down to a strip of icons. Remembered per browser.
   const [collapsed, setCollapsed] = useState<boolean>(() => readSidebarCollapsed());
   const asideRef = useRef<HTMLElement>(null);
-  // The Portfolio Decisions badge: open decision requests across the
-  // member's projects, from the same rollup the Dashboard uses.
+  // The needs-a-look counts (v184, token sheet §5: the red badge's one
+  // meaning): open decision requests waiting, and high-exposure risks,
+  // both across the member's projects from the same portfolio rollup the
+  // Dashboard uses and the shared high-exposure definition (lib/
+  // riskExposure -- the count the Risks register header itself uses).
   const [decisionsWaiting, setDecisionsWaiting] = useState(0);
+  const [risksHigh, setRisksHigh] = useState(0);
+  // The switcher's team name (R6 workspace): the workspace's own name
+  // when it has one, else its display name ("Karissa Keaton's team").
+  const [teamName, setTeamName] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
     api
       .getPortfolio()
-      .then((d) => { if (live) setDecisionsWaiting(d.openDecisions?.length ?? 0); })
-      .catch(() => { /* badge just stays as it was */ });
+      .then((d) => {
+        if (!live) return;
+        setDecisionsWaiting(d.openDecisions?.length ?? 0);
+        setRisksHigh((d.openRisks ?? []).filter((r) => isHighExposureRisk(r)).length);
+      })
+      .catch(() => { /* badges just stay as they were */ });
     return () => { live = false; };
   }, [pathname]);
 
-  // Going somewhere closes the menus.
-  useEffect(() => { setMenuOpen(false); setUserMenuOpen(false); }, [pathname, search]);
+  useEffect(() => {
+    let live = true;
+    api
+      .getWorkspaceSummary()
+      .then((s) => {
+        if (!live) return;
+        setTeamName(s.ownWorkspace?.name ?? s.ownWorkspace?.displayName ?? null);
+      })
+      .catch(() => { /* the switcher falls back to the member's own name */ });
+    return () => { live = false; };
+  }, []);
 
-  // The Help group's Tour entry: the same replay the Resource hub offers --
-  // the tour walks through a real project, so it opens the first one.
-  async function replayTour() {
-    setTourBusy(true);
-    setHelpNotice(null);
-    try {
-      const { projects } = await api.listProjects();
-      if (projects.length === 0) {
-        setHelpNotice("Create a project first, the tour walks through a real one.");
-        return;
-      }
-      navigate(`/app/projects/${projects[0].id}`, { state: { startTour: true, forceReplay: true } });
-    } catch {
-      setHelpNotice("Couldn't load your projects. Try again from the Resource hub.");
-    } finally {
-      setTourBusy(false);
-    }
-  }
+  // Going somewhere closes the menu sheet.
+  useEffect(() => { setMenuOpen(false); }, [pathname, search]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -249,6 +245,10 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
 
   return (
     <>
+    {/* v184: the frame's top bar (logo, breadcrumb, search / help / bell /
+        avatar) sits above the shell; the sidebar below it is the dark
+        work bar only. */}
+    <TopBar />
     <aside ref={asideRef} className={sidebarClass}>
       {/* Keyboard shortcut past the navigation: visible only when focused. */}
       <a
@@ -265,12 +265,12 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
       >
         Skip to main content
       </a>
+      {/* v184: the wordmark, search and bell moved to the top bar. What
+          stays here is the desktop collapse control, right-aligned where
+          the bar's actions used to sit. On phones this row is hidden --
+          the top bar carries the chrome there too. */}
       <div className="sidebar-bar">
-        <Link to="/app" className="sidebar-wordmark">
-          <Wordmark size="sm" beta mark />
-        </Link>
         <div className="sidebar-bar-actions">
-          <NotificationBell />
           <button
             type="button"
             className="sidebar-collapse-btn"
@@ -283,8 +283,6 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
           </button>
         </div>
       </div>
-
-      <GlobalSearch />
 
       {/* R3-pre: while the sheet is open at phone width, a backdrop sits
           behind it (above the page, below the sheet) and a tap on it
@@ -309,14 +307,24 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
         aria-modal={sheetActive ? true : undefined}
         aria-label={sheetActive ? "Menu" : undefined}
       >
-      <nav className="side-nav" id="sidebar-nav" aria-label="Main">
-        <Link to="/app/projects?new=1" className="sidebar-new-project" title="New project">
-          <span aria-hidden="true" className="sidebar-new-plus">+</span>
-          <span className="sidebar-new-label">New project</span>
-        </Link>
+      {/* v184 (token sheet §4 layer 2): the switcher at the top of the
+          bar, styled like a card. One workspace per account in the R6
+          model, so this names the team and links to its home (People);
+          inside a project the project block below carries its own
+          switcher. */}
+      <Link to="/app/people" className="side-switcher" title="Your team">
+        <span className="side-switcher-name">{teamName ?? (user?.display_name ? `${user.display_name}'s team` : "Your team")}</span>
+        <span className="side-switcher-sub">Team <span aria-hidden="true">▾</span></span>
+      </Link>
 
-        {/* The primary list: ungrouped since v174 (the "Workspace" label
-            named the container, not a job, and earned nothing). */}
+      <nav className="side-nav" id="sidebar-nav" aria-label="Main">
+        {/* v184: the in-sidebar New Project button is gone -- Projects
+            keeps the create path (the Projects page's own New project,
+            /app/projects?new=1), and the phone bottom bar's + sheet
+            keeps New project too. The bar now holds only the work. */}
+
+        {/* The work: exactly six items, ungrouped (token sheet §4). The
+            two cross-project views carry the red needs-a-look badge. */}
         <div className="side-nav-group">
           <div className="side-nav-items">
             <Link to="/app" className={tabCls(pathname === "/app")}>
@@ -335,28 +343,41 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
               <NavIcon name="team" active={pathname === "/app/workload"} />
               Workload
             </Link>
+            <Link to="/app/decisions" className={tabCls(pathname === "/app/decisions")}>
+              <NavIcon name="decisions" active={pathname === "/app/decisions"} />
+              Decisions
+              <CountBadge count={decisionsWaiting} label={`${decisionsWaiting} waiting`} />
+            </Link>
+            <Link to="/app/risks" className={tabCls(pathname === "/app/risks")}>
+              <NavIcon name="risks" active={pathname === "/app/risks"} />
+              Risks &amp; Issues
+              <CountBadge count={risksHigh} label={`${risksHigh} high risks`} />
+            </Link>
           </div>
         </div>
 
-        {/* The cross-project views, moved here from the retired tab bar so
-            they live in the same system as everything else. */}
-        <NavGroup label="Portfolio">
-          <Link to="/app/decisions" className={tabCls(pathname === "/app/decisions")}>
-            <NavIcon name="decisions" active={pathname === "/app/decisions"} />
-            Decisions
-            {decisionsWaiting > 0 && (
-              <span className="side-badge" aria-label={`${decisionsWaiting} waiting`}>
-                {decisionsWaiting}
-              </span>
-            )}
-          </Link>
-          <Link to="/app/risks" className={tabCls(pathname === "/app/risks")}>
-            <NavIcon name="risks" active={pathname === "/app/risks"} />
-            Risks &amp; Issues
-          </Link>
-        </NavGroup>
-
         {children}
+
+        {/* The quiet zone (token sheet §4): below a hairline, the three
+            quiet destinations. Tour, Feedback, Community and Legal moved
+            to the top bar's avatar menu; the Admin pages live there too
+            (and in the Admin group below, admin-gated as before). */}
+        <div className="side-nav-group side-quiet-zone">
+          <div className="side-nav-items">
+            <Link to="/app/resources" className={tabCls(pathname === "/app/resources")}>
+              <NavIcon name="resources" active={pathname === "/app/resources"} />
+              Learn
+            </Link>
+            <Link to="/app/whats-new" className={tabCls(pathname === "/app/whats-new")}>
+              <NavIcon name="whatsnew" active={pathname === "/app/whats-new"} />
+              What&apos;s new
+            </Link>
+            <Link to="/app/activity" className={tabCls(pathname === "/app/activity")}>
+              <NavIcon name="report" active={pathname === "/app/activity"} />
+              My activity
+            </Link>
+          </div>
+        </div>
 
         {user?.isAdmin && (
           <NavGroup label="Admin" defaultCollapsed={!!children}>
@@ -397,58 +418,17 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
             </Link>
           </NavGroup>
         )}
-
-        {/* v174: Help carries the single Learn entry (the old "Guides"
-            duplicate is gone, so the double active state is impossible),
-            the tour and feedback. */}
-        <NavGroup label="Help">
-          <Link to="/app/resources" className={tabCls(pathname === "/app/resources")}>
-            <NavIcon name="resources" active={pathname === "/app/resources"} />
-            Learn
-          </Link>
-          <button type="button" className="side-tab sidebar-help-item" disabled={tourBusy} onClick={() => void replayTour()}>
-            <NavIcon name="tour" active={false} />
-            {tourBusy ? "Loading..." : "Tour"}
-          </button>
-          <button type="button" className="side-tab sidebar-help-item" onClick={() => setFeedbackOpen(true)}>
-            <NavIcon name="feedback" active={false} />
-            Feedback
-          </button>
-          {helpNotice && <p className="sidebar-help-note">{helpNotice}</p>}
-        </NavGroup>
       </nav>
 
       <div className="sidebar-footer">
-        <Link
-          to="/app/whats-new"
-          className={tabCls(pathname === "/app/whats-new")}
-          style={{ marginBottom: 4 }}
-        >
-          <NavIcon name="whatsnew" active={pathname === "/app/whats-new"} />
-          What&apos;s new
-        </Link>
-        <Link
-          to="/app/activity"
-          className={tabCls(pathname === "/app/activity")}
-          style={{ marginBottom: 4 }}
-        >
-          <NavIcon name="report" active={pathname === "/app/activity"} />
-          My activity
-        </Link>
-        <a
-          href="https://discord.gg/R66gSFz9d"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="side-tab"
-          style={{ marginBottom: 4 }}
-        >
-          <NavIcon name="community" active={false} />
-          Community
-        </a>
-        <Link to="/legal" className="side-tab" style={{ marginBottom: 4 }}>
-          <NavIcon name="legal" active={false} />
-          Legal
-        </Link>
+        {/* v184: the account sits at the foot of the bar (name + email,
+            as the sidebar mockup's foot). The account ACTIONS (Account,
+            Billing, Feedback, Tour, Community, Legal, Sign out) live in
+            the top bar's avatar menu now. */}
+        <div className="sidebar-account-foot">
+          <span className="sidebar-account-name">{user?.display_name || user?.email}</span>
+          {user?.display_name && user?.email && <span className="sidebar-account-email">{user.email}</span>}
+        </div>
         {/* Phones only (CSS): the account items listed flat in the Menu
             sheet, so Account and Billing are two taps from anywhere
             instead of three through the nested user menu. */}
@@ -487,72 +467,11 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
             Sign out
           </button>
         </div>
-        {/* v159 (F-19): one compact user menu -- initials, Account, Billing,
-            Sign out -- instead of a stack of plain account rows. The panel
-            stays in the DOM while closed (hidden) so the entries are always
-            reachable by keyboard and assistive tech through the button.
-            Desktop pattern; phones use the flat list above. */}
-        <div className="user-menu">
-          <div className="user-menu-panel" hidden={!userMenuOpen}>
-            <Link
-              to="/app/account"
-              className={tabCls(pathname === "/app/account")}
-              style={{ marginBottom: 4 }}
-              onClick={() => setUserMenuOpen(false)}
-            >
-              <NavIcon name="account" active={pathname === "/app/account"} />
-              Account
-            </Link>
-            {user?.plan === "founding" && (
-              <Link
-                to="/app/founding"
-                className={tabCls(pathname === "/app/founding")}
-                style={{ marginBottom: 4 }}
-                onClick={() => setUserMenuOpen(false)}
-              >
-                <NavIcon name="founding" active={pathname === "/app/founding"} />
-                Founder hub
-              </Link>
-            )}
-            {/* Founding members have Pro for free: nothing to bill, so no Billing entry. */}
-            {user?.plan !== "founding" && (
-              <Link
-                to="/app/billing"
-                className={tabCls(pathname === "/app/billing")}
-                style={{ marginBottom: 4 }}
-                onClick={() => setUserMenuOpen(false)}
-              >
-                <NavIcon name="billing" active={pathname === "/app/billing"} />
-                Billing
-              </Link>
-            )}
-            <button type="button" className="side-tab user-menu-signout" onClick={() => logout()}>
-              <NavIcon name="signout" active={false} />
-              Sign out
-            </button>
-          </div>
-          <button
-            type="button"
-            className="user-menu-btn"
-            aria-haspopup="menu"
-            aria-expanded={userMenuOpen}
-            onClick={() => setUserMenuOpen((o) => !o)}
-          >
-            {user?.has_avatar ? (
-              <img src={api.avatarUrl(user.id)} alt="" width={28} height={28} className="user-menu-avatar" />
-            ) : (
-              <span className="member-avatar user-menu-avatar-initials" style={{ background: avatarColor(user?.email ?? "") }} aria-hidden="true">
-                {initials(user?.display_name || user?.email || "")}
-              </span>
-            )}
-            <span className="user-menu-name" title={user?.email}>{user?.display_name || user?.email}</span>
-            <span className="user-menu-chev" aria-hidden="true">▾</span>
-          </button>
-        </div>
+        {/* v184: the v159 user menu moved to the top bar's avatar menu
+            (TopBar.tsx) with the rest of the account items. Phones keep
+            the flat list above. */}
       </div>
       </div>
-
-      {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
     </aside>
     {/* v174: the portfolio top tabs (AppTabs) are retired; on phones the
         bottom bar takes their place as the persistent chrome, and its

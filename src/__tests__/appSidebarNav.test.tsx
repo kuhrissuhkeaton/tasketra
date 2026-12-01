@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 //
-// v174 sidebar structure: one system (no tab bar), the Portfolio group,
-// Learn exactly once (Guides retired), the admin Founder hub renamed to
-// Founder console with an Email members entry, and the phone account
-// list that replaces the nested user menu.
+// v174 sidebar structure, as amended by v184 (redesign Phase 1): the
+// frame's top bar carries logo/search/bell/avatar (the avatar menu holds
+// Account, Billing, Feedback, Tour, Community, Legal, Sign out, and the
+// Admin pages); the dark bar holds the six work items with red
+// needs-a-look badges, then the quiet zone (Learn, What's new, My
+// activity) below a hairline; no New project button (Projects keeps the
+// create path); the phone account list still replaces the nested menu.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -21,7 +24,13 @@ vi.mock("../lib/api", async (importOriginal) => {
     ...orig,
     api: {
       ...orig.api,
-      getPortfolio: async () => ({ openDecisions: [{ id: "d1" }, { id: "d2" }, { id: "d3" }] }),
+      getPortfolio: async () => ({
+        openDecisions: [{ id: "d1" }, { id: "d2" }, { id: "d3" }],
+        openRisks: [
+          { id: "r1", probability: "high", impact: "high", status: "open", probability_score: null, impact_score: null },
+          { id: "r2", probability: "low", impact: "low", status: "open", probability_score: null, impact_score: null },
+        ],
+      }),
       getNotifications: async () => [],
     },
   };
@@ -50,7 +59,7 @@ async function render(user: User) {
 const texts = (sel: string) => [...container.querySelectorAll(sel)].map((e) => e.textContent?.trim() ?? "");
 const hrefs = (sel: string) => [...container.querySelectorAll(sel)].map((e) => e.getAttribute("href"));
 
-describe("AppSidebar v174 structure", () => {
+describe("AppSidebar v174 structure (v184 frame)", () => {
   it("Learn appears exactly once and Guides is gone; the old tab bar is not rendered", async () => {
     await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
     expect(texts("#sidebar-nav a").filter((t) => t === "Learn")).toHaveLength(1);
@@ -58,19 +67,25 @@ describe("AppSidebar v174 structure", () => {
     expect(container.querySelector(".app-tabs")).toBeNull();
   });
 
-  it("the primary list is ungrouped and the cross-project views sit under Portfolio", async () => {
+  it("the work list is exactly six ungrouped items; the quiet zone sits below it", async () => {
     await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
     const navHrefs = hrefs("#sidebar-nav a");
-    expect(navHrefs.slice(0, 5)).toEqual(["/app/projects?new=1", "/app", "/app/projects", "/app/sync", "/app/workload"]);
-    expect(texts(".side-nav-label").map((t) => t.replace("▾", ""))).toEqual(["Portfolio", "Help"]);
-    expect(navHrefs).toContain("/app/decisions");
-    expect(navHrefs).toContain("/app/risks");
+    expect(navHrefs.slice(0, 6)).toEqual(["/app", "/app/projects", "/app/sync", "/app/workload", "/app/decisions", "/app/risks"]);
+    // No group labels for a non-admin (the Portfolio and Help groups are
+    // gone); the quiet zone is a plain group under a hairline.
+    expect(texts(".side-nav-label").map((t) => t.replace("▾", ""))).toEqual([]);
+    expect(navHrefs.slice(6)).toEqual(["/app/resources", "/app/whats-new", "/app/activity"]);
   });
 
-  it("the Portfolio Decisions row carries the waiting count", async () => {
+  it("the Decisions and Risks rows carry red needs-a-look badges with exact labels", async () => {
     await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
     const decisions = [...container.querySelectorAll("#sidebar-nav a")].find((a) => a.getAttribute("href") === "/app/decisions")!;
-    expect(decisions.querySelector(".side-badge")?.textContent).toBe("3");
+    expect(decisions.querySelector(".count-badge")?.textContent).toBe("3");
+    expect(decisions.querySelector(".count-badge")?.getAttribute("aria-label")).toBe("3 waiting");
+    const risks = [...container.querySelectorAll("#sidebar-nav a")].find((a) => a.getAttribute("href") === "/app/risks")!;
+    // One of the two mock risks is high exposure (high x high, unscored).
+    expect(risks.querySelector(".count-badge")?.textContent).toBe("1");
+    expect(risks.querySelector(".count-badge")?.getAttribute("aria-label")).toBe("1 high risks");
   });
 
   it("admins get Founder console (renamed) and Email members; the member Founder hub keeps its name", async () => {
@@ -80,10 +95,11 @@ describe("AppSidebar v174 structure", () => {
     expect(navTexts).toContain("Email members");
     expect(hrefs("#sidebar-nav a")).toContain("/admin/email-founding-members");
     expect(hrefs("#sidebar-nav a")).toContain("/admin/founder-hub");
-    // The member-facing Founder hub link (footer user menu) is untouched.
-    const chip = container.querySelector<HTMLButtonElement>(".user-menu-btn")!;
+    // v184: the member-facing Founder hub link lives in the top bar's
+    // avatar menu now (the sidebar user menu moved there).
+    const chip = container.querySelector<HTMLButtonElement>(".topbar-avatar-btn")!;
     await act(async () => { chip.click(); });
-    expect(texts(".user-menu-panel a")).toContain("Founder hub");
+    expect(texts(".topbar-menu a")).toContain("Founder hub");
   });
 
   it("the phone account list lists Account, Founder hub and Sign out flat for founding members, with no Billing", async () => {
@@ -98,10 +114,22 @@ describe("AppSidebar v174 structure", () => {
     expect(phoneTexts).toEqual(["Account", "Billing", "Sign out"]);
   });
 
-  it("the New project button sits at the head of the nav", async () => {
+  it("there is no New project button in the sidebar; the team switcher heads the bar", async () => {
     await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
-    const btn = container.querySelector(".sidebar-new-project")!;
-    expect(btn).not.toBeNull();
-    expect(btn.getAttribute("href")).toBe("/app/projects?new=1");
+    // v184: removed -- the Projects page keeps the create path
+    // (/app/projects?new=1) and the phone + sheet keeps New project.
+    expect(container.querySelector(".sidebar-new-project")).toBeNull();
+    const switcher = container.querySelector(".side-switcher")!;
+    expect(switcher).not.toBeNull();
+    expect(switcher.getAttribute("href")).toBe("/app/people");
+  });
+
+  it("the top bar carries exactly search, help, bell and avatar at the right", async () => {
+    await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
+    const actions = container.querySelector(".topbar-actions")!;
+    expect(actions.querySelectorAll(".topbar-icon-btn")).toHaveLength(2); // search + help
+    expect(actions.querySelector(".topbar-bell-btn")).not.toBeNull();
+    expect(actions.querySelector(".topbar-avatar-btn")).not.toBeNull();
+    expect(container.querySelector(".topbar-crumb")?.textContent).toBe("Today");
   });
 });

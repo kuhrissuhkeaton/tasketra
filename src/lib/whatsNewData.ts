@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v184",
+    date: "Dec 1, 2026",
+    title: "A calmer frame: your work in one place, your account in one menu.",
+    body: "Tasketra's frame has been rebuilt so the screen answers three questions faster: where am I, what needs me, and what do I do next. A slim bar across the top now names the place you are in, and holds search, help, notifications and your picture in one row. Your account lives behind that picture: Account, Billing, Feedback, the Tour, Community, Legal and Sign out are all in that one menu, and if you run the admin pages they are there too. The dark bar at the side holds only the work -- Today, Projects, Weekly Sync, Workload, Decisions, and Risks & Issues -- with Learn, What's new and My activity sitting quietly underneath. Two counts in that bar are now red badges, and red means one thing everywhere: this many things need a look. Decisions waiting on you and high risks show their count that way (an exact number up to 9, then 9+). Inside a project, the same tidying applies: your team and project names are written out in full instead of being cut off, and Wrap up starts folded into one line. Nothing about your projects has changed -- same projects, same tasks, same numbers, in a calmer frame.",
+  },
+  {
     version: "v183",
     date: "Nov 30, 2026",
     title: "Your team gets a workspace: invite once, assign to real people.",

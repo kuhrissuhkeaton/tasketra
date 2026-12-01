@@ -170,7 +170,10 @@ describe("project page smoke test", () => {
       const menuBtn = actions?.querySelector<HTMLButtonElement>("button.row-menu-btn");
       expect(menuBtn?.getAttribute("aria-label")).toMatch(/^More actions for /);
       await act(async () => menuBtn!.click());
-      const labels = [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
+      // v184: scoped to the row's own menu -- the frame's avatar menu
+      // legitimately carries role="menuitem" entries of its own now, so
+      // the old document-wide selector no longer isolates this menu.
+      const labels = [...document.querySelectorAll('[role="menu"]:not(.topbar-menu) [role="menuitem"]')].map((el) => el.textContent);
       expect(labels).toEqual(["+ Sub-task", "Delete"]);
       await act(async () => menuBtn!.click());
       // The old floating "+" next to the title is gone.

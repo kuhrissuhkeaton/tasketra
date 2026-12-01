@@ -18,7 +18,7 @@ const GROUP_ORDER: SearchItem["group"][] = ["Pages & features", "Projects", "Tas
  * (lib/search's feature index), so "snapshot", "webhooks" and "connect
  * your AI" resolve instead of returning nothing.
  */
-export function GlobalSearch() {
+export function GlobalSearch({ variant = "bar" }: { variant?: "bar" | "icon" } = {}) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user } = useAuth();
@@ -124,20 +124,37 @@ export function GlobalSearch() {
 
   return (
     <>
-      <button
-        type="button"
-        ref={triggerRef}
-        className="sidebar-search-btn"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <circle cx="11" cy="11" r="7" />
-          <path d="M20 20l-3.5-3.5" />
-        </svg>
-        <span className="sidebar-search-label">Search</span>
-        <kbd className="sidebar-search-kbd" aria-hidden="true">⌘K</kbd>
-      </button>
+      {variant === "icon" ? (
+        <button
+          type="button"
+          ref={triggerRef}
+          className="topbar-icon-btn"
+          aria-haspopup="dialog"
+          aria-label="Search"
+          title="Search (⌘K)"
+          onClick={() => setOpen(true)}
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" />
+          </svg>
+        </button>
+      ) : (
+        <button
+          type="button"
+          ref={triggerRef}
+          className="sidebar-search-btn"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" />
+          </svg>
+          <span className="sidebar-search-label">Search</span>
+          <kbd className="sidebar-search-kbd" aria-hidden="true">⌘K</kbd>
+        </button>
+      )}
       {open &&
         createPortal(
           <div className="search-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
