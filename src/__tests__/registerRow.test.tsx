@@ -67,7 +67,10 @@ describe("the six registers, Tasks and the Overview use the shared rows", () => 
   it("no register or Tasks list is a table any more, and each keeps its edit and delete actions", async () => {
     // v153: the Quality and Compliance registers live in their own files
     // now; their labels are asserted against the combined source.
+    // v186: the Overview (and its Next step panel) lives in
+    // components/ProjectOverview.tsx; it joins the combined source.
     const src = (await readText("src/pages/ProjectHome.tsx"))
+      + (await readText("src/components/ProjectOverview.tsx"))
       + (await readText("src/pages/project/QualityTab.tsx"))
       + (await readText("src/pages/project/ComplianceTab.tsx"));
     for (const id of ["raid-issues", "raid-risks", "raid-assumptions", "raid-dependencies", "raid-quality", "raid-compliance"]) {

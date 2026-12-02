@@ -131,3 +131,30 @@ export function plannedWindow(items: WindowItem[]): { start: string; end: string
   if (!start || !end || daysBetween(start, end) <= 0) return null;
   return { start, end };
 }
+
+/** Spend grouped by month from cost entries' incurred dates, oldest
+ *  first, with the running total through each month. Moved here from
+ *  ProjectCockpit.tsx in v186 when the cockpit retired (Phase 3): the
+ *  math outlives the component, and this module stays import-free. */
+const SPEND_MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+export function spendByMonth(
+  entries: { incurred_date: string; amount: number }[],
+): { key: string; label: string; amount: number; running: number }[] {
+  const sums = new Map<string, number>();
+  for (const e of entries) {
+    const key = e.incurred_date.slice(0, 7);
+    sums.set(key, (sums.get(key) ?? 0) + e.amount);
+  }
+  let running = 0;
+  return [...sums.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([key, amount]) => {
+      running += amount;
+      const [y, m] = key.split("-").map(Number);
+      return { key, label: `${SPEND_MONTH_NAMES[m - 1]} ${y}`, amount, running };
+    });
+}

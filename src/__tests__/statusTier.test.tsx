@@ -3,6 +3,10 @@
 // v172 StatusTier: the merged home status card — verdict strip unboxed,
 // one-line progress, decisions waiting, quiet notice lines, checklist
 // as the action row.
+// v186 (Phase 3): the tier is the Overview's headline block now — the
+// verdict as the page headline with its evidence and the stated line
+// under it; the progress row retired to the stat cards / Up next /
+// sidebar badge (Phase 0 §3), so the first test pins the new shape.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -57,6 +61,7 @@ afterEach(() => {
 async function mount(extra: Partial<React.ComponentProps<typeof StatusTier>> = {}) {
   const props: React.ComponentProps<typeof StatusTier> = {
     projectId: "p1",
+    projectName: "Harbor",
     stage: "execute",
     purpose: "Build the clinic",
     sizeLabel: null,
@@ -77,23 +82,39 @@ async function mount(extra: Partial<React.ComponentProps<typeof StatusTier>> = {
 }
 
 describe("StatusTier", () => {
-  it("merges verdict, progress, decisions waiting, and next up in one card", async () => {
+  it("leads with the verdict as the headline, evidence under it, and no progress row", async () => {
+    m.getPortfolio.mockResolvedValue({
+      projects: [summary({
+        health: "off_track",
+        highRisks: 2,
+        healthReasons: [{ code: "high_risks", count: 2 }],
+        statedHealth: "on_track",
+        statedAt: "2026-11-11T12:00:00Z",
+      })],
+    });
     const props = await mount();
     const tier = container.querySelector(".status-tier");
     expect(tier).not.toBeNull();
-    // The health strip renders unboxed inside the tier.
-    expect(tier!.querySelector(".hs-strip.hs-bare")).not.toBeNull();
-    expect(tier!.querySelector(".pill")!.textContent).toBe("On track");
-    // Progress line.
-    expect(tier!.textContent).toContain("1 of 3 tasks done");
-    expect(tier!.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("33");
-    // Decisions waiting chip navigates.
-    const chip = [...tier!.querySelectorAll("button")].find((b) => b.textContent?.includes("decisions waiting")) as HTMLButtonElement;
-    expect(chip.textContent).toContain("2 decisions waiting");
-    await act(async () => chip.click());
-    expect(props.onOpenTab).toHaveBeenCalledWith("decisions");
-    // Next up names the earliest dated open task.
-    expect(tier!.textContent).toContain("Next up: Pour the slab");
+    // Eyebrow names the project and the surface.
+    expect(tier!.querySelector(".ov-eyebrow")!.textContent).toBe("Harbor · Overview");
+    // The verdict IS the headline, with the first reason as its clause.
+    expect(tier!.querySelector("h1.ov-headline")!.textContent).toBe("Off track — 2 high risks");
+    // The pill still wears the engine verdict, never the stated status.
+    expect(tier!.querySelector(".pill")!.textContent).toBe("Off track");
+    // Evidence line carries the reason parts as tab links, then the
+    // stated line as an attributed, dated quote.
+    const evidence = tier!.querySelector(".ov-evidence")!;
+    expect(evidence.textContent).toContain("Evidence:");
+    expect(evidence.textContent).toContain("2 high risks");
+    expect(evidence.textContent).toContain("You said On track");
+    const riskLink = [...evidence.querySelectorAll("button")].find((b) => b.textContent?.includes("high risks")) as HTMLButtonElement;
+    await act(async () => riskLink.click());
+    expect(props.onOpenTab).toHaveBeenCalledWith("risks");
+    // The v172 progress row is gone: its numbers live in the stat
+    // cards and Up next panel below (Phase 0 §3).
+    expect(tier!.querySelector(".status-progress-row")).toBeNull();
+    expect(tier!.querySelector('[role="progressbar"]')).toBeNull();
+    expect(tier!.textContent).not.toContain("decisions waiting");
   });
 
   it("folds the old banners in as quiet notes", async () => {

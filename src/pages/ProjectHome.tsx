@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, Fragment } from "react";
 import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
-import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type DecisionRecord, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type TodayData, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
+import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type DecisionRecord, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ShareBox } from "../components/ShareBox";
 import { QuickAddForm } from "../components/QuickAddForm";
@@ -32,7 +32,6 @@ import { daysUntil, lateFlag, expiryFlag } from "../lib/rowFlags";
 import { STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type StatedHealth } from "../lib/statusEvidence";
 import { healthReasonsLine, type HealthReason } from "../lib/healthLabels";
 import { groupTasks, groupOfTask, isTaskSort, TASK_SORT_LABEL, TASK_GROUPS_OPEN_BY_DEFAULT, type TaskSort, type TaskGroupId } from "../lib/taskGroups";
-import { computeNextStep } from "../lib/nextStep";
 import { avatarColor, initials } from "../lib/avatar";
 import { TourOverlay, useProductTour } from "../components/ProductTour";
 import { FirstRunChecklist } from "../components/FirstRunChecklist";
@@ -53,7 +52,7 @@ import { CharterTab } from "../components/CharterTab";
 import { BaselineCard } from "../components/BaselineCard";
 import { EscalationSettings } from "../components/EscalationSettings";
 import { HealthStrip } from "../components/HealthStrip";
-import { ProjectCockpit } from "../components/ProjectCockpit";
+import { ProjectOverview } from "../components/ProjectOverview";
 import { isTabHidden, defaultTasksView, hiddenTabLabels, parseExtraTabs, SIZE_LABEL, type ProjectSize, type ProjectApproach } from "../lib/projectView";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { entityLabel } from "../lib/entityLabels";
@@ -401,6 +400,7 @@ export default function ProjectHome() {
         ) : tab === "home" ? (
           <HomeTab
             projectId={id}
+            projectName={project?.name || "Project"}
             isOwner={project?.is_owner ?? false}
             purpose={project?.charter?.purpose}
             stage={project?.stage ?? "initiate"}
@@ -478,8 +478,9 @@ export default function ProjectHome() {
   );
 }
 
-function HomeTab({ projectId, isOwner, purpose, stage, size, showAll, extraTabs, onShowAllTabs, onGrowTab, onStageChange, onOpenTab, statusChecklist, statusRefreshKey }: {
+function HomeTab({ projectId, projectName, isOwner, purpose, stage, size, showAll, extraTabs, onShowAllTabs, onGrowTab, onStageChange, onOpenTab, statusChecklist, statusRefreshKey }: {
   projectId: string;
+  projectName: string;
   isOwner: boolean;
   purpose?: string;
   stage: ProjectStage;
@@ -493,7 +494,7 @@ function HomeTab({ projectId, isOwner, purpose, stage, size, showAll, extraTabs,
   statusChecklist?: ReactNode;
   statusRefreshKey?: string;
 }) {
-  const [view, setView] = useState<"today" | "feed">("today");
+  const [view, setView] = useState<"overview" | "feed">("overview");
   // v174 fix pass (D2): the snapshot card's "Share by link" opens the real
   // share controls (the same ShareBox the snapshot page itself carries),
   // inline in the card -- the button used to be a second link to the print
@@ -519,6 +520,7 @@ function HomeTab({ projectId, isOwner, purpose, stage, size, showAll, extraTabs,
           above the cockpit now live inside it as plain lines. */}
       <StatusTier
         projectId={projectId}
+        projectName={projectName}
         stage={stage}
         purpose={purpose}
         sizeLabel={size !== "full" && !showAll ? SIZE_LABEL[size] : null}
@@ -536,10 +538,36 @@ function HomeTab({ projectId, isOwner, purpose, stage, size, showAll, extraTabs,
           {purpose}
         </p>
       )}
-      {/* v165: the Project Cockpit follows the status tier as layer 2 --
-          the shared kit's gauges, work breakdown and budget picture above
-          the day-to-day Today/Feed content, which is unchanged below. */}
-      <ProjectCockpit projectId={projectId} onOpenTab={onOpenTab} />
+
+      {/* v186 (Phase 3): the stage rail sits under the headline again,
+          where the approved mockup puts the stepper (Phase 0 O-F5);
+          v150 had moved it below the content when the page led with a
+          different card. Its checklist and move flow are unchanged. */}
+      <div style={{ marginBottom: 24 }}>
+        <StageRail projectId={projectId} isOwner={isOwner} onStageChange={onStageChange} onOpenTab={onOpenTab} />
+      </div>
+      {/* v186 (Phase 3): the old Today/Feed toggle is gone. The Overview
+          IS the home now (ProjectOverview: next step, stat cards, latest
+          check-in, summaries, milestones); the Feed is one click away
+          from the check-in card and returns the same way. */}
+      {view === "overview" ? (
+        <ProjectOverview
+          projectId={projectId}
+          stage={stage}
+          baselineData={baselineData}
+          onPostCheckIn={goToCheckIn}
+          onOpenFeed={() => setView("feed")}
+        />
+      ) : (
+        <>
+          <button type="button" className="btn-link ov-back-link" onClick={() => setView("overview")}>
+            ← Back to Overview
+          </button>
+          <FeedTab projectId={projectId} focusComposerNonce={feedFocusNonce} />
+        </>
+      )}
+
+
       {/* v174: the client snapshot gets a proper card (it was one small
           link under this card, the only door it had). Client Snapshot is
           also a section in the sidebar's Wrap up group now. */}
@@ -565,31 +593,6 @@ function HomeTab({ projectId, isOwner, purpose, stage, size, showAll, extraTabs,
           />
         )}
       </div>
-      <div className="view-toggle">
-        <button
-          className={view === "today" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("today")}
-        >
-          Today
-        </button>
-        <button
-          className={view === "feed" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("feed")}
-        >
-          Feed
-        </button>
-      </div>
-      {view === "today" ? <TodayTab projectId={projectId} onPostCheckIn={goToCheckIn} /> : <FeedTab projectId={projectId} focusComposerNonce={feedFocusNonce} />}
-
-      {/* v150: the stage rail moved below the Today/Feed content so the page
-          leads with the Next Step card (or the check-in composer), and the
-          stage checklist reads as reference rather than a competing lead. */}
-      <div style={{ marginTop: 28 }}>
-        <StageRail projectId={projectId} isOwner={isOwner} onStageChange={onStageChange} onOpenTab={onOpenTab} />
-      </div>
-
       {/* v174: the "All sections" directory is gone (it re-rendered the
           whole sidebar a second time on this page; the sidebar is the
           single section index now). What remains here is the one "More
@@ -848,373 +851,6 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
             );
           })}
         </ul>
-      )}
-    </div>
-  );
-}
-
-function TodayTab({ projectId, onPostCheckIn }: { projectId: string; onPostCheckIn: () => void }) {
-  const [data, setData] = useState<TodayData | null>(null);
-  const [, setParams] = useSearchParams();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [reassignId, setReassignId] = useState<string | null>(null);
-  const [reassignValue, setReassignValue] = useState("");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  function load() {
-    api.getToday(projectId).then(setData);
-  }
-
-  useEffect(() => {
-    load();
-  }, [projectId]);
-
-  async function setTaskStatus(id: string, status: Task["status"]) {
-    setBusyId(id);
-    try {
-      await api.updateTask(id, { status });
-      noteProjectActivity(projectId, "task");
-      load();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function setIssueStatus(id: string, status: Issue["status"]) {
-    setBusyId(id);
-    try {
-      await api.updateIssue(id, { status });
-      load();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function setRiskStatus(id: string, status: Risk["status"]) {
-    setBusyId(id);
-    try {
-      await api.updateRisk(id, { status });
-      load();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  function startReassign(id: string, currentOwner: string | null) {
-    setReassignId(id);
-    setReassignValue(currentOwner || "");
-  }
-
-  async function saveReassign(kind: "task" | "issue" | "risk", id: string) {
-    setBusyId(id);
-    try {
-      const owner_name = reassignValue.trim() || null;
-      if (kind === "task") {
-        await api.updateTask(id, { owner_name });
-        noteProjectActivity(projectId, "task");
-      }
-      else if (kind === "issue") await api.updateIssue(id, { owner_name });
-      else await api.updateRisk(id, { owner_name });
-      setReassignId(null);
-      load();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  function copyDecisionLink(id: string, token: string) {
-    const url = `${window.location.origin}/d/${token}`;
-    navigator.clipboard.writeText(url).then(() => {
-      setCopiedId(id);
-      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 2000);
-    });
-  }
-
-  if (!data) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
-
-  // v150: ONE Next Step card leads the page. computeNextStep (src/lib/nextStep.ts)
-  // ranks problems first (blocked, overdue, waiting, urgent), then the setup
-  // path for a young project (first task, first date, first stakeholder,
-  // check-in), then staleness, then a quiet all-set state. It replaces the old
-  // problem-only "Start here" card and the muted brand-new / clean-board lines,
-  // so the page has exactly one recommendation voice.
-  const daysSinceCheckIn = data.lastCheckInAt
-    ? Math.max(0, Math.floor((Date.now() - new Date(data.lastCheckInAt).getTime()) / 86_400_000))
-    : null;
-  const nextStep = computeNextStep({
-    blockedTasks: data.blockedTasks,
-    overdueTasks: data.overdueTasks ?? [],
-    awaitingDecisions: data.awaitingDecisions,
-    urgentIssues: data.urgentIssues,
-    urgentRisks: data.urgentRisks,
-    staleTasks: data.staleTasks,
-    totalTaskCount: data.totalTaskCount,
-    datedTaskCount: data.datedTaskCount ?? 0,
-    stakeholderCount: data.stakeholderCount ?? 0,
-    openTasks: data.openTasks ?? [],
-    openTaskCount: data.openTaskCount ?? 0,
-    daysSinceCheckIn,
-  });
-  const stepAction = nextStep.action;
-
-  return (
-    <div>
-      {nextStep.quiet ? (
-        <section className="tw-clear overview-focus" aria-label="Next step">
-          <h2>{nextStep.title}</h2>
-          <p className="muted">{nextStep.meta}</p>
-        </section>
-      ) : (
-        <section className="tw-focus overview-focus" aria-label="Next step">
-          <div>
-            <span className="tw-focus-label">Next step</span>
-            <h2>{nextStep.title}</h2>
-            <span className="tw-focus-meta">{nextStep.meta}</span>
-          </div>
-          <div className="tw-focus-actions">
-            {stepAction?.type === "tab" && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setParams({ tab: stepAction.tab, ...(stepAction.highlightId ? { highlight: stepAction.highlightId } : {}) })}
-              >
-                {stepAction.button}
-              </button>
-            )}
-            {stepAction?.type === "checkin" && (
-              <button type="button" className="btn btn-primary" onClick={onPostCheckIn}>
-                {stepAction.button}
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {data.blockedTasks.length > 0 && (
-        <div className="today-section">
-          <h3>Blocked tasks</h3>
-          <ul className="today-list">
-            {data.blockedTasks.map((t) => (
-              <li key={t.id} className="today-list-row">
-                <div>
-                  <button
-                    className="today-title-link"
-                    type="button"
-                    onClick={() => setParams({ tab: "tasks", highlight: t.id })}
-                  >
-                    {t.title}
-                  </button>
-                  {" · "}{t.owner_name || "unassigned"}
-                  <span className="muted"> · blocked {daysAgo(t.updated_at)}d</span>
-                </div>
-                {reassignId === t.id ? (
-                  <div className="row-actions">
-                    <input aria-label="Owner"
-                      value={reassignValue}
-                      onChange={(e) => setReassignValue(e.target.value)}
-                      placeholder="Owner"
-                      style={{ width: 130 }}
-                      autoFocus
-                    />
-                    <button className="btn-link" type="button" disabled={busyId === t.id} onClick={() => saveReassign("task", t.id)}>Save</button>
-                    <button className="btn-link" type="button" onClick={() => setReassignId(null)}>Cancel</button>
-                  </div>
-                ) : (
-                  <div className="row-actions">
-                    <select
-                      aria-label="Status"
-                      className="status-select status-select-blocked"
-                      value="blocked"
-                      disabled={busyId === t.id}
-                      onChange={(e) => setTaskStatus(t.id, e.target.value as Task["status"])}
-                    >
-                      {Object.entries(STATUS_LABEL).map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
-                    <button className="btn-link" type="button" onClick={() => startReassign(t.id, t.owner_name)}>Reassign</button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {data.staleTasks.length > 0 && (
-        <div className="today-section">
-          <h3>No movement in 3+ days</h3>
-          <ul className="today-list">
-            {data.staleTasks.map((t) => (
-              <li key={t.id} className="today-list-row">
-                <div>
-                  <button
-                    className="today-title-link"
-                    type="button"
-                    onClick={() => setParams({ tab: "tasks", highlight: t.id })}
-                  >
-                    {t.title}
-                  </button>
-                  {" · "}{t.owner_name || "unassigned"}
-                  <span className="muted"> · untouched {daysAgo(t.updated_at)}d</span>
-                </div>
-                {reassignId === t.id ? (
-                  <div className="row-actions">
-                    <input aria-label="Owner"
-                      value={reassignValue}
-                      onChange={(e) => setReassignValue(e.target.value)}
-                      placeholder="Owner"
-                      style={{ width: 130 }}
-                      autoFocus
-                    />
-                    <button className="btn-link" type="button" disabled={busyId === t.id} onClick={() => saveReassign("task", t.id)}>Save</button>
-                    <button className="btn-link" type="button" onClick={() => setReassignId(null)}>Cancel</button>
-                  </div>
-                ) : (
-                  <div className="row-actions">
-                    <select aria-label="Status"
-                      className={`status-select status-select-${t.status}`}
-                      value={t.status}
-                      disabled={busyId === t.id}
-                      onChange={(e) => setTaskStatus(t.id, e.target.value as Task["status"])}
-                    >
-                      {Object.entries(STATUS_LABEL).map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
-                    <button className="btn-link" type="button" onClick={() => startReassign(t.id, t.owner_name)}>Reassign</button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {data.awaitingDecisions.length > 0 && (
-        <div className="today-section">
-          <h3>Decisions waiting on a stakeholder</h3>
-          <ul className="today-list">
-            {data.awaitingDecisions.map((d) => (
-              <li key={d.id} className="today-list-row">
-                <div>
-                  <strong>{d.title}</strong>
-                  <span className="muted"> · waiting {daysAgo(d.created_at)}d</span>
-                  {d.recipients.length > 0 && <span className="muted"> · sent to {d.recipients.join(", ")}</span>}
-                </div>
-                <div className="row-actions">
-                  <button className="btn-link" type="button" onClick={() => copyDecisionLink(d.id, d.public_token)}>
-                    {copiedId === d.id ? "Copied!" : "Copy link"}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {data.urgentIssues.length > 0 && (
-        <div className="today-section">
-          <h3>High-severity issues still open</h3>
-          <ul className="today-list">
-            {data.urgentIssues.map((i) => (
-              <li key={i.id} className="today-list-row">
-                <div>
-                  <button
-                    className="today-title-link"
-                    type="button"
-                    onClick={() => setParams({ tab: "issues", highlight: i.id })}
-                  >
-                    {i.title}
-                  </button>
-                  {" · "}{i.owner_name || "unassigned"}
-                  <span className="muted"> · {i.severity}</span>
-                </div>
-                {reassignId === i.id ? (
-                  <div className="row-actions">
-                    <input aria-label="Owner"
-                      value={reassignValue}
-                      onChange={(e) => setReassignValue(e.target.value)}
-                      placeholder="Owner"
-                      style={{ width: 130 }}
-                      autoFocus
-                    />
-                    <button className="btn-link" type="button" disabled={busyId === i.id} onClick={() => saveReassign("issue", i.id)}>Save</button>
-                    <button className="btn-link" type="button" onClick={() => setReassignId(null)}>Cancel</button>
-                  </div>
-                ) : (
-                  <div className="row-actions">
-                    <select aria-label="Status"
-                      className={`status-select status-select-${i.status}`}
-                      value={i.status}
-                      disabled={busyId === i.id}
-                      onChange={(e) => setIssueStatus(i.id, e.target.value as Issue["status"])}
-                    >
-                      {Object.entries(ISSUE_STATUS_LABEL).map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
-                    <button className="btn-link" type="button" onClick={() => startReassign(i.id, i.owner_name)}>Reassign</button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {data.urgentRisks.length > 0 && (
-        <div className="today-section">
-          <h3>High-exposure risks</h3>
-          <ul className="today-list">
-            {data.urgentRisks.map((r) => (
-              <li key={r.id} className="today-list-row">
-                <div>
-                  <button
-                    className="today-title-link"
-                    type="button"
-                    onClick={() => setParams({ tab: "risks", highlight: r.id })}
-                  >
-                    {r.title}
-                  </button>
-                  {" · "}{r.owner_name || "unassigned"}
-                  {riskScore(r) !== null ? (
-                    <span className="pill pill-navy" style={{ marginLeft: 6 }}>P{r.probability_score} · I{r.impact_score} · Score {riskScore(r)}</span>
-                  ) : (
-                    <span className="muted"> · {r.probability} probability / {r.impact} impact</span>
-                  )}
-                </div>
-                {reassignId === r.id ? (
-                  <div className="row-actions">
-                    <input aria-label="Owner"
-                      value={reassignValue}
-                      onChange={(e) => setReassignValue(e.target.value)}
-                      placeholder="Owner"
-                      style={{ width: 130 }}
-                      autoFocus
-                    />
-                    <button className="btn-link" type="button" disabled={busyId === r.id} onClick={() => saveReassign("risk", r.id)}>Save</button>
-                    <button className="btn-link" type="button" onClick={() => setReassignId(null)}>Cancel</button>
-                  </div>
-                ) : (
-                  <div className="row-actions">
-                    <select aria-label="Status"
-                      className={`status-select status-select-${r.status}`}
-                      value={r.status}
-                      disabled={busyId === r.id}
-                      onChange={(e) => setRiskStatus(r.id, e.target.value as Risk["status"])}
-                    >
-                      {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
-                    <button className="btn-link" type="button" onClick={() => startReassign(r.id, r.owner_name)}>Reassign</button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
     </div>
   );

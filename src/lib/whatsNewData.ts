@@ -10,6 +10,18 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v186.1",
+    date: "Dec 2, 2026",
+    title: "Dropdown arrows, properly inset",
+    body: "The extra padding in v185.3 moved the words but not the arrow — the browser paints its own arrow at the box's edge no matter what. Dropdowns now draw the same chevron as the project switcher, set in from the edge with clear space around it, in every dropdown across the app.",
+  },
+  {
+    version: "v186",
+    date: "Dec 2, 2026",
+    title: "Project Overview, rebuilt",
+    body: "Opening a project now leads with the verdict as the headline, with the evidence under it, then the one next step, four plain stat cards (tasks done, spent, schedule, high risks), your latest check-in with Edit right on the card, and short Up next and Being watched summaries. The gauges are gone — the same numbers, said in words — and the full lists live in their tabs, where the Reassign actions moved too.",
+  },
+  {
     version: "v185.3",
     date: "Dec 2, 2026",
     title: "Dropdown arrows have room to breathe",

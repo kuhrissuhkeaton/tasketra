@@ -2,27 +2,39 @@
 // with a stack — a setup checklist in the page head, a health strip, up
 // to three notice banners, then the cockpit gauges — five surfaces all
 // answering "how is this project?" before the work started. The status
-// tier is the merge: ONE card at the top of the home tab holding the
-// health verdict (the HealthStrip, unboxed), a one-line progress bar,
-// the decisions waiting count, what needs the user next, the quiet
-// notice lines the banners used to shout, and the first-run checklist
-// as the tier's action row. The cockpit follows as layer 2.
+// tier merged them into one card.
 //
-// On every other tab the HealthStrip still renders on its own, exactly
-// as before; this tier exists only on the home tab.
+// v186 (redesign Phase 3): the tier becomes the Overview's headline
+// block, per the approved mockup — the verdict AS the page headline
+// ("Off track — 7 high risks"), the evidence line under it with the
+// stated check-in line appended, the pill at the right. The progress
+// row (bar, tasks-done count, decisions chip, next-up button) retires:
+// those numbers now live in the Overview's stat cards, Up next panel,
+// and the sidebar's Decisions badge, each in its own home (Phase 0
+// §3). The quiet notice lines and the first-run checklist stay, as
+// does every tab's standalone HealthStrip — this block exists only on
+// the home tab, exactly as the tier did.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type ProjectStage } from "../lib/api";
-import { HealthStrip } from "./HealthStrip";
-import { fmtMoment, todayKeyInZone } from "../lib/format";
+import { api, type PortfolioProjectSummary, type ProjectStage } from "../lib/api";
+import { projectReasonParts } from "../lib/projectReason";
+import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
+import { fmtMoment } from "../lib/format";
 
 type BaselineLike = {
   baseline: { lockedAt: string; taskCount: number } | null;
   variance: { movedTasks: unknown[]; addedTasks: number; removedTasks: number } | null;
 } | null;
 
+const PILL: Record<PortfolioProjectSummary["health"], string> = {
+  on_track: "pill-green",
+  at_risk: "pill-gold",
+  off_track: "pill-red",
+};
+
 export function StatusTier({
   projectId,
+  projectName,
   stage,
   purpose,
   sizeLabel,
@@ -35,6 +47,7 @@ export function StatusTier({
   onShowAllTabs,
 }: {
   projectId: string;
+  projectName?: string;
   stage: ProjectStage;
   purpose?: string;
   sizeLabel: string | null; // non-null when a size view is hiding tabs
@@ -46,80 +59,85 @@ export function StatusTier({
   onOpenTab: (tab: string) => void;
   onShowAllTabs: () => void;
 }) {
-  const [taskStats, setTaskStats] = useState<{ total: number; done: number; nextUp: string | null } | null>(null);
-  const [decisionsWaiting, setDecisionsWaiting] = useState(0);
+  const [summary, setSummary] = useState<PortfolioProjectSummary | null>(null);
 
   useEffect(() => {
     let live = true;
-    Promise.allSettled([api.listTasks(projectId), api.listDecisions(projectId)]).then(([t, d]) => {
-      if (!live) return;
-      if (t.status === "fulfilled") {
-        const open = t.value.tasks.filter((x) => x.status !== "done");
-        const next =
-          open.find((x) => x.due_date && x.due_date < todayKeyInZone()) ??
-          open.find((x) => x.due_date) ??
-          open[0];
-        setTaskStats({
-          total: t.value.tasks.length,
-          done: t.value.tasks.length - open.length,
-          nextUp: next ? next.title : null,
-        });
-      }
-      if (d.status === "fulfilled") {
-        setDecisionsWaiting(d.value.decisions.filter((x) => x.status === "open").length);
-      }
-    });
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    try {
+      Promise.resolve(api.getPortfolio(projectId))
+        .then((d) => { if (live) setSummary(d?.projects?.find((x) => x.id === projectId) ?? null); })
+        .catch(() => {});
+    } catch {
+      // Nothing to show: the headline is optional, the page still works.
+    }
+    return () => { live = false; };
   }, [projectId, refreshKey]);
 
-  const pct = taskStats && taskStats.total > 0 ? Math.round((taskStats.done / taskStats.total) * 100) : 0;
   const showCharterNote = !purpose && (stage === "plan" || stage === "execute");
   const baseline = baselineData?.baseline;
   const variance = baselineData?.variance;
   const baselineMoved =
     variance && (variance.movedTasks.length > 0 || variance.addedTasks > 0 || variance.removedTasks > 0);
 
-  return (
-    <section className="card status-tier" aria-label="Project status">
-      <HealthStrip projectId={projectId} refreshKey={refreshKey} onOpenTab={onOpenTab} bare isOwner={isOwner} />
+  // The headline block renders only once the summary lands (the strip
+  // behaved the same way); the notes and checklist below render
+  // regardless, as they did inside the tier card.
+  let headlineBlock: ReactNode = null;
+  if (summary?.closed_at) {
+    headlineBlock = (
+      <>
+        <div className="ov-eyebrow">{projectName ? `${projectName} · Overview` : "Overview"}</div>
+        <div className="ov-headline-row">
+          <h1 className="ov-headline">Closed</h1>
+          <span className="pill pill-neutral">Closed</span>
+        </div>
+        <p className="ov-evidence">
+          This project has been closed. Everything stays readable — reopen it from the Closure tab if work resumes.
+        </p>
+      </>
+    );
+  } else if (summary) {
+    const isNew = summary.totalTasks === 0 && summary.health === "on_track" && !summary.statedHealth;
+    const parts = projectReasonParts(summary).filter((p) => !p.nextUp);
+    const firstPart = parts[0]?.text;
+    const headline = isNew
+      ? "New — nothing flagged yet"
+      : firstPart
+        ? `${HEALTH_LABEL[summary.health]} — ${firstPart.charAt(0).toLowerCase()}${firstPart.slice(1)}`
+        : `${HEALTH_LABEL[summary.health]} — nothing flagged`;
+    headlineBlock = (
+      <>
+        <div className="ov-eyebrow">{projectName ? `${projectName} · Overview` : "Overview"}</div>
+        <div className="ov-headline-row">
+          <h1 className="ov-headline">{headline}</h1>
+          <span className={`pill ${isNew ? "hs-new" : PILL[summary.health]}`}>{isNew ? "New" : HEALTH_LABEL[summary.health]}</span>
+        </div>
+        <p className="ov-evidence">
+          {parts.length > 0 && (
+            <>
+              Evidence:{" "}
+              {parts.map((p, i) => (
+                <span key={p.text}>
+                  {i > 0 && ", "}
+                  {p.tab ? (
+                    <button type="button" className="hs-link" onClick={() => onOpenTab(p.tab!)}>{p.text}</button>
+                  ) : (
+                    p.text
+                  )}
+                </span>
+              ))}
+              .{" "}
+            </>
+          )}
+          {statedLine(summary, { isOwner, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}
+        </p>
+      </>
+    );
+  }
 
-      {taskStats && taskStats.total > 0 && (
-        <div className="status-progress-row">
-          <div
-            className="progress-track status-progress-track"
-            role="progressbar"
-            aria-valuenow={pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Tasks complete"
-          >
-            <div className="progress-fill" style={{ width: `${pct}%` }} />
-          </div>
-          <span className="status-progress-text">
-            {taskStats.done} of {taskStats.total} tasks done
-          </span>
-          {decisionsWaiting > 0 && (
-            <button type="button" className="status-chip" onClick={() => onOpenTab("decisions")}>
-              {decisionsWaiting} decision{decisionsWaiting === 1 ? "" : "s"} waiting
-            </button>
-          )}
-          {taskStats.nextUp && (
-            <button type="button" className="status-nextup" onClick={() => onOpenTab("tasks")}>
-              Next up: {taskStats.nextUp}
-            </button>
-          )}
-        </div>
-      )}
-      {taskStats && taskStats.total === 0 && decisionsWaiting > 0 && (
-        <div className="status-progress-row">
-          <button type="button" className="status-chip" onClick={() => onOpenTab("decisions")}>
-            {decisionsWaiting} decision{decisionsWaiting === 1 ? "" : "s"} waiting
-          </button>
-        </div>
-      )}
+  return (
+    <section className="status-tier" aria-label="Project status">
+      {headlineBlock}
 
       {sizeLabel && (
         <p className="status-note">

@@ -250,11 +250,28 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     // base rule reserves 30px on the right for every select, the pill
     // selects match it, and the overrides that used to squeeze the
     // arrow back down (list rows 8px, add rows 10px) are gone.
-    expect(css).toMatch(/select \{ padding-right: 30px; \}/);
     expect(css).toMatch(/\.status-select \{[^}]*padding: 5px 30px 5px 12px/);
     expect(css).toMatch(/\.today-list-row \.status-select \{[^}]*padding: 3px 26px 3px 10px/);
     expect(css).toMatch(/\.tw-add select \{[^}]*padding: 9px 30px 9px 10px/);
     expect(css).toMatch(/\.pw-select select \{[^}]*padding: 7px 30px 7px 10px/);
+  });
+
+  it("selects draw their own chevron, inset from the edge (v186.1)", async () => {
+    const css = await readText("src/index.css");
+    // v185.3's padding moved the label, not the arrow: the browser
+    // paints the native arrow at the box edge regardless (Kk: "I don't
+    // see anything different"). The fix is the v184.3 switcher move,
+    // app-wide: appearance off, the same drawn chevron as a background,
+    // inset 12px, room reserved by the same 30px right padding.
+    const base = css.match(/select:not\(\[multiple\]\):not\(\[size\]\) \{[^}]*\}/)?.[0] ?? "";
+    expect(base).toContain("appearance: none");
+    expect(base).toContain("padding-right: 30px");
+    expect(base).toContain("background-position: right 12px center");
+    expect(base).toContain("stroke='%236B6A5A'");
+    // The dark sidebar switcher keeps its ivory chevron.
+    const switcher = css.match(/\.side-project-switcher select:not\(\[multiple\]\):not\(\[size\]\) \{[^}]*\}/)?.[0] ?? "";
+    expect(switcher).toContain("stroke='%23F2EBD9'");
+    expect(switcher).toContain("background-position: right 14px center");
   });
 
   it("the page top aligns with the sidebar team switcher (v185.2)", async () => {
