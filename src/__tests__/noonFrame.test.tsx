@@ -266,6 +266,14 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(css).toMatch(/\.tk-chip\.on\s*\{[^}]*background:\s*var\(--ink\)/);
     expect(css).toMatch(/\.tk-undo\s*\{[^}]*position:\s*fixed/);
     expect(css).toMatch(/\.tk-undo-btn\s*\{[^}]*background:\s*var\(--lime\)/);
+    // Kk's gate note (Dec 2, 2026): in Board view the cards' tops were
+    // uneven across columns -- a column head that wrapped to two lines
+    // pushed its first card lower. Heads stay on one line now, every
+    // head reserves the same height, and columns lay their cards out
+    // in a single flex column so the rhythm is even.
+    expect(css).toMatch(/\.kanban-column-head\s*\{[^}]*flex-wrap:\s*nowrap/);
+    expect(css).toMatch(/\.kanban-column-head\s*\{[^}]*min-height:\s*28px/);
+    expect(css).toMatch(/\.kanban-column\s*\{[^}]*display:\s*flex; flex-direction:\s*column/);
   });
 
   it("stage rail gives the steps the full row and left-aligns its band (v186.3)", async () => {
