@@ -17,7 +17,7 @@ import { RaciTab } from "../components/RaciTab";
 import { RiskMatrix } from "../components/RiskMatrix";
 import { Drawer } from "../components/ItemDrawer";
 import { tasksToICS, downloadICS } from "../lib/ics";
-import { fmtDay, fmtMoment, fmtTaskDates, fmtMoney, fmtPct, fmtRatio, fmtBytes, todayKeyInZone } from "../lib/format";
+import { fmtDay, fmtDayWithWeekday, fmtMoment, fmtTaskDates, fmtMoney, fmtPct, fmtRatio, fmtBytes, todayKeyInZone } from "../lib/format";
 import { localDateKey } from "../lib/today";
 import { capacityLevel, CAPACITY_LABEL, CAPACITY_PILL, type CapacityLevel } from "../lib/capacity";
 import { useAuth } from "../lib/auth-context";
@@ -26,7 +26,7 @@ import { ContentSheet } from "../components/ContentSheet";
 import { STRIP_TABS, groupOf, sectionLabel, hiddenSections, visibleGroups } from "../lib/projectNav";
 import { useConfirm } from "../components/ConfirmDialog";
 import { WhoPicker, ownerPickToBody, type OwnerPick } from "../components/WhoPicker";
-import { RegisterRow, RegisterSummary, RegisterEmpty } from "../components/ui";
+import { RegisterRow, RegisterEmpty } from "../components/ui";
 import { StatCards, StatCard, LayerGroup, HowItWorks, TeachEmpty } from "../components/Layered";
 import { daysUntil, lateFlag, expiryFlag } from "../lib/rowFlags";
 import { STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type StatedHealth } from "../lib/statusEvidence";
@@ -1015,27 +1015,20 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   const [issueLinks, setIssueLinks] = useState<IssueTaskLink[]>([]);
   const [taskLinks, setTaskLinks] = useState<TaskTaskLink[]>([]);
   const [dependsOnPick, setDependsOnPick] = useState("");
+  // v187 (Phase 4): the add form is a one-line quick-add now; every other
+  // field is set in the detail panel after the task exists.
   const [title, setTitle] = useState("");
-  const [owner, setOwner] = useState("");
-  const [ownerPick, setOwnerPick] = useState<OwnerPick | null>(null);
-  const [start, setStart] = useState("");
-  const [due, setDue] = useState("");
-  const [newStatus, setNewStatus] = useState<Task["status"]>("not_started");
-  // Roadmap phases a task can optionally be tied to. The Phase picker only
+  // Roadmap phases a task can optionally be tied to. The Phase field only
   // appears once the project has at least one phase on its roadmap.
   const [phases, setPhases] = useState<RoadmapItem[]>([]);
-  const [newPhase, setNewPhase] = useState("");
-  const [editPhase, setEditPhase] = useState("");
   // v162 (F-11): the project's stakeholders -- the roles and named people a
-  // task can be assigned to, next to the free-text owner name. The picker
-  // only appears once the project has at least one stakeholder, the same
-  // conditional pattern as the Phase picker.
+  // task can be assigned to, next to the free-text owner name.
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>([]);
-  const [newStakeholder, setNewStakeholder] = useState("");
-  const [subStakeholder, setSubStakeholder] = useState("");
-  const [editStakeholder, setEditStakeholder] = useState("");
-  const [editPriority, setEditPriority] = useState("");
   const [view, setView] = useState<"list" | "board" | "timeline">(defaultView);
+  // Phase 4 view chips: filters over the ONE task list, independent of the
+  // List / Board / Timeline display mode.
+  const [chip, setChip] = useState<"all" | "noowner" | "blocked" | "done">("all");
+  const [query, setQuery] = useState("");
   const [dragOverStatus, setDragOverStatus] = useState<Task["status"] | null>(null);
   const [addingSubtaskFor, setAddingSubtaskFor] = useState<string | null>(null);
   const [subTitle, setSubTitle] = useState("");
@@ -1043,15 +1036,25 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   const [subPick, setSubPick] = useState<OwnerPick | null>(null);
   const [subStart, setSubStart] = useState("");
   const [subDue, setSubDue] = useState("");
-  const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
+  const [subStakeholder, setSubStakeholder] = useState("");
+  // The detail panel (Phase 4) replaces the drawer: the selected task is
+  // edited field by field, each field saving on its own -- the correction
+  // path (change or clear anything) lives in the panel.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editingField, setEditingField] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
-  const [editOwner, setEditOwner] = useState("");
-  const [editPick, setEditPick] = useState<OwnerPick | null>(null);
-  const [editOwnerUserId, setEditOwnerUserId] = useState<string | null>(null);
   const [editStart, setEditStart] = useState("");
   const [editDue, setEditDue] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editParent, setEditParent] = useState("");
+  const [editPhase, setEditPhase] = useState("");
+  const [editPriority, setEditPriority] = useState("");
+  const [editStakeholder, setEditStakeholder] = useState("");
+  const [panelSubTitle, setPanelSubTitle] = useState("");
+  // 10-second Undo on deletes (Phase 4 standard): the delete lands in
+  // Trash immediately; the bar offers the restore for 10 seconds.
+  const [undoDelete, setUndoDelete] = useState<{ id: string; title: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   // Sort (remembered in this browser only) and which groups are open. All
@@ -1088,7 +1091,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
       api.listRaidTaskLinks(projectId),
       api.listTaskDependencies(projectId),
       // Phases are a nice-to-have here: if the roadmap can't load, the Tasks
-      // tab still works, it just doesn't offer the Phase picker.
+      // tab still works, it just doesn't offer the Phase field.
       api.listRoadmapItems(projectId).catch(() => ({ items: [] as RoadmapItem[] })),
     ]);
     setTasks(tasks);
@@ -1104,13 +1107,17 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     load();
   }, [projectId]);
 
+  useEffect(() => () => { if (undoTimer.current) window.clearTimeout(undoTimer.current); }, []);
+
   useEffect(() => {
     if (!highlightId || loading) return;
     const match = tasks.find((t) => t.id === highlightId);
     if (!match) return;
     if (view !== "list") setView("list");
+    setChip("all");
+    setQuery("");
     setGroupOpen(groupOfTask(match), true);
-    openDrawer(match);
+    selectTask(match);
     jumpTo(highlightId);
     setLocalParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -1119,29 +1126,59 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     }, { replace: true });
   }, [highlightId, loading, tasks]);
 
-  async function addTask(e: React.FormEvent) {
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const phaseById = new Map(phases.map((p) => [p.id, p]));
+  const stakeholderById = new Map(stakeholders.map((s) => [s.id, s]));
+  // v162 (F-11): the owner a task shows -- the same resolution the
+  // Workload page applies server-side: the free-text owner name, else the
+  // linked stakeholder's name, else nothing (each surface keeps its own
+  // existing fallback wording for the unassigned case).
+  function taskOwnerLabel(t: Task): string | null {
+    const name = (t.owner_name || "").trim();
+    if (name) return name;
+    const s = t.stakeholder_id ? stakeholderById.get(t.stakeholder_id) : undefined;
+    return s ? s.name : null;
+  }
+  const selectedTask = selectedId ? taskById.get(selectedId) || null : null;
+
+  // Keep a task in the panel: the first task (in due-date group order)
+  // when nothing is selected, so the panel is never dead space.
+  useEffect(() => {
+    if (loading || tasks.length === 0) return;
+    if (selectedId && taskById.has(selectedId)) return;
+    const first = groupTasks(tasks, sortBy).flatMap((g) => g.tasks)[0];
+    if (first) selectTask(first);
+  }, [loading, tasks, selectedId]);
+
+  function selectTask(t: Task) {
+    setSelectedId(t.id);
+    setEditingField(null);
+    setEditTitle(t.title);
+    setEditStart((t.start_date || "").slice(0, 10));
+    setEditDue((t.due_date || "").slice(0, 10));
+    setEditDescription(t.description || "");
+    setEditParent(t.parent_task_id || "");
+    setEditPhase(t.roadmap_item_id || "");
+    setEditPriority(t.priority || "");
+    setEditStakeholder(t.stakeholder_id || "");
+    setDependsOnPick("");
+    setPanelSubTitle("");
+  }
+
+  async function quickAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
     setError("");
     try {
-      const { task } = await api.createTask(projectId, title.trim(), owner || undefined, due || undefined, undefined, start || undefined, newStatus, undefined, newPhase || undefined, newStakeholder || undefined, ownerPick?.kind === "person" ? ownerPick.userId : undefined);
+      const { task } = await api.createTask(projectId, title.trim());
       noteProjectActivity(projectId, "task");
       noteProjectChanged(projectId);
-      // v150: the new task joins the list the moment it saves, instead of
-      // waiting on the four-endpoint reload below (which still reconciles).
       setTasks((cur) => (cur.some((t) => t.id === task.id) ? cur : [...cur, task]));
-      // Open the group the new task lands in, so it is on screen the moment
-      // the list refreshes -- a task added into a collapsed group (an undated
-      // one especially) reads as if the save never happened.
-      setGroupOpen(groupOfTask({ id: "", title: title.trim(), status: newStatus, owner_name: owner || null, due_date: due || null }), true);
       setTitle("");
-      setOwner("");
-      setOwnerPick(null);
-      setStart("");
-      setDue("");
-      setNewStatus("not_started");
-      setNewPhase("");
-      setNewStakeholder("");
+      setGroupOpen(groupOfTask(task), true);
+      // Quick-add follow-through: the new task opens in the panel, ready
+      // for its owner, dates and everything else.
+      selectTask(task);
       announce("Task added.");
       load();
     } catch (err: any) {
@@ -1167,9 +1204,33 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     load();
   }
 
+  async function addPanelSubtask(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedTask || !panelSubTitle.trim()) return;
+    const { task } = await api.createTask(projectId, panelSubTitle.trim(), undefined, undefined, selectedTask.id);
+    noteProjectActivity(projectId, "task");
+    noteProjectChanged(projectId);
+    setTasks((cur) => (cur.some((t) => t.id === task.id) ? cur : [...cur, task]));
+    setPanelSubTitle("");
+    setEditingField(null);
+    announce("Sub-task added.");
+    selectTask(task);
+    load();
+  }
+
   async function setStatus(taskId: string, status: Task["status"]) {
     await api.updateTask(taskId, { status });
     noteProjectActivity(projectId, "task");
+    load();
+  }
+
+  // One field at a time, saved on its own (the drawer's immediate-save
+  // status select set the pattern). Emptied fields send an explicit null
+  // so the server clears them (Wave 2, M5).
+  async function saveField(taskId: string, patch: Record<string, unknown>) {
+    await api.updateTask(taskId, patch as any);
+    noteProjectActivity(projectId, "task");
+    setEditingField(null);
     load();
   }
 
@@ -1180,87 +1241,37 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     if (taskId) setStatus(taskId, status);
   }
 
-  function openDrawer(t: Task) {
-    setDrawerTaskId(t.id);
-    setEditTitle(t.title);
-    setEditOwner(t.owner_name || "");
-    setEditOwnerUserId(t.owner_user_id ?? null);
-    setEditPick(null);
-    setEditStart((t.start_date || "").slice(0, 10));
-    setEditDue((t.due_date || "").slice(0, 10));
-    setEditDescription(t.description || "");
-    setEditParent(t.parent_task_id || "");
-    setEditPhase(t.roadmap_item_id || "");
-    setEditPriority(t.priority || "");
-    setEditStakeholder(t.stakeholder_id || "");
-    setDependsOnPick("");
-  }
-
-  function closeDrawer() {
-    setDrawerTaskId(null);
-    setDependsOnPick("");
-  }
-
-  async function saveDrawer() {
-    if (!drawerTaskId || !editTitle.trim()) return;
-    // Only send the phase when it actually changed, so saving other fields
-    // never disturbs a link (for instance one to a phase that's in Trash).
-    const phaseChanged = editPhase !== (taskById.get(drawerTaskId)?.roadmap_item_id || "");
-    const priorityChanged = editPriority !== (taskById.get(drawerTaskId)?.priority || "");
-    const stakeholderChanged = editStakeholder !== (taskById.get(drawerTaskId)?.stakeholder_id || "");
-    const parentChanged = editParent !== (taskById.get(drawerTaskId)?.parent_task_id || "");
-    await api.updateTask(drawerTaskId, {
-      // Wave 2 (M5): emptied fields now send an explicit null so the
-      // server clears them -- before, they were dropped from the request
-      // and the old date/owner/notes silently stayed.
-      title: editTitle.trim(),
-      ...(editPick
-        ? { owner_name: ownerPickToBody(editPick).ownerName, owner_user_id: ownerPickToBody(editPick).ownerUserId }
-        : { owner_name: editOwner || null }),
-      start_date: editStart || null, due_date: editDue || null,
-      description: editDescription || null,
-      // Only sent when it changed, like the phase link below.
-      ...(parentChanged ? { parent_task_id: editParent || null } : {}),
-      ...(phaseChanged ? { roadmap_item_id: editPhase || null } : {}),
-      // Only sent when it changed, so saving other fields never touches it.
-      ...(priorityChanged ? { priority: (editPriority || null) as Task["priority"] } : {}),
-      // Same rule for the stakeholder owner (v162).
-      ...(stakeholderChanged ? { stakeholder_id: editStakeholder || null } : {}),
-    } as any);
+  async function deleteTaskWithUndo(t: Task) {
+    const kids = tasks.filter((x) => x.parent_task_id === t.id).length;
+    if (kids > 0 && !(await confirmDialog(`Delete task "${t.title}"? Its ${kids} sub-task${kids === 1 ? "" : "s"} will be deleted too. You can restore it from Trash.`))) return;
+    await api.deleteTask(t.id);
     noteProjectActivity(projectId, "task");
-    closeDrawer();
+    if (selectedId === t.id) setSelectedId(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    setUndoDelete({ id: t.id, title: t.title });
+    announce("Task deleted. Undo available for 10 seconds.");
+    undoTimer.current = window.setTimeout(() => setUndoDelete(null), 10000);
     load();
   }
 
-  async function removeTask(id: string, label: string) {
-    if (!(await confirmDialog(`Delete task "${label}"? Sub-tasks will be deleted too. You can restore from Trash.`))) return;
-    await api.deleteTask(id);
-    announce("Deleted.");
+  async function undoLastDelete() {
+    if (!undoDelete) return;
+    const { id } = undoDelete;
+    setUndoDelete(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    await api.restoreTask(id);
+    noteProjectActivity(projectId, "task");
+    announce("Task restored.");
     load();
   }
 
-  const taskById = new Map(tasks.map((t) => [t.id, t]));
-  const phaseById = new Map(phases.map((p) => [p.id, p]));
-  const stakeholderById = new Map(stakeholders.map((s) => [s.id, s]));
-  // v162 (F-11): the owner a task shows -- the same resolution the
-  // Workload page applies server-side: the free-text owner name, else the
-  // linked stakeholder's name, else nothing (each surface keeps its own
-  // existing fallback wording for the unassigned case).
-  function taskOwnerLabel(t: Task): string | null {
-    const name = (t.owner_name || "").trim();
-    if (name) return name;
-    const s = t.stakeholder_id ? stakeholderById.get(t.stakeholder_id) : undefined;
-    return s ? s.name : null;
-  }
-  const taskGroupList = groupTasks(tasks, sortBy);
-  const drawerTask = drawerTaskId ? taskById.get(drawerTaskId) || null : null;
   // Wave 2 (M5): the Parent picker's options -- every other task except
   // this task's own descendants, which the server would reject as a cycle
   // anyway (it re-checks; this just keeps the impossible choices out of
   // the list).
-  const drawerDescendantIds = (() => {
+  const selectedDescendantIds = (() => {
     const found = new Set<string>();
-    if (!drawerTaskId) return found;
+    if (!selectedId) return found;
     const children = new Map<string, string[]>();
     for (const t of tasks) {
       if (t.parent_task_id) {
@@ -1269,7 +1280,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
         children.set(t.parent_task_id, list);
       }
     }
-    const queue = [drawerTaskId];
+    const queue = [selectedId];
     while (queue.length) {
       const cur = queue.pop()!;
       for (const childId of children.get(cur) ?? []) {
@@ -1281,16 +1292,17 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     }
     return found;
   })();
-  const parentOptions = drawerTaskId
-    ? tasks.filter((t) => t.id !== drawerTaskId && !drawerDescendantIds.has(t.id))
+  const parentOptions = selectedId
+    ? tasks.filter((t) => t.id !== selectedId && !selectedDescendantIds.has(t.id))
     : [];
+  const subtasksOfSelected = selectedTask ? tasks.filter((t) => t.parent_task_id === selectedTask.id) : [];
   // A task's "blocked by" list -- risks/issues that named this task via the
   // Blocks-tasks control in their own drawer. Linking only happens from the
   // risk/issue side; this is a read-only (but unlinkable) reflection of it.
-  const blockers = drawerTaskId
+  const blockers = selectedId
     ? [
-        ...riskLinks.filter((l) => l.task_id === drawerTaskId).map((l) => ({ linkId: l.id, kind: "risk" as const, title: l.risk_title, sourceId: l.risk_id })),
-        ...issueLinks.filter((l) => l.task_id === drawerTaskId).map((l) => ({ linkId: l.id, kind: "issue" as const, title: l.issue_title, sourceId: l.issue_id })),
+        ...riskLinks.filter((l) => l.task_id === selectedId).map((l) => ({ linkId: l.id, kind: "risk" as const, title: l.risk_title, sourceId: l.risk_id })),
+        ...issueLinks.filter((l) => l.task_id === selectedId).map((l) => ({ linkId: l.id, kind: "issue" as const, title: l.issue_title, sourceId: l.issue_id })),
       ]
     : [];
 
@@ -1306,18 +1318,19 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   // Simple task "depends on" task link -- not the full Gantt
   // dependency/critical-path build (still Phase 2 on the roadmap), just a
   // visible list both ways. "Depends on" is editable from this task's own
-  // drawer; "Needed by" is the reverse, a read-only reflection of other
+  // panel; "Needed by" is the reverse, a read-only reflection of other
   // tasks that picked this one, same pattern as "Blocked by" above.
-  const dependsOn = drawerTaskId ? taskLinks.filter((l) => l.task_id === drawerTaskId) : [];
-  const neededBy = drawerTaskId ? taskLinks.filter((l) => l.depends_on_task_id === drawerTaskId) : [];
-  const dependsOnPickOptions = drawerTaskId
-    ? tasks.filter((t) => t.id !== drawerTaskId && !dependsOn.some((l) => l.depends_on_task_id === t.id))
+  const dependsOn = selectedId ? taskLinks.filter((l) => l.task_id === selectedId) : [];
+  const neededBy = selectedId ? taskLinks.filter((l) => l.depends_on_task_id === selectedId) : [];
+  const dependsOnPickOptions = selectedId
+    ? tasks.filter((t) => t.id !== selectedId && !dependsOn.some((l) => l.depends_on_task_id === t.id))
     : [];
 
   async function addDependsOn() {
-    if (!drawerTaskId || !dependsOnPick) return;
-    await api.addTaskDependency(projectId, drawerTaskId, dependsOnPick);
+    if (!selectedId || !dependsOnPick) return;
+    await api.addTaskDependency(projectId, selectedId, dependsOnPick);
     setDependsOnPick("");
+    setEditingField(null);
     load();
   }
 
@@ -1326,422 +1339,530 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     load();
   }
 
-  function jumpToTask(taskId: string) {
-    setLocalParams({ highlight: taskId });
+  // Headline facts (Phase 4): the same honest-headline pattern as Today
+  // and Overview -- the count, then the sharpest true qualifier.
+  const openTasks = tasks.filter((t) => t.status !== "done");
+  const doneCount = tasks.length - openTasks.length;
+  const noOwnerOpen = openTasks.filter((t) => !taskOwnerLabel(t)).length;
+  const overdueOpen = openTasks.filter((t) => groupOfTask(t) === "overdue").length;
+  const blockedOpen = openTasks.filter((t) => t.status === "blocked").length;
+  const weekCount = tasks.filter((t) => groupOfTask(t) === "week").length;
+  const undatedOpen = openTasks.filter((t) => !t.due_date).length;
+  const headline = tasks.length === 0
+    ? "No tasks yet"
+    : `${tasks.length} task${tasks.length === 1 ? "" : "s"}` +
+      (openTasks.length > 0 && noOwnerOpen === openTasks.length
+        ? ", none assigned"
+        : overdueOpen > 0
+          ? `, ${overdueOpen} overdue`
+          : blockedOpen > 0
+            ? `, ${blockedOpen} blocked`
+            : noOwnerOpen > 0
+              ? `, ${noOwnerOpen} without an owner`
+              : "");
+  const subParts: string[] = [];
+  if (openTasks.length > 0) {
+    if (weekCount > 0) subParts.push(`${weekCount} due in the next 7 days.`);
+    if (undatedOpen === 0) subParts.push("Every open task has a due date.");
+    else if (undatedOpen === openTasks.length) subParts.push("No due dates set yet.");
+    else subParts.push(`${undatedOpen} without a due date.`);
+    if (noOwnerOpen === 0) subParts.push("Every open task has an owner.");
+    else if (noOwnerOpen === openTasks.length) subParts.push("Owners are the missing piece — pick a task and assign its owner in the panel.");
+    else subParts.push(`${noOwnerOpen} of ${openTasks.length} open tasks have no owner yet.`);
+  }
+  if (doneCount > 0) subParts.push(`${doneCount} done.`);
+
+  // The chips and the search box filter the one list; the List / Board /
+  // Timeline control only changes how it is drawn.
+  const visible = tasks.filter((t) => {
+    if (chip === "noowner" && (t.status === "done" || taskOwnerLabel(t))) return false;
+    if (chip === "blocked" && t.status !== "blocked") return false;
+    if (chip === "done" && t.status !== "done") return false;
+    const q = query.trim().toLowerCase();
+    if (q && !`${t.title} ${taskOwnerLabel(t) ?? ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const visibleGroups = groupTasks(visible, sortBy);
+  const filtersActive = chip !== "all" || query.trim() !== "";
+
+  function duePill(t: Task) {
+    if (!t.due_date) return <span className="pill tk-due-none">No due date</span>;
+    const overdue = t.status !== "done" && groupOfTask(t) === "overdue";
+    return <span className={`pill ${overdue ? "tk-due-overdue" : "tk-due"}`}>{overdue ? "Overdue " : "Due "}{fmtDay(t.due_date.slice(0, 10), { year: false })}</span>;
   }
 
-  if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
-
-  return (
-    <div>
-      <AddForm className="inline-form inline-form-wide" onSubmit={addTask}>
-        <input aria-label="Task title" aria-required="true" placeholder="Task title" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <WhoPicker compact projectId={projectId} currentName={owner || null} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { setOwnerPick(pick); setOwner(pick.kind === "person" ? pick.name : pick.kind === "invited-new" ? pick.email : pick.kind === "text" ? pick.name : ""); }} />
-        <span className="datefield">
-          <span className="datefield-label" aria-hidden="true">Start</span>
-          <DateField title="Start date (optional)" ariaLabel="Start date (optional)" value={start} onChange={setStart} />
-        </span>
-        <span className="datefield">
-          <span className="datefield-label" aria-hidden="true">Due</span>
-          <DateField title="Due date" ariaLabel="Due date" value={due} onChange={setDue} />
-        </span>
-        <select value={newStatus} onChange={(e) => setNewStatus(e.target.value as Task["status"])} title="Status" aria-label="Status">
-          {Object.entries(STATUS_LABEL).map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
-          ))}
-        </select>
-        {phases.length > 0 && (
-          <select value={newPhase} onChange={(e) => setNewPhase(e.target.value)} title="Phase (optional) -- tie this task to a phase on your roadmap" aria-label="Phase (optional)">
-            <option value="">No phase</option>
-            {phases.map((p) => (
-              <option key={p.id} value={p.id}>{p.title}</option>
-            ))}
-          </select>
-        )}
-        {stakeholders.length > 0 && (
-          <select value={newStakeholder} onChange={(e) => setNewStakeholder(e.target.value)} title="Stakeholder or role (optional) -- assign this task to a role or a named stakeholder instead of, or as well as, a typed owner name" aria-label="Stakeholder or role (optional)">
-            <option value="">No stakeholder</option>
-            {stakeholders.map((s) => (
-              <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
-            ))}
-          </select>
-        )}
-        <button className="btn btn-primary">Add task</button>
-      </AddForm>
-      {error && <p className="form-error">{error}</p>}
-      {stakeholders.length === 0 && (
-        <StakeholderQuickAdd
-          projectId={projectId}
-          onAdded={(s) => {
-            setStakeholders((cur) => [...cur, s]);
-            setNewStakeholder(s.id);
-          }}
-        />
-      )}
-
-      <div className="view-toggle">
-        <button
-          className={view === "list" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("list")}
+  function renderRow(t: Task) {
+    const parent = t.parent_task_id ? taskById.get(t.parent_task_id) : null;
+    const phase = t.roadmap_item_id ? phaseById.get(t.roadmap_item_id) : null;
+    const kidCount = tasks.filter((x) => x.parent_task_id === t.id).length;
+    const done = t.status === "done";
+    return (
+      <Fragment key={t.id}>
+        <li
+          ref={(el) => setRowRef(t.id, el)}
+          className={`tk-row${selectedId === t.id ? " tk-row-selected" : ""}`}
         >
-          List
-        </button>
-        <button
-          className={view === "board" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("board")}
-        >
-          Board
-        </button>
-        <button
-          className={view === "timeline" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("timeline")}
-        >
-          Timeline
-        </button>
-      </div>
-
-      <div className="inline-form" style={{ marginBottom: 16 }}>
-        <button
-          className="btn btn-ghost"
-          type="button"
-          onClick={() => downloadICS(tasksToICS(tasks, projectName), `${projectName || "tasketra"}-tasks.ics`)}
-        >
-          Export due dates (.ics)
-        </button>
-      </div>
-
-      {view === "list" ? (
-        <>
-          <div className="rg-toolbar">
-            <RegisterSummary>
-              {`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
-              {" \u00b7 "}{tasks.filter((t) => groupOfTask(t) === "overdue").length} overdue
-              {" \u00b7 "}{tasks.filter((t) => groupOfTask(t) === "week").length} due in the next 7 days
-            </RegisterSummary>
-            <label className="rg-sort">
-              <span>Sort by</span>
-              <select aria-label="Sort tasks by" value={sortBy} onChange={(e) => changeSort(e.target.value)}>
-                {(Object.keys(TASK_SORT_LABEL) as TaskSort[]).map((k) => (
-                  <option key={k} value={k}>{TASK_SORT_LABEL[k]}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {tasks.length === 0 ? (
-            <RegisterEmpty>No tasks yet. Add one above to get started.</RegisterEmpty>
-          ) : (
-            taskGroupList.map((g) => (
-              <details
-                key={g.id}
-                className="rg-group"
-                open={isGroupOpen(g.id)}
-                onToggle={(e) => setGroupOpen(g.id, (e.currentTarget as HTMLDetailsElement).open)}
-              >
-                <summary className="rg-group-head">
-                  <h2>{g.label}</h2>
-                  <span className="muted tw-count">{g.tasks.length}</span>
-                </summary>
-                <ul className="rg-list" aria-label={`${g.label} tasks`}>
-                  {g.tasks.map((t) => {
-                    const parent = t.parent_task_id ? taskById.get(t.parent_task_id) : null;
-                    const phase = t.roadmap_item_id ? phaseById.get(t.roadmap_item_id) : null;
-                    return (
-                      <Fragment key={t.id}>
-                        <RegisterRow
-                          rowRef={(el) => setRowRef(t.id, el)}
-                          title={<button type="button" className="row-title-btn" onClick={() => openDrawer(t)}>{t.title}</button>}
-                          meta={<>{t.priority ? `${t.priority === "high" ? "High" : t.priority === "medium" ? "Medium" : "Low"} priority \u00b7 ` : ""}{taskOwnerLabel(t) || "No owner"}{parent ? ` \u00b7 Sub-task of ${parent.title}` : ""}{t.depends_on_count ? ` \u00b7 Waits on ${t.depends_on_count}` : ""}{t.blocks_count ? ` \u00b7 Blocks ${t.blocks_count}` : ""}</>}
-                          pill={phase ? <span className="pill pill-navy task-phase-pill" title={`Roadmap phase: ${phase.title}`}>{phase.title}</span> : null}
-                          flag={lateFlag(t.due_date, t.status !== "done")}
-                          date={fmtTaskDates(t)}
-                          dateLabel="Due"
-                          control={
-                            <select aria-label="Status"
-                              className={`status-select status-select-${t.status}`}
-                              value={t.status}
-                              onChange={(e) => setStatus(t.id, e.target.value as Task["status"])}
-                            >
-                              {Object.entries(STATUS_LABEL).map(([value, label]) => (
-                                <option key={value} value={value}>{label}</option>
-                              ))}
-                            </select>
-                          }
-                          actions={
-                            <>
-                              <button className="btn-link" type="button" onClick={() => openDrawer(t)}>Details</button>
-                              <RowActionsMenu
-                                label={`More actions for ${t.title}`}
-                                items={[
-                                  { label: "+ Sub-task", onSelect: () => setAddingSubtaskFor(addingSubtaskFor === t.id ? null : t.id) },
-                                  { label: "Delete", danger: true, onSelect: () => removeTask(t.id, t.title) },
-                                ]}
-                              />
-                            </>
-                          }
-                        />
-                        {addingSubtaskFor === t.id && (
-                          <li className="rg-edit">
-                            <AddForm
-                              className="inline-form inline-form-wide"
-                              style={{ marginBottom: 0 }}
-                              onSubmit={(e) => addSubtask(e, t.id)}
-                            >
-                              <input aria-label="Sub-task title" aria-required="true" placeholder="Sub-task title" value={subTitle} onChange={(e) => setSubTitle(e.target.value)} autoFocus />
-                              <WhoPicker compact projectId={projectId} currentName={subOwner || null} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { setSubPick(pick); setSubOwner(pick.kind === "person" ? pick.name : pick.kind === "invited-new" ? pick.email : pick.kind === "text" ? pick.name : ""); }} />
-                              {stakeholders.length > 0 && (
-                                <select value={subStakeholder} onChange={(e) => setSubStakeholder(e.target.value)} title="Stakeholder or role (optional) -- assign this sub-task to a role or a named stakeholder" aria-label="Stakeholder or role (optional)">
-                                  <option value="">No stakeholder</option>
-                                  {stakeholders.map((s) => (
-                                    <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
-                                  ))}
-                                </select>
-                              )}
-                              <span className="datefield">
-                                <span className="datefield-label" aria-hidden="true">Start</span>
-                                <DateField title="Start date (optional)" ariaLabel="Start date (optional)" value={subStart} onChange={setSubStart} />
-                              </span>
-                              <span className="datefield">
-                                <span className="datefield-label" aria-hidden="true">Due</span>
-                                <DateField title="Due date" ariaLabel="Due date" value={subDue} onChange={setSubDue} />
-                              </span>
-                              <button className="btn btn-primary">Add</button>
-                              <button className="btn btn-ghost" type="button" onClick={() => setAddingSubtaskFor(null)}>Cancel</button>
-                            </AddForm>
-                          </li>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </ul>
-              </details>
-            ))
-          )}
-        </>
-      ) : view === "board" ? (
-        <div className="kanban-board">
-          {(Object.keys(STATUS_LABEL) as Task["status"][]).map((status) => (
-            <div
-              key={status}
-              className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
-              onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
-              onDragLeave={() => setDragOverStatus(null)}
-              onDrop={(e) => onDropOnColumn(e, status)}
-            >
-              <div className="kanban-column-head">
-                {STATUS_LABEL[status]}
-                <span className="kanban-column-count">{tasks.filter((t) => t.status === status).length}</span>
-              </div>
-              {tasks.filter((t) => t.status === status).map((t) => {
-                const parent = t.parent_task_id ? taskById.get(t.parent_task_id) : null;
-                return (
-                  <div
-                    key={t.id}
-                    className="kanban-card"
-                    draggable
-                    onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
-                  >
-                    {parent && <div className="kanban-parent muted">&#8627; {parent.title}</div>}
-                    <div>{t.title}</div>
-                    <div className="muted">{taskOwnerLabel(t) || "unassigned"}{fmtTaskDates(t) ? ` · ${fmtTaskDates(t)}` : ""}</div>
-                  </div>
-                );
-              })}
-              {tasks.filter((t) => t.status === status).length === 0 && (
-                <div className="muted kanban-empty">Drop tasks here</div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <TimelineView tasks={tasks} />
-      )}
-
-      <Drawer
-        open={!!drawerTask}
-        onClose={closeDrawer}
-        eyebrow="Task"
-        title={drawerTask?.title || ""}
-        footer={
-          <>
-            <button className="btn btn-primary" type="button" onClick={saveDrawer}>Save</button>
-            <button className="btn btn-ghost" type="button" onClick={closeDrawer}>Cancel</button>
-          </>
-        }
-      >
-        {drawerTask && (
-          <>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-1276">Title</label>
-              <input id="f-projecthome-1276" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-            </div>
-            <div className="drawer-field-row">
-              <div className="drawer-field">
-                <label>Owner</label>
-                <WhoPicker projectId={projectId} currentName={editOwner || null} currentUserId={editOwnerUserId} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { setEditPick(pick); const body = ownerPickToBody(pick); setEditOwner(body.ownerName || ""); setEditOwnerUserId(body.ownerUserId); }} />
-              </div>
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-1285">Status</label>
-                <select id="f-projecthome-1285"
-                  className={`status-select status-select-${drawerTask.status}`}
-                  value={drawerTask.status}
-                  onChange={(e) => setStatus(drawerTask.id, e.target.value as Task["status"])}
-                >
-                  {Object.entries(STATUS_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="drawer-field-row">
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-1299">Start date</label>
-                <DateField id="f-projecthome-1299" value={editStart} onChange={setEditStart} />
-              </div>
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-1303">Due date</label>
-                <DateField id="f-projecthome-1303" value={editDue} onChange={setEditDue} />
-              </div>
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-task-priority">Priority</label>
-              <select id="f-task-priority" value={editPriority} onChange={(e) => setEditPriority(e.target.value)}>
-                <option value="">No priority</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </div>
-            {(phases.length > 0 || !!drawerTask.roadmap_item_id) && (
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-1309">Phase</label>
-                <select id="f-projecthome-1309"
-                  value={phaseById.has(editPhase) ? editPhase : ""}
-                  onChange={(e) => setEditPhase(e.target.value)}
-                >
-                  <option value="">No phase</option>
-                  {phases.map((p) => (
-                    <option key={p.id} value={p.id}>{p.title}</option>
-                  ))}
-                </select>
-              </div>
+          <button
+            type="button"
+            className={`tk-check${done ? " tk-check-done" : ""}`}
+            aria-pressed={done}
+            aria-label={done ? `Reopen "${t.title}"` : `Mark "${t.title}" done`}
+            onClick={() => setStatus(t.id, done ? "not_started" : "done")}
+          >
+            {done && (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 6.5 4.8 9 10 3" /></svg>
             )}
-            {(stakeholders.length > 0 || !!drawerTask.stakeholder_id) && (
-              <div className="drawer-field">
-                <label htmlFor="f-task-stakeholder">Stakeholder / role</label>
-                <select id="f-task-stakeholder"
-                  value={stakeholderById.has(editStakeholder) ? editStakeholder : ""}
-                  onChange={(e) => setEditStakeholder(e.target.value)}
-                >
+          </button>
+          <div className="tk-row-main">
+            <button type="button" className="tk-row-title" aria-current={selectedId === t.id || undefined} onClick={() => selectTask(t)}>{t.title}</button>
+            <div className="tk-row-meta">
+              {STATUS_LABEL[t.status]} · {taskOwnerLabel(t) || "No owner"}
+              {t.priority ? ` · ${t.priority === "high" ? "High" : t.priority === "medium" ? "Medium" : "Low"} priority` : ""}
+              {parent ? ` · Sub-task of ${parent.title}` : kidCount > 0 ? ` · ${kidCount} subtask${kidCount === 1 ? "" : "s"}` : ""}
+              {t.depends_on_count ? ` · Waits on ${t.depends_on_count}` : ""}
+              {t.blocks_count ? ` · Blocks ${t.blocks_count}` : ""}
+              {phase ? ` · ${phase.title}` : ""}
+            </div>
+          </div>
+          {duePill(t)}
+          <RowActionsMenu
+            label={`More actions for ${t.title}`}
+            items={[
+              { label: "+ Sub-task", onSelect: () => setAddingSubtaskFor(addingSubtaskFor === t.id ? null : t.id) },
+              { label: "Delete", danger: true, onSelect: () => deleteTaskWithUndo(t) },
+            ]}
+          />
+        </li>
+        {addingSubtaskFor === t.id && (
+          <li className="rg-edit">
+            <AddForm
+              className="inline-form inline-form-wide"
+              style={{ marginBottom: 0 }}
+              onSubmit={(e) => addSubtask(e, t.id)}
+            >
+              <input aria-label="Sub-task title" aria-required="true" placeholder="Sub-task title" value={subTitle} onChange={(e) => setSubTitle(e.target.value)} autoFocus />
+              <WhoPicker compact projectId={projectId} currentName={subOwner || null} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { setSubPick(pick); setSubOwner(pick.kind === "person" ? pick.name : pick.kind === "invited-new" ? pick.email : pick.kind === "text" ? pick.name : ""); }} />
+              {stakeholders.length > 0 && (
+                <select value={subStakeholder} onChange={(e) => setSubStakeholder(e.target.value)} title="Stakeholder or role (optional) -- assign this sub-task to a role or a named stakeholder" aria-label="Stakeholder or role (optional)">
                   <option value="">No stakeholder</option>
                   {stakeholders.map((s) => (
                     <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
                   ))}
                 </select>
-                <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
-                  Assign the work to a role or a named stakeholder. A typed owner name above still wins where both are set.
+              )}
+              <span className="datefield">
+                <span className="datefield-label" aria-hidden="true">Start</span>
+                <DateField title="Start date (optional)" ariaLabel="Start date (optional)" value={subStart} onChange={setSubStart} />
+              </span>
+              <span className="datefield">
+                <span className="datefield-label" aria-hidden="true">Due</span>
+                <DateField title="Due date" ariaLabel="Due date" value={subDue} onChange={setSubDue} />
+              </span>
+              <button className="btn btn-primary">Add</button>
+              <button className="btn btn-ghost" type="button" onClick={() => setAddingSubtaskFor(null)}>Cancel</button>
+            </AddForm>
+          </li>
+        )}
+      </Fragment>
+    );
+  }
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+      </div>
+    );
+  }
+
+  if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
+
+  const sel = selectedTask;
+  return (
+    <div>
+      <p className="tk-eyebrow">{projectName} · Track · Tasks</p>
+      <h1 className="tk-headline">{headline}</h1>
+      {subParts.length > 0 && <p className="tk-sub">{subParts.join(" ")}</p>}
+
+      <div className="tk-work">
+        <section className="tk-panel" aria-label="Task list">
+          <form className="tk-quickadd" onSubmit={quickAdd}>
+            <input aria-label="New task title" placeholder="Add a task and press Enter…" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <button className="btn btn-primary" type="submit">Add</button>
+          </form>
+          {error && <p className="form-error">{error}</p>}
+          {stakeholders.length === 0 && (
+            <StakeholderQuickAdd
+              projectId={projectId}
+              onAdded={(s) => setStakeholders((cur) => [...cur, s])}
+            />
+          )}
+
+          <div className="tk-toolbar">
+            <input className="tk-search" type="search" aria-label="Search tasks" placeholder="Search tasks…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <div className="tk-chips" role="group" aria-label="Filter tasks">
+              {([["all", "All"], ["noowner", "No owner"], ["blocked", "Blocked"], ["done", "Done"]] as const).map(([key, label]) => (
+                <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
+              ))}
+            </div>
+            <div className="tk-seg" role="group" aria-label="View">
+              {([["list", "List"], ["board", "Board"], ["timeline", "Timeline"]] as const).map(([key, label]) => (
+                <button key={key} type="button" className={view === key ? "on" : ""} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>
+              ))}
+            </div>
+          </div>
+
+          {view === "list" ? (
+            <>
+              {tasks.length === 0 ? (
+                <p className="tk-empty">No tasks yet. Add the first one above — everything else (owner, dates, subtasks) is set in the panel once it exists.</p>
+              ) : visible.length === 0 ? (
+                <p className="tk-empty">
+                  No tasks match.{" "}
+                  <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
                 </p>
+              ) : (
+                visibleGroups.map((g) => (
+                  <details
+                    key={g.id}
+                    className="rg-group"
+                    open={isGroupOpen(g.id)}
+                    onToggle={(e) => setGroupOpen(g.id, (e.currentTarget as HTMLDetailsElement).open)}
+                  >
+                    <summary className="tk-group-head">
+                      <h2>{g.label}</h2>
+                      <span className="tk-group-count">{g.tasks.length}</span>
+                    </summary>
+                    <ul className="tk-list" aria-label={`${g.label} tasks`}>
+                      {g.tasks.map((t) => renderRow(t))}
+                    </ul>
+                  </details>
+                ))
+              )}
+              <div className="tk-foot">
+                <label className="tk-sort">
+                  Sorted by
+                  <select aria-label="Sort tasks by" value={sortBy} onChange={(e) => changeSort(e.target.value)}>
+                    {(Object.keys(TASK_SORT_LABEL) as TaskSort[]).map((k) => (
+                      <option key={k} value={k}>{TASK_SORT_LABEL[k]}</option>
+                    ))}
+                  </select>
+                </label>
+                <span aria-hidden="true">·</span>
+                <button className="tk-action" type="button" onClick={() => downloadICS(tasksToICS(tasks, projectName), `${projectName || "tasketra"}-tasks.ics`)}>Export due dates (.ics)</button>
               </div>
-            )}
-            <div className="drawer-field">
-              <label htmlFor="f-task-parent">Parent task</label>
-              <select id="f-task-parent" value={editParent} onChange={(e) => setEditParent(e.target.value)}>
-                <option value="">No parent</option>
-                {parentOptions.map((t) => (
-                  <option key={t.id} value={t.id}>{t.title}</option>
-                ))}
-              </select>
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-1322">Notes</label>
-              <textarea id="f-projecthome-1322"
-                rows={5}
-                value={editDescription}
-                onChange={(e) => setEditDescription(e.target.value)}
-                placeholder="Add context, links, anything worth keeping with this task."
-              />
-            </div>
-
-            <div className="drawer-section">
-              <h4>Blocked by</h4>
-              {blockers.length === 0 ? (
-                <p className="muted" style={{ fontSize: 13 }}>No risks or issues are linked as blockers.</p>
-              ) : (
-                <div className="link-chip-list">
-                  {blockers.map((b) => (
-                    <div key={b.linkId} className="link-chip">
-                      <button
-                        type="button"
-                        className="link-chip-label link-chip-label-btn"
-                        onClick={() => jumpToBlocker(b.kind, b.sourceId)}
+            </>
+          ) : view === "board" ? (
+            <div className="kanban-board">
+              {(Object.keys(STATUS_LABEL) as Task["status"][]).map((status) => (
+                <div
+                  key={status}
+                  className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
+                  onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
+                  onDragLeave={() => setDragOverStatus(null)}
+                  onDrop={(e) => onDropOnColumn(e, status)}
+                >
+                  <div className="kanban-column-head">
+                    {STATUS_LABEL[status]}
+                    <span className="kanban-column-count">{visible.filter((t) => t.status === status).length}</span>
+                  </div>
+                  {visible.filter((t) => t.status === status).map((t) => {
+                    const parent = t.parent_task_id ? taskById.get(t.parent_task_id) : null;
+                    return (
+                      <div
+                        key={t.id}
+                        className="kanban-card"
+                        draggable
+                        onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
+                        onClick={() => selectTask(t)}
                       >
-                        <span className={`pill ${b.kind === "risk" ? "pill-red" : "pill-gold"}`}>{b.kind === "risk" ? "Risk" : "Issue"}</span>
-                        <span>{b.title}</span>
-                      </button>
-                      <button className="link-chip-remove" type="button" onClick={() => unlinkBlocker(b.linkId, b.kind)} title="Unlink" aria-label="Unlink">&times;</button>
-                    </div>
-                  ))}
+                        {parent && <div className="kanban-parent muted">&#8627; {parent.title}</div>}
+                        <div>{t.title}</div>
+                        <div className="muted">{taskOwnerLabel(t) || "unassigned"}{fmtTaskDates(t) ? ` · ${fmtTaskDates(t)}` : ""}</div>
+                      </div>
+                    );
+                  })}
+                  {visible.filter((t) => t.status === status).length === 0 && (
+                    <div className="muted kanban-empty">Drop tasks here</div>
+                  )}
                 </div>
-              )}
-              <p className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                Link a risk or issue to this task from its own Details panel in Issues or Risks.
-              </p>
+              ))}
             </div>
+          ) : (
+            <TimelineView tasks={visible} />
+          )}
+          {filtersActive && view !== "list" && visible.length === 0 && (
+            <p className="tk-empty">
+              No tasks match.{" "}
+              <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+            </p>
+          )}
+        </section>
 
-            <div className="drawer-section">
-              <h4>Depends on</h4>
-              {dependsOn.length === 0 ? (
-                <p className="muted" style={{ fontSize: 13 }}>This task doesn't depend on anything else yet.</p>
-              ) : (
-                <div className="link-chip-list">
-                  {dependsOn.map((l) => (
-                    <div key={l.id} className="link-chip">
-                      <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.depends_on_task_id)}>
-                        <span>{l.depends_on_title}</span>
-                      </button>
-                      <button className="link-chip-remove" type="button" onClick={() => removeDependsOn(l.id)} title="Unlink" aria-label="Unlink">&times;</button>
-                    </div>
-                  ))}
+        <section className="tk-panel tk-detail" aria-label="Task detail">
+          <p className="tk-eyebrow">Task detail</p>
+          {!sel ? (
+            <p className="tk-empty">Pick a task and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+          ) : (
+            <>
+              {editingField === "title" ? (
+                <div className="tk-title-edit">
+                  <input aria-label="Task title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} autoFocus />
+                  <button className="btn btn-primary btn-small" type="button" disabled={!editTitle.trim()} onClick={() => saveField(sel.id, { title: editTitle.trim() })}>Save</button>
+                  <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditingField(null)}>Cancel</button>
                 </div>
+              ) : (
+                <h2 className="tk-detail-title">
+                  {sel.title}{" "}
+                  <button type="button" className="tk-action" onClick={() => { setEditTitle(sel.title); setEditingField("title"); }}>Edit</button>
+                </h2>
               )}
-              {dependsOnPickOptions.length > 0 && (
-                <div className="link-add-row">
-                  <select aria-label="Depends on task" value={dependsOnPick} onChange={(e) => setDependsOnPick(e.target.value)}>
-                    <option value="">This task depends on...</option>
-                    {dependsOnPickOptions.map((t) => (
+
+              {fieldRow(
+                "Status",
+                STATUS_LABEL[sel.status],
+                <button type="button" className="tk-action" onClick={() => setEditingField(editingField === "status" ? null : "status")}>Change</button>,
+                editingField === "status" && (
+                  <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={(e) => saveField(sel.id, { status: e.target.value as Task["status"] })}>
+                    {Object.entries(STATUS_LABEL).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                ),
+              )}
+
+              {fieldRow(
+                "Owner",
+                sel.owner_name?.trim() ? sel.owner_name : sel.owner_user_id ? "A team member" : <span className="tk-notset">Unassigned</span>,
+                null,
+                <WhoPicker projectId={projectId} currentName={sel.owner_name || null} currentUserId={sel.owner_user_id ?? null} stakeholderNames={stakeholders.map((s) => s.name)} onPick={(pick) => { const body = ownerPickToBody(pick); saveField(sel.id, { owner_name: body.ownerName, owner_user_id: body.ownerUserId }); }} />,
+              )}
+
+              {(stakeholders.length > 0 || !!sel.stakeholder_id) && fieldRow(
+                "Stakeholder / role",
+                sel.stakeholder_id && stakeholderById.get(sel.stakeholder_id) ? stakeholderById.get(sel.stakeholder_id)!.name : <span className="tk-notset">None</span>,
+                <button type="button" className="tk-action" onClick={() => { setEditStakeholder(sel.stakeholder_id || ""); setEditingField(editingField === "stakeholder" ? null : "stakeholder"); }}>Change</button>,
+                editingField === "stakeholder" && (
+                  <>
+                    <select aria-label="Stakeholder or role" value={stakeholderById.has(editStakeholder) ? editStakeholder : ""} onChange={(e) => saveField(sel.id, { stakeholder_id: e.target.value || null })}>
+                      <option value="">No stakeholder</option>
+                      {stakeholders.map((s) => (
+                        <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
+                      ))}
+                    </select>
+                    <p className="tk-note">Assign the work to a role or a named stakeholder. A typed owner name still wins where both are set.</p>
+                  </>
+                ),
+              )}
+
+              {fieldRow(
+                "Due date",
+                sel.due_date ? fmtDayWithWeekday(sel.due_date.slice(0, 10)) : <span className="tk-notset">Not set</span>,
+                <>
+                  <button type="button" className="tk-action" onClick={() => { setEditDue((sel.due_date || "").slice(0, 10)); setEditingField(editingField === "due" ? null : "due"); }}>{sel.due_date ? "Change" : "Set"}</button>
+                  {sel.due_date && <button type="button" className="tk-action" onClick={() => saveField(sel.id, { due_date: null })}>Clear</button>}
+                </>,
+                editingField === "due" && (
+                  <span className="tk-field-edit">
+                    <DateField ariaLabel="Due date" value={editDue} onChange={setEditDue} />
+                    <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel.id, { due_date: editDue || null })}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditingField(null)}>Cancel</button>
+                  </span>
+                ),
+              )}
+
+              {fieldRow(
+                "Start date",
+                sel.start_date ? fmtDayWithWeekday(sel.start_date.slice(0, 10)) : <span className="tk-notset">Not set</span>,
+                <>
+                  <button type="button" className="tk-action" onClick={() => { setEditStart((sel.start_date || "").slice(0, 10)); setEditingField(editingField === "start" ? null : "start"); }}>{sel.start_date ? "Change" : "Set"}</button>
+                  {sel.start_date && <button type="button" className="tk-action" onClick={() => saveField(sel.id, { start_date: null })}>Clear</button>}
+                </>,
+                editingField === "start" && (
+                  <span className="tk-field-edit">
+                    <DateField ariaLabel="Start date" value={editStart} onChange={setEditStart} />
+                    <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel.id, { start_date: editStart || null })}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditingField(null)}>Cancel</button>
+                  </span>
+                ),
+              )}
+
+              {fieldRow(
+                "Priority",
+                sel.priority ? `${sel.priority === "high" ? "High" : sel.priority === "medium" ? "Medium" : "Low"}` : <span className="tk-notset">No priority</span>,
+                <button type="button" className="tk-action" onClick={() => { setEditPriority(sel.priority || ""); setEditingField(editingField === "priority" ? null : "priority"); }}>Change</button>,
+                editingField === "priority" && (
+                  <select aria-label="Priority" value={editPriority} onChange={(e) => saveField(sel.id, { priority: (e.target.value || null) as Task["priority"] })}>
+                    <option value="">No priority</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                ),
+              )}
+
+              {(phases.length > 0 || !!sel.roadmap_item_id) && fieldRow(
+                "Phase",
+                sel.roadmap_item_id && phaseById.get(sel.roadmap_item_id) ? phaseById.get(sel.roadmap_item_id)!.title : <span className="tk-notset">No phase</span>,
+                <button type="button" className="tk-action" onClick={() => { setEditPhase(sel.roadmap_item_id || ""); setEditingField(editingField === "phase" ? null : "phase"); }}>Change</button>,
+                editingField === "phase" && (
+                  <select aria-label="Phase" value={phaseById.has(editPhase) ? editPhase : ""} onChange={(e) => saveField(sel.id, { roadmap_item_id: e.target.value || null })}>
+                    <option value="">No phase</option>
+                    {phases.map((p) => (
+                      <option key={p.id} value={p.id}>{p.title}</option>
+                    ))}
+                  </select>
+                ),
+              )}
+
+              {fieldRow(
+                "Parent task",
+                sel.parent_task_id && taskById.get(sel.parent_task_id) ? taskById.get(sel.parent_task_id)!.title : <span className="tk-notset">None</span>,
+                <button type="button" className="tk-action" onClick={() => { setEditParent(sel.parent_task_id || ""); setEditingField(editingField === "parent" ? null : "parent"); }}>Change</button>,
+                editingField === "parent" && (
+                  <select aria-label="Parent task" value={editParent} onChange={(e) => saveField(sel.id, { parent_task_id: e.target.value || null })}>
+                    <option value="">No parent</option>
+                    {parentOptions.map((t) => (
                       <option key={t.id} value={t.id}>{t.title}</option>
                     ))}
                   </select>
-                  <button className="btn btn-ghost" type="button" onClick={addDependsOn} disabled={!dependsOnPick}>Link</button>
-                </div>
+                ),
               )}
-              <p className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                A simple list, not a schedule -- it doesn't block status changes or reorder dates.
-              </p>
-            </div>
 
-            {neededBy.length > 0 && (
-              <div className="drawer-section">
-                <h4>Needed by</h4>
-                <div className="link-chip-list">
-                  {neededBy.map((l) => (
-                    <div key={l.id} className="link-chip">
-                      <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.task_id)}>
-                        <span>{l.task_title}</span>
-                      </button>
+              {fieldRow(
+                "Notes",
+                sel.description ? sel.description : <span className="tk-notset">No notes yet</span>,
+                <button type="button" className="tk-action" onClick={() => { setEditDescription(sel.description || ""); setEditingField(editingField === "notes" ? null : "notes"); }}>{sel.description ? "Edit" : "Add"}</button>,
+                editingField === "notes" && (
+                  <span className="tk-field-edit tk-field-edit-block">
+                    <textarea aria-label="Notes" rows={4} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} placeholder="Add context, links, anything worth keeping with this task." />
+                    <span className="tk-field-edit">
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel.id, { description: editDescription || null })}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  </span>
+                ),
+              )}
+
+              {fieldRow(
+                "Subtasks",
+                subtasksOfSelected.length === 0 ? <span className="tk-notset">None yet</span> : `${subtasksOfSelected.length} subtask${subtasksOfSelected.length === 1 ? "" : "s"}`,
+                <button type="button" className="tk-action" onClick={() => setEditingField(editingField === "subtask" ? null : "subtask")}>Add</button>,
+                <>
+                  {subtasksOfSelected.length > 0 && (
+                    <div className="link-chip-list">
+                      {subtasksOfSelected.map((st) => (
+                        <div key={st.id} className="link-chip">
+                          <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => selectTask(st)}>
+                            <span>{st.title}</span>
+                          </button>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <p className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                  These tasks named this one as something they depend on. Remove the link from their own drawer.
-                </p>
+                  )}
+                  {editingField === "subtask" && (
+                    <form className="tk-field-edit" onSubmit={addPanelSubtask}>
+                      <input aria-label="Sub-task title" placeholder="Sub-task title" value={panelSubTitle} onChange={(e) => setPanelSubTitle(e.target.value)} autoFocus />
+                      <button className="btn btn-primary btn-small" type="submit" disabled={!panelSubTitle.trim()}>Add</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditingField(null)}>Cancel</button>
+                    </form>
+                  )}
+                </>,
+              )}
+
+              {fieldRow(
+                "Depends on",
+                dependsOn.length === 0 ? <span className="tk-notset">Nothing</span> : `${dependsOn.length} task${dependsOn.length === 1 ? "" : "s"}`,
+                dependsOnPickOptions.length > 0 ? <button type="button" className="tk-action" onClick={() => setEditingField(editingField === "depends" ? null : "depends")}>Add</button> : null,
+                <>
+                  {dependsOn.length > 0 && (
+                    <div className="link-chip-list">
+                      {dependsOn.map((l) => (
+                        <div key={l.id} className="link-chip">
+                          <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => { const t = taskById.get(l.depends_on_task_id); if (t) selectTask(t); }}>
+                            <span>{l.depends_on_title}</span>
+                          </button>
+                          <button className="link-chip-remove" type="button" onClick={() => removeDependsOn(l.id)} title="Unlink" aria-label={`Unlink ${l.depends_on_title}`}>&times;</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {editingField === "depends" && dependsOnPickOptions.length > 0 && (
+                    <span className="tk-field-edit">
+                      <select aria-label="Depends on task" value={dependsOnPick} onChange={(e) => setDependsOnPick(e.target.value)}>
+                        <option value="">This task depends on...</option>
+                        {dependsOnPickOptions.map((t) => (
+                          <option key={t.id} value={t.id}>{t.title}</option>
+                        ))}
+                      </select>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={addDependsOn} disabled={!dependsOnPick}>Link</button>
+                    </span>
+                  )}
+                  <p className="tk-note">A simple list, not a schedule — it doesn't block status changes or reorder dates.</p>
+                </>,
+              )}
+
+              {neededBy.length > 0 && fieldRow(
+                "Needed by",
+                `${neededBy.length} task${neededBy.length === 1 ? "" : "s"}`,
+                null,
+                <>
+                  <div className="link-chip-list">
+                    {neededBy.map((l) => (
+                      <div key={l.id} className="link-chip">
+                        <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => { const t = taskById.get(l.task_id); if (t) selectTask(t); }}>
+                          <span>{l.task_title}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="tk-note">These tasks named this one as something they depend on. Remove the link from their own panel.</p>
+                </>,
+              )}
+
+              {fieldRow(
+                "Blocked by",
+                blockers.length === 0 ? <span className="tk-notset">Nothing linked</span> : `${blockers.length} linked`,
+                null,
+                <>
+                  {blockers.length > 0 && (
+                    <div className="link-chip-list">
+                      {blockers.map((b) => (
+                        <div key={b.linkId} className="link-chip">
+                          <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToBlocker(b.kind, b.sourceId)}>
+                            <span className={`pill ${b.kind === "risk" ? "pill-red" : "pill-gold"}`}>{b.kind === "risk" ? "Risk" : "Issue"}</span>
+                            <span>{b.title}</span>
+                          </button>
+                          <button className="link-chip-remove" type="button" onClick={() => unlinkBlocker(b.linkId, b.kind)} title="Unlink" aria-label={`Unlink ${b.title}`}>&times;</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="tk-note">Link a risk or issue to this task from its own panel in Issues or Risks.</p>
+                </>,
+              )}
+
+              <div className="tk-danger">
+                <button type="button" className="tk-delete" onClick={() => deleteTaskWithUndo(sel)}>Delete task</button>
+                <span>Goes to Trash · restorable</span>
               </div>
-            )}
-          </>
-        )}
-      </Drawer>
+            </>
+          )}
+        </section>
+      </div>
+
+      {undoDelete && (
+        <div className="tk-undo" role="status">
+          <span>“{undoDelete.title}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoLastDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndoDelete(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
+      )}
     </div>
   );
 }

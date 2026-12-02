@@ -255,6 +255,19 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(css).toMatch(/\.ov-cols > \*\s*\{\s*min-width:\s*0/);
   });
 
+  it("tasks tab: two-panel work area, chips and segment, undo bar (v187)", async () => {
+    const css = await readText("src/index.css");
+    // Phase 4 (Dec 2, 2026): the list and the detail panel sit side by
+    // side on the frame's two-column grid and stack on narrow screens;
+    // the board's four columns all fit (the Done column used to fall
+    // off the edge, TA9); deletes get the dark Undo bar.
+    expect(css).toMatch(/\.tk-work\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.55fr\) minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.kanban-board\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
+    expect(css).toMatch(/\.tk-chip\.on\s*\{[^}]*background:\s*var\(--ink\)/);
+    expect(css).toMatch(/\.tk-undo\s*\{[^}]*position:\s*fixed/);
+    expect(css).toMatch(/\.tk-undo-btn\s*\{[^}]*background:\s*var\(--lime\)/);
+  });
+
   it("stage rail gives the steps the full row and left-aligns its band (v186.3)", async () => {
     const css = await readText("src/index.css");
     // Kk's re-gate (Dec 2, 2026): the steps shared their row with the

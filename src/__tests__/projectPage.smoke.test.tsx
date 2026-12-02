@@ -146,7 +146,7 @@ describe("project page smoke test", () => {
     });
   }
 
-  it("Tasks tab: every row has the same actions: Details plus a menu holding + Sub-task and Delete", async () => {
+  it("Tasks tab: every row selects into the detail panel and holds the same menu (+ Sub-task, Delete)", async () => {
     const task = (id: string, title: string, parent: string | null = null) => ({
       id, title, description: null, status: "not_started", owner_name: null, start_date: null,
       due_date: null, stakeholder_id: null, parent_task_id: parent, roadmap_item_id: null,
@@ -161,13 +161,14 @@ describe("project page smoke test", () => {
       return undefined;
     });
     expect(errors, errors.join("\n---\n")).toEqual([]);
-    const rows = [...host.querySelectorAll("li.rg-row")];
+    // v187 (Phase 4): rows are the Noon row pattern -- a done toggle, a
+    // title that selects the task into the side detail panel, a due
+    // pill, and the one "..." menu. The old Details button is gone:
+    // the panel IS the details.
+    const rows = [...host.querySelectorAll("li.tk-row")];
     expect(rows.length).toBe(3);
     for (const r of rows) {
-      const actions = r.querySelector(".rg-actions");
-      expect(actions?.textContent).toContain("Details");
-      // + Sub-task and Delete live in the row's "..." menu.
-      const menuBtn = actions?.querySelector<HTMLButtonElement>("button.row-menu-btn");
+      const menuBtn = r.querySelector<HTMLButtonElement>("button.row-menu-btn");
       expect(menuBtn?.getAttribute("aria-label")).toMatch(/^More actions for /);
       await act(async () => menuBtn!.click());
       // v184: scoped to the row's own menu -- the frame's avatar menu
@@ -179,9 +180,16 @@ describe("project page smoke test", () => {
       // The old floating "+" next to the title is gone.
       expect(r.querySelector(".wbs-add-btn")).toBeNull();
     }
+    // Clicking a row's title selects it in the detail panel.
+    const longRow = rows.find((r) => r.textContent?.includes("A much longer task title"))!;
+    const titleBtn = longRow.querySelector<HTMLButtonElement>("button.tk-row-title")!;
+    await act(async () => titleBtn.click());
+    const panel = host.querySelector(".tk-detail")!;
+    expect(panel.querySelector(".tk-detail-title")?.textContent).toContain("A much longer task title");
+    expect(panel.textContent).toContain("Goes to Trash · restorable");
   });
 
-  it("Tasks tab: grouped by due date, with a late flag in its own column, a Sort control, and Board still one click away", async () => {
+  it("Tasks tab: grouped by due date, overdue shown on the row's pill, a Sort control, and Board still one click away", async () => {
     const d = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
     const task = (id: string, title: string, due: string | null, status = "not_started") => ({
       id, title, description: null, status, owner_name: null, start_date: null,
@@ -197,13 +205,15 @@ describe("project page smoke test", () => {
       return undefined;
     });
     expect(errors, errors.join("\n---\n")).toEqual([]);
-    const heads = [...host.querySelectorAll("summary.rg-group-head h2")].map((h) => h.textContent);
+    const heads = [...host.querySelectorAll("summary.tk-group-head h2")].map((h) => h.textContent);
     expect(heads).toEqual(["Overdue", "Next 7 days", "Later", "Done"]);
     const open = [...host.querySelectorAll("details.rg-group")].map((x) => (x as HTMLDetailsElement).open);
     // v173 (P0-5): all groups start open -- the tab shows its tasks on arrival.
     expect(open).toEqual([true, true, true, true]);
-    const late = host.querySelector('details.rg-group li.rg-row [data-slot="flag"]');
-    expect(late?.textContent).toBe("3 days late");
+    // v187: lateness rides the row's due pill ("Overdue ...") instead of
+    // a separate flag column.
+    const overdueRow = [...host.querySelectorAll("li.tk-row")].find((r) => r.textContent?.includes("Late one"));
+    expect(overdueRow?.querySelector(".tk-due-overdue, .pill-red")?.textContent).toContain("Overdue");
     expect(host.querySelector('select[aria-label="Sort tasks by"]')).not.toBeNull();
     expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Board")).toBe(true);
   });

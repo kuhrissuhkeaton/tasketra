@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v187",
+    date: "Dec 2, 2026",
+    title: "Tasks, rebuilt",
+    body: "The Tasks tab now leads with a plain headline (how many tasks, and what needs attention), a one-line quick-add, and search and filter chips over the one list. Clicking a task opens it in a detail panel beside the list, where every field — owner, due date, start date, priority, parent, notes, subtasks, depends on — can be changed or cleared in place. Deleting a task now offers a 10-second Undo, and the Board's Done column no longer falls off the edge.",
+  },
+  {
     version: "v186.1",
     date: "Dec 2, 2026",
     title: "Dropdown arrows, properly inset",

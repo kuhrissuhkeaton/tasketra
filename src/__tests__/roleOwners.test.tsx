@@ -133,15 +133,30 @@ const BASE_TASK = {
   depends_on_count: 0, blocks_count: 0, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
 };
 
-const PICKER = 'select[aria-label="Stakeholder or role (optional)"]';
+const PICKER = 'select[aria-label="Stakeholder or role"]';
+
+// v187 (Phase 4): the stakeholder picker moved from the old add form
+// into the Tasks detail panel. Open a task's Stakeholder / role field
+// editor and return the select it reveals.
+async function openPanelPicker() {
+  const field = [...host.querySelectorAll(".tk-field")].find(
+    (f) => f.querySelector(".tk-field-lab")?.textContent === "Stakeholder / role",
+  );
+  expect(field).toBeTruthy();
+  const changeBtn = field!.querySelector<HTMLButtonElement>("button.tk-action")!;
+  await act(async () => { changeBtn.click(); });
+  await settle(() => !!host.querySelector(PICKER));
+  return host.querySelector(PICKER) as HTMLSelectElement | null;
+}
 
 describe("role owners in the project page (v162)", () => {
-  it("Tasks: a stakeholder-owned task shows the role's name, and the create form offers the picker", async () => {
+  it("Tasks: a stakeholder-owned task shows the role's name, and the detail panel offers the picker", async () => {
     await mount("tasks", taskEndpoints([
       { ...BASE_TASK, id: "t1", title: "Board review", owner_name: null, stakeholder_id: "s1" },
       { ...BASE_TASK, id: "t2", title: "Loose task", owner_name: null, stakeholder_id: null },
     ], [BOARD]));
-    await settle(() => !!host.querySelector(PICKER));
+    // The first task (group order) is auto-selected into the panel.
+    await settle(() => (host.querySelector(".tk-detail-title")?.textContent || "").includes("Board review"));
 
     const text = host.textContent || "";
     expect(text).toContain("Board review");
@@ -149,17 +164,30 @@ describe("role owners in the project page (v162)", () => {
     // The unassigned task keeps the existing fallback wording.
     expect(text).toContain("No owner");
 
-    const picker = host.querySelector(PICKER) as HTMLSelectElement | null;
+    const picker = await openPanelPicker();
     expect(picker).toBeTruthy();
     expect([...picker!.options].map((o) => o.textContent)).toContain("Change control board (Approvals)");
+    // The stakeholder-owned task's field starts on its stakeholder.
+    expect(picker!.value).toBe("s1");
     expect(errors, errors.join("\n---\n")).toEqual([]);
   });
 
   it("Tasks: a stakeholder added through the quick-add becomes assignable at once", async () => {
+    const createdTasks: any[] = [];
+    const createdStakeholders: any[] = [];
     const base = taskEndpoints([], []);
     await mount("tasks", (url, method, body) => {
       if (/\/api\/stakeholders/.test(url) && method === "POST") {
-        return { stakeholder: { ...BOARD, name: body.name, role: body.role ?? null } };
+        const s = { ...BOARD, name: body.name, role: body.role ?? null };
+        createdStakeholders.push(s);
+        return { stakeholder: s };
+      }
+      if (/\/api\/stakeholders/.test(url)) return { stakeholders: createdStakeholders };
+      if (/\/api\/tasks\?projectId=/.test(url)) return { tasks: createdTasks };
+      if (/\/api\/tasks/.test(url) && method === "POST") {
+        const t = { ...BASE_TASK, id: "t9", title: body.title, owner_name: null, stakeholder_id: null };
+        createdTasks.push(t);
+        return { task: t };
       }
       return base(url, method, body);
     });
@@ -174,13 +202,20 @@ describe("role owners in the project page (v162)", () => {
     await act(async () => { setInputValue(nameInput, "Change control board"); });
     const form = nameInput.closest("form")!;
     await act(async () => { form.requestSubmit(); });
-    await settle(() => !!host.querySelector(PICKER));
+    await settle(() => createdStakeholders.length === 1);
 
-    const picker = host.querySelector(PICKER) as HTMLSelectElement | null;
+    // Add a task; it opens in the panel, where the brand-new stakeholder
+    // is assignable at once (offered, not silently pre-assigned).
+    const titleInput = host.querySelector('input[aria-label="New task title"]') as HTMLInputElement;
+    await act(async () => { setInputValue(titleInput, "First task"); });
+    const addBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add")!;
+    await act(async () => { addBtn.click(); });
+    await settle(() => (host.querySelector(".tk-detail-title")?.textContent || "").includes("First task"));
+
+    const picker = await openPanelPicker();
     expect(picker).toBeTruthy();
     expect([...picker!.options].map((o) => o.textContent)).toContain("Change control board");
-    // And it is already selected for the task being added.
-    expect(picker!.value).toBe("s1");
+    expect(picker!.value).toBe("");
     expect(errors, errors.join("\n---\n")).toEqual([]);
   });
 
