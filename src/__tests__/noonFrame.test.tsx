@@ -251,9 +251,21 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     // sheet's right edge. The step row compresses instead of wrapping,
     // and the Overview columns may shrink below content width.
     expect(css).toMatch(/\.stage-steps\s*\{[^}]*flex-wrap:\s*nowrap/);
-    expect(css).toMatch(/\.stage-step-name\s*\{[^}]*text-overflow:\s*ellipsis/);
     expect(css).toMatch(/\.ov-cols\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/);
     expect(css).toMatch(/\.ov-cols > \*\s*\{\s*min-width:\s*0/);
+  });
+
+  it("stage rail gives the steps the full row and left-aligns its band (v186.3)", async () => {
+    const css = await readText("src/index.css");
+    // Kk's re-gate (Dec 2, 2026): the steps shared their row with the
+    // stage buttons and a stage word could clip; the Monitor and
+    // control band sat indented with its message pushed right. The
+    // wide-screen rail grid is retired (steps full width, names never
+    // clipped), and the band is flush left, title and message together.
+    expect(css).not.toMatch(/\.stage-rail\s*\{\s*display:\s*grid/);
+    expect(css).toMatch(/\.stage-step-name\s*\{\s*white-space:\s*nowrap;\s*\}/);
+    expect(css).toMatch(/\.stage-band\s*\{[^}]*justify-content:\s*flex-start/);
+    expect(css).not.toMatch(/\.stage-band\s*\{[^}]*margin-left:\s*132px/);
   });
 
   it("selects reserve room for their dropdown arrow app-wide (v185.3)", async () => {

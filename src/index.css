@@ -1915,7 +1915,7 @@ a.dash-list-title:hover { text-decoration: underline; }
 .stage-steps { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; flex-wrap: nowrap; row-gap: 8px; }
 .stage-step-wrap { min-width: 0; }
 .stage-step { min-width: 0; }
-.stage-step-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-step-name { white-space: nowrap; }
 .stage-step-here { white-space: nowrap; }
 .stage-step-wrap { display: flex; align-items: center; }
 .stage-connector { width: 26px; height: 2px; background: #DAD2B8; flex-shrink: 1; min-width: 10px; }
@@ -1937,8 +1937,8 @@ a.dash-list-title:hover { text-decoration: underline; }
 .stage-step-upcoming .stage-step-mark { background: var(--cream); }
 
 .stage-band {
-  margin-left: 132px; border-radius: var(--radius-sm); background: var(--surface-muted); border-top: 3px solid #B9AE8A;
-  padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  border-radius: var(--radius-sm); background: var(--surface-muted); border-top: 3px solid #B9AE8A;
+  padding: 8px 14px; display: flex; justify-content: flex-start; align-items: center; gap: 12px; flex-wrap: wrap;
 }
 .stage-band-title { font-size: 13px; font-weight: 700; }
 .stage-band-msg { font-size: 13px; color: var(--slate-text); }
@@ -2610,10 +2610,7 @@ a:hover { color: var(--navy); }
 /* Compact stage header on wide screens: the step row and the stage actions share one line,
    and the "Where this project is" label stays available to screen readers only. */
 @media (min-width: 861px) {
-  .stage-rail { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 14px; align-items: center; }
-  .stage-rail > * { grid-column: 1 / -1; }
-  .stage-rail > .stage-steps { grid-column: 1; grid-row: 1; }
-  .stage-rail > .stage-rail-top { grid-column: 2; grid-row: 1; }
+  .stage-rail > .stage-rail-top { justify-content: flex-end; }
   .stage-rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 .stage-next-head h2 { font-size: 18px; }
