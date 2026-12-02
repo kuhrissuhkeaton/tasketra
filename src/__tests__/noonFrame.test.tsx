@@ -244,6 +244,14 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(rule(css, ".getting-started-dismiss")).toContain("min-height: 44px");
   });
 
+  it("the page top aligns with the sidebar team switcher (v185.2)", async () => {
+    const css = await readText("src/index.css");
+    // Sheet top = 52px bar + 24px main top padding = 76px; switcher
+    // top = 52px header row + 24px top margin = 76px. Same line.
+    expect(rule(css, ".project-main")).toContain("padding: 24px 40px 32px");
+    expect(rule(css, ".side-switcher")).toContain("margin-top: var(--space-5)");
+  });
+
   it("the sidebar brand card uses the sidebar's raised tone and hairline", async () => {
     const css = await readText("src/index.css");
     const card = rule(css, ".sidebar-brand-card");

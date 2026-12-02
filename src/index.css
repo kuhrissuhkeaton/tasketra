@@ -1021,7 +1021,11 @@ body.col-resize-active * { cursor: col-resize !important; user-select: none !imp
 }
 .sidebar-footer .btn.btn-ghost:hover { background: rgba(255, 255, 255, 0.08); }
 
-.project-main { flex: 1; min-width: 0; max-width: 960px; padding: 32px 40px; animation: fade-in 200ms var(--ease); }
+.project-main { flex: 1; min-width: 0; max-width: 960px; padding: 24px 40px 32px; animation: fade-in 200ms var(--ease); }
+/* v185.2: the top padding is 24px, not 32px, on purpose: the sheet's
+   top edge (52px top bar + 24px) now lands exactly on the sidebar
+   team switcher's top edge (52px header row + its 24px top margin),
+   so the two columns start on the same line (Kk, v185.1 gate). */
 /* The Dashboard's Project health table has 8 columns, which scrolled sideways
    inside the 960px column on a desktop monitor. The Dashboard opts into
    a wider column, and table-heavy project tabs get a middle width (below). */
