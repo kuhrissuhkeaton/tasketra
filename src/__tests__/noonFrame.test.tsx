@@ -276,6 +276,20 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(css).toMatch(/\.kanban-column\s*\{[^}]*display:\s*flex; flex-direction:\s*column/);
   });
 
+  it("phase 5 risks: three-up board and clickable matrix chips (v188)", async () => {
+    const css = await readText("src/index.css");
+    // The Risks board has three status columns (Open / Monitoring /
+    // Resolved) on the same even rhythm as the Tasks board.
+    expect(css).toMatch(/\.kanban-board-3\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+    // Matrix chips become real buttons when the matrix is interactive:
+    // full-width, left-aligned, pointer, with a hover lift and a
+    // visible focus ring (Kk's gate ask: tell me what it is and open
+    // it without leaving the page).
+    expect(css).toMatch(/\.risk-matrix-chip-btn\s*\{[^}]*cursor:\s*pointer/);
+    expect(css).toMatch(/\.risk-matrix-chip-btn:hover\s*\{/);
+    expect(css).toMatch(/\.risk-matrix-chip-btn:focus-visible\s*\{/);
+  });
+
   it("stage rail gives the steps the full row and left-aligns its band (v186.3)", async () => {
     const css = await readText("src/index.css");
     // Kk's re-gate (Dec 2, 2026): the steps shared their row with the

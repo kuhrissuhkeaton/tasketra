@@ -1357,6 +1357,7 @@ a.dash-list-title:hover { text-decoration: underline; }
 }
 .kanban-card:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); }
 .kanban-card:active { cursor: grabbing; }
+.kanban-board-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kanban-card .muted { font-size: 12px; color: var(--slate); font-weight: 500; margin-top: 6px; }
 .kanban-empty { font-size: 13px; padding: 4px 0; color: var(--slate); }
 .kanban-parent { font-size: 12px; margin-bottom: 2px; }
@@ -1387,6 +1388,12 @@ a.dash-list-title:hover { text-decoration: underline; }
   font-size: 12px; color: var(--ink); background: rgba(255, 255, 255, 0.55); border-radius: 4px; padding: 2px 6px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.risk-matrix-chip-btn {
+  display: block; width: 100%; margin-top: 4px; border: 0; font: inherit; font-size: 12px;
+  text-align: left; cursor: pointer;
+}
+.risk-matrix-chip-btn:hover { background: rgba(255, 255, 255, 0.9); box-shadow: var(--shadow-sm); }
+.risk-matrix-chip-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .risk-matrix-axis-x {
   text-align: center; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
   color: var(--slate); margin-top: 8px; margin-left: 98px;
@@ -1532,6 +1539,7 @@ a.dash-list-title:hover { text-decoration: underline; }
 }
 @media (max-width: 800px) {
   .kanban-board { grid-template-columns: 1fr; }
+  .kanban-board-3 { grid-template-columns: 1fr; }
 }
 /* Roadmap timeline on a phone: narrower lane-name and Undated columns, so the
    chart itself gets room (and scrolls sideways for the rest). */

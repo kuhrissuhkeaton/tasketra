@@ -152,6 +152,15 @@ export default withSentry(async (req: Request) => {
     const hasMitigation = "mitigation" in body;
     const nextMitigation: string | null = hasMitigation ? (body.mitigation ?? null) : null;
 
+    // Phase 5 (v188): description and owner get the same set-or-clear
+    // treatment -- the panel must be able to CLEAR them, and the old
+    // COALESCE made null mean "keep", so once typed they could never be
+    // removed. Absent key still leaves the field alone.
+    const hasDescription = "description" in body;
+    const nextDescription: string | null = hasDescription ? (body.description ?? null) : null;
+    const hasOwner = "ownerName" in body;
+    const nextOwner: string | null = hasOwner ? (body.ownerName ?? null) : null;
+
     const parsedScores = parseScores(body);
     if ("error" in parsedScores) return json({ error: parsedScores.error }, { status: 400 });
     const hasScores = parsedScores.present;
@@ -163,13 +172,13 @@ export default withSentry(async (req: Request) => {
     const [risk] = await database.sql`
       UPDATE risks SET
         title = COALESCE(${body.title ?? null}, title),
-        description = COALESCE(${body.description ?? null}, description),
+        description = CASE WHEN ${hasDescription} THEN ${nextDescription} ELSE description END,
         probability = COALESCE(${effProbability}, probability),
         impact = COALESCE(${effImpact}, impact),
         probability_score = CASE WHEN ${hasScores} THEN ${nextProbabilityScore} ELSE probability_score END,
         impact_score = CASE WHEN ${hasScores} THEN ${nextImpactScore} ELSE impact_score END,
         mitigation = CASE WHEN ${hasMitigation} THEN ${nextMitigation} ELSE mitigation END,
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
+        owner_name = CASE WHEN ${hasOwner} THEN ${nextOwner} ELSE owner_name END,
         status = COALESCE(${body.status ?? null}, status),
         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
         updated_at = now()
@@ -178,11 +187,11 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      title: body.title, description: body.description, probability: effProbability ?? undefined,
+      title: body.title, description: hasDescription ? nextDescription : undefined, probability: effProbability ?? undefined,
       impact: effImpact ?? undefined,
       probability_score: hasScores ? nextProbabilityScore : undefined,
       impact_score: hasScores ? nextImpactScore : undefined,
-      mitigation: hasMitigation ? nextMitigation : undefined, owner_name: body.ownerName, status: body.status,
+      mitigation: hasMitigation ? nextMitigation : undefined, owner_name: hasOwner ? nextOwner : undefined, status: body.status,
     }, RISK_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "risk", entityId: id, entityTitle: risk.title, action: "updated", summary });
 

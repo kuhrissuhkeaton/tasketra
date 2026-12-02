@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v188",
+    date: "Dec 2, 2026",
+    title: "Risks, rebuilt",
+    body: "The Risks tab now leads with the plain count and what needs attention, over the same four summary cards as before. Clicking a risk opens it in a panel beside the list — rating, mitigation, owner, description, status, and the tasks it blocks — each changeable in place, and clearable too. One list with search and filters (High exposure, Needs a look, Resolved) replaces the old doubled-up lists, the matrix's risks are clickable and open right there in the panel, and deleting a risk offers a 10-second Undo, the same as tasks.",
+  },
+  {
     version: "v187",
     date: "Dec 2, 2026",
     title: "Tasks, rebuilt",

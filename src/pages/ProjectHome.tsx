@@ -442,7 +442,7 @@ export default function ProjectHome() {
         )}
         {tab === "okrs" && <OkrsTab projectId={id} />}
         {tab === "issues" && <IssuesTab projectId={id} highlightId={tab === "issues" ? highlightId : null} />}
-        {tab === "risks" && <RisksTab projectId={id} highlightId={tab === "risks" ? highlightId : null} />}
+        {tab === "risks" && <RisksTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "risks" ? highlightId : null} />}
         {tab === "assumptions" && <AssumptionsTab projectId={id} />}
         {tab === "dependencies" && <DependenciesTab projectId={id} />}
         {tab === "quality" && <QualityTab projectId={id} />}
@@ -2339,10 +2339,9 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
   );
 }
 
-function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?: string | null }) {
+function RisksTab({ projectId, projectName, highlightId }: { projectId: string; projectName: string; highlightId?: string | null }) {
   const confirmDialog = useConfirm();
-  // v163: Eggs 3 and 11 both live in the register summary below and ride
-  // the Delight toggle like every egg.
+  // v163: the Delight layer notes ride the Delight toggle like every egg.
   const { enabled: delight } = useDelight();
   const { setRowRef, jumpTo } = useRowHighlight();
   const [, setLocalParams] = useSearchParams();
@@ -2359,9 +2358,8 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
   const [owner, setOwner] = useState("");
   const [newStatus, setNewStatus] = useState<Risk["status"]>("open");
   const [view, setView] = useState<"list" | "board" | "matrix">("list");
-  // v158: the register leads with the highest exposure by default (the
-  // order the site copy already promised); the choice is remembered in
-  // this browser only, like the Tasks sort.
+  // v158: the register leads with the highest exposure by default; the
+  // choice is remembered in this browser only, like the Tasks sort.
   const [riskSort, setRiskSort] = useState<RiskSort>(() => {
     try {
       const v = window.localStorage.getItem("tasketra.risks.sort");
@@ -2375,16 +2373,25 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
   }
   const sortedRisks = sortRisks(risks, riskSort);
   const [dragOverStatus, setDragOverStatus] = useState<Risk["status"] | null>(null);
-  const [drawerRiskId, setDrawerRiskId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editProbabilityScore, setEditProbabilityScore] = useState("");
-  const [editImpactScore, setEditImpactScore] = useState("");
-  const [editMitigation, setEditMitigation] = useState("");
-  const [editOwner, setEditOwner] = useState("");
-  const [linkTaskId, setLinkTaskId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Phase 5 (v188): the detail panel replaces the drawer. One list,
+  // filtered by search + chips (the old duplicated "Needs a look" list
+  // is a chip now); every field edits in place, per field.
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<null | "title" | "rating" | "description" | "mitigation" | "owner">(null);
+  const [statusEditing, setStatusEditing] = useState(false);
+  const [dTitle, setDTitle] = useState("");
+  const [dProb, setDProb] = useState("");
+  const [dImp, setDImp] = useState("");
+  const [dDesc, setDDesc] = useState("");
+  const [dMit, setDMit] = useState("");
+  const [dOwner, setDOwner] = useState("");
+  const [linkTaskId, setLinkTaskId] = useState("");
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | "high" | "need" | "resolved">("all");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const [{ risks }, { tasks }, { riskLinks }] = await Promise.all([
@@ -2403,12 +2410,18 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
     load();
   }, [projectId]);
 
+  useEffect(() => () => {
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+  }, []);
+
   useEffect(() => {
     if (!highlightId || loading) return;
     const match = risks.find((r) => r.id === highlightId);
     if (!match) return;
-    if (view !== "list") setView("list");
-    openDrawer(match);
+    setView("list");
+    setChip("all");
+    setQuery("");
+    setSelId(match.id);
     jumpTo(highlightId);
     setLocalParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -2460,50 +2473,143 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
     if (riskId) setStatus(riskId, status);
   }
 
-  function openDrawer(r: Risk) {
-    setDrawerRiskId(r.id);
-    setEditTitle(r.title);
-    setEditDescription(r.description || "");
-    setEditProbabilityScore(r.probability_score != null ? String(r.probability_score) : "");
-    setEditImpactScore(r.impact_score != null ? String(r.impact_score) : "");
-    setEditMitigation(r.mitigation || "");
-    setEditOwner(r.owner_name || "");
-    setLinkTaskId("");
-  }
-
-  function closeDrawer() {
-    setDrawerRiskId(null);
-  }
-
-  async function saveDrawer() {
-    if (!drawerRiskId || !editTitle.trim()) return;
-    if ((editProbabilityScore === "") !== (editImpactScore === "")) {
-      setError("Score both probability and impact, or leave both unscored.");
-      return;
+  // "Recognize when a risk becomes an issue" (PMI) -- one action that
+  // creates the matching Issue with the risk's details carried over, and
+  // marks the Risk resolved, instead of a PM having to do both by hand.
+  async function promoteToIssue(r: Risk) {
+    if (!(await confirmDialog(`Turn risk "${r.title}" into an issue? This creates a new issue with the same details and marks the risk resolved.`))) return;
+    const exposure = riskExposureFor(r);
+    const issueDescription = ["Promoted from a risk.", r.description, r.mitigation ? `Planned mitigation: ${r.mitigation}` : null]
+      .filter(Boolean)
+      .join("\n\n");
+    try {
+      await api.createIssue(projectId, r.title, issueDescription || undefined, exposure, r.owner_name || undefined);
+      await api.updateRisk(r.id, { status: "resolved" });
+      load();
+    } catch (err: any) {
+      setError(err.message || "Couldn't turn that risk into an issue.");
     }
-    await api.updateRisk(drawerRiskId, {
-      title: editTitle.trim(), description: editDescription || undefined,
-      probability_score: editProbabilityScore === "" ? null : Number(editProbabilityScore),
-      impact_score: editImpactScore === "" ? null : Number(editImpactScore),
-      // Wave 2 (M5 rider): an emptied mitigation clears it (explicit null).
-      mitigation: editMitigation || null, owner_name: editOwner || undefined,
-    } as any);
-    closeDrawer();
-    load();
   }
 
-  async function removeRisk(id: string, label: string) {
-    if (!(await confirmDialog(`Delete risk "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteRisk(id);
-    announce("Deleted.");
+  function jumpToTask(taskId: string) {
+    setLocalParams({ tab: "tasks", highlight: taskId });
+  }
+
+  const openRisks = risks.filter((r) => r.status !== "resolved");
+  const highRisks = risks.filter((r) => isHighExposureRisk(r));
+  const needsLook = risksNeedingALook(risks, riskSort);
+  const headline = (() => {
+    let h = `${risks.length} ${risks.length === 1 ? "risk" : "risks"}`;
+    if (highRisks.length > 0) h += `, ${highRisks.length} high exposure`;
+    else if (needsLook.length > 0) h += `, ${needsLook.length} need${needsLook.length === 1 ? "s" : ""} a look`;
+    return h;
+  })();
+  const subParts: string[] = [];
+  if (openRisks.length > 0) subParts.push(`${openRisks.length} open`);
+  if (risks.length - openRisks.length > 0) subParts.push(`${risks.length - openRisks.length} resolved`);
+  const unscoredOpen = openRisks.filter((r) => riskScore(r) === null).length;
+  if (unscoredOpen > 0) subParts.push(`${unscoredOpen} not scored yet`);
+  const unownedOpen = openRisks.filter((r) => !(r.owner_name ?? "").trim()).length;
+  if (unownedOpen > 0) subParts.push(`${unownedOpen} without an owner`);
+  const subLine = subParts.join(" · ");
+
+  const q = query.trim().toLowerCase();
+  const visibleRisks = sortedRisks.filter((r) => {
+    if (chip === "high" && !isHighExposureRisk(r)) return false;
+    if (chip === "need" && !needsLook.some((n) => n.id === r.id)) return false;
+    if (chip === "resolved" && r.status !== "resolved") return false;
+    if (q && !`${r.title} ${r.owner_name || ""} ${r.mitigation || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const sel = (selId ? risks.find((r) => r.id === selId) : undefined) || visibleRisks[0] || null;
+  const selLinks = sel ? riskLinks.filter((l) => l.risk_id === sel.id) : [];
+  const selUnlinked = sel ? tasks.filter((t) => !selLinks.some((l) => l.task_id === t.id)) : [];
+
+  useEffect(() => {
+    setEditField(null);
+    setStatusEditing(false);
+  }, [sel?.id]);
+
+  function beginEdit(field: NonNullable<typeof editField>) {
+    if (!sel) return;
+    if (field === "title") setDTitle(sel.title);
+    if (field === "rating") {
+      setDProb(sel.probability_score != null ? String(sel.probability_score) : "");
+      setDImp(sel.impact_score != null ? String(sel.impact_score) : "");
+    }
+    if (field === "description") setDDesc(sel.description || "");
+    if (field === "mitigation") setDMit(sel.mitigation || "");
+    if (field === "owner") setDOwner(sel.owner_name || "");
+    setEditField(field);
+  }
+
+  async function saveField(field: NonNullable<typeof editField>) {
+    if (!sel) return;
+    try {
+      if (field === "title") {
+        if (!dTitle.trim()) return;
+        await api.updateRisk(sel.id, { title: dTitle.trim() });
+      } else if (field === "rating") {
+        // Scores stay a pair, exactly as in the old drawer: both set,
+        // or both cleared (clearing the scores keeps the earlier
+        // low/medium/high rating).
+        if ((dProb === "") !== (dImp === "")) {
+          setError("Score both probability and impact, or leave both unscored.");
+          return;
+        }
+        await api.updateRisk(sel.id, {
+          probability_score: dProb === "" ? null : Number(dProb),
+          impact_score: dImp === "" ? null : Number(dImp),
+        });
+      } else if (field === "description") {
+        // v188: an emptied description clears it (the risks function is
+        // set-or-clear for description now, like mitigation).
+        await api.updateRisk(sel.id, { description: dDesc.trim() === "" ? null : dDesc } as any);
+      } else if (field === "mitigation") {
+        await api.updateRisk(sel.id, { mitigation: dMit.trim() === "" ? null : dMit } as any);
+      } else if (field === "owner") {
+        await api.updateRisk(sel.id, { owner_name: dOwner.trim() === "" ? null : dOwner.trim() } as any);
+      }
+      setError("");
+      setEditField(null);
+      announce("Saved.");
+      load();
+    } catch (err: any) {
+      setError(err.message || "Couldn't save that change.");
+    }
+  }
+
+  // Delete + 10-second Undo (the Phase 4 standard): no confirm dialog;
+  // the Undo bar is the safety net, and Trash keeps the risk after that.
+  async function removeRisk(r: Risk) {
+    try {
+      await api.deleteRisk(r.id);
+      if (selId === r.id) setSelId(null);
+      setUndo({ id: r.id, label: r.title });
+      if (undoTimer.current) window.clearTimeout(undoTimer.current);
+      undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
+      announce("Risk deleted. You have 10 seconds to undo.");
+      load();
+    } catch (err: any) {
+      setError(err.message || "Couldn't delete that risk.");
+    }
+  }
+
+  async function undoDelete() {
+    if (!undo) return;
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    const id = undo.id;
+    setUndo(null);
+    await api.restoreRisk(id);
+    announce("Risk restored.");
     load();
   }
 
   // "Blocks tasks" -- the task(s) this risk would block if it hits, set
-  // from this drawer and reflected read-only in the task's own drawer.
+  // from this panel and reflected read-only in the task's own panel.
   async function addTaskLink() {
-    if (!drawerRiskId || !linkTaskId) return;
-    await api.linkRaidToTask(projectId, "risk", drawerRiskId, linkTaskId);
+    if (!sel || !linkTaskId) return;
+    await api.linkRaidToTask(projectId, "risk", sel.id, linkTaskId);
     setLinkTaskId("");
     load();
   }
@@ -2513,39 +2619,61 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
     load();
   }
 
-  function jumpToTask(taskId: string) {
-    setLocalParams({ tab: "tasks", highlight: taskId });
-  }
-
-  // "Recognize when a risk becomes an issue" (PMI) -- one action that
-  // creates the matching Issue with the risk's details carried over, and
-  // marks the Risk resolved, instead of a PM having to do both by hand.
-  async function promoteToIssue(r: Risk) {
-    if (!(await confirmDialog(`Turn risk "${r.title}" into an issue? This creates a new issue with the same details and marks the risk resolved.`))) return;
-    const exposure = riskExposureFor(r);
-    const description = ["Promoted from a risk.", r.description, r.mitigation ? `Planned mitigation: ${r.mitigation}` : null]
-      .filter(Boolean)
-      .join("\n\n");
-    try {
-      await api.createIssue(projectId, r.title, description || undefined, exposure, r.owner_name || undefined);
-      await api.updateRisk(r.id, { status: "resolved" });
-      load();
-    } catch (err: any) {
-      setError(err.message || "Couldn't turn that risk into an issue.");
-    }
-  }
-
-  const drawerRisk = drawerRiskId ? risks.find((r) => r.id === drawerRiskId) || null : null;
-  const linkedTasksForDrawer = drawerRiskId ? riskLinks.filter((l) => l.risk_id === drawerRiskId) : [];
-  const unlinkedTasksForDrawer = drawerRiskId
-    ? tasks.filter((t) => !linkedTasksForDrawer.some((l) => l.task_id === t.id))
-    : [];
-
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
+
+  const selExposure = sel ? riskExposureFor(sel) : null;
+  const selScore = sel ? riskScore(sel) : null;
+
+  const quickAdd = (
+    <QuickAddForm
+      storageKey="risks"
+      hasRows={risks.length > 0}
+      startExpanded={false}
+      onSubmit={addRisk}
+      quick={
+        <>
+          <label htmlFor="f-projecthome-1962" className="sr-only">Risk</label>
+          <input id="f-projecthome-1962" className="quick-add-title" aria-required="true" placeholder="What could go wrong?" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <select aria-label="Probability" value={probabilityScore} onChange={(e) => setProbabilityScore(e.target.value)}>
+            <option value="">Not scored</option>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>{n} · {SCORE_LABEL[n]} probability</option>
+            ))}
+          </select>
+          <select aria-label="Impact" value={impactScore} onChange={(e) => setImpactScore(e.target.value)}>
+            <option value="">Not scored</option>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>{n} · {SCORE_LABEL[n]} impact</option>
+            ))}
+          </select>
+          <button className="btn btn-primary">Log risk</button>
+        </>
+      }
+      more={
+        <>
+          <label htmlFor="f-projecthome-1964">Description (optional)</label>
+          <textarea id="f-projecthome-1964" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
+          <label htmlFor="f-projecthome-1966">Mitigation plan (optional)</label>
+          <textarea id="f-projecthome-1966" value={mitigation} onChange={(e) => setMitigation(e.target.value)} rows={2} />
+          <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
+            <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
+            <select value={newStatus} onChange={(e) => setNewStatus(e.target.value as Risk["status"])} title="Status" aria-label="Status">
+              {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </div>
+        </>
+      }
+    />
+  );
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
+      <p className="tk-eyebrow">{projectName} · Track · Risks</p>
+      <h2 className="tk-headline">{headline}</h2>
+      {subLine && <p className="tk-sub">{subLine}</p>}
+      <div style={{ margin: "10px 0 16px" }}>
         <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
           Things that might go wrong, rated by how likely they are and how much they would hurt.
         </p>
@@ -2553,362 +2681,372 @@ function RisksTab({ projectId, highlightId }: { projectId: string; highlightId?:
           Score each risk on probability and impact, 1 to 5. The exposure band (low, medium, high) follows
           from the two scores. Write down what you will do about each one before it happens, that is the
           mitigation, and give it an owner. When a risk actually happens, turn it into an issue from its
-          card so the history carries over.
+          panel so the history carries over.
         </HowItWorks>
       </div>
-      <QuickAddForm
-        storageKey="risks"
-        hasRows={risks.length > 0}
-        startExpanded={false}
-        onSubmit={addRisk}
-        quick={
-          <>
-            <label htmlFor="f-projecthome-1962" className="sr-only">Risk</label>
-            <input id="f-projecthome-1962" className="quick-add-title" aria-required="true" placeholder="What could go wrong?" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <select aria-label="Probability" value={probabilityScore} onChange={(e) => setProbabilityScore(e.target.value)}>
-              <option value="">Not scored</option>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>{n} · {SCORE_LABEL[n]} probability</option>
-              ))}
-            </select>
-            <select aria-label="Impact" value={impactScore} onChange={(e) => setImpactScore(e.target.value)}>
-              <option value="">Not scored</option>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>{n} · {SCORE_LABEL[n]} impact</option>
-              ))}
-            </select>
-            <button className="btn btn-primary">Log risk</button>
-          </>
-        }
-        more={
-          <>
-            <label htmlFor="f-projecthome-1964">Description (optional)</label>
-            <textarea id="f-projecthome-1964" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
-            <label htmlFor="f-projecthome-1966">Mitigation plan (optional)</label>
-            <textarea id="f-projecthome-1966" value={mitigation} onChange={(e) => setMitigation(e.target.value)} rows={2} />
-            <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-              <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
-              <select value={newStatus} onChange={(e) => setNewStatus(e.target.value as Risk["status"])} title="Status" aria-label="Status">
-                {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </div>
-          </>
-        }
-      />
       {error && <p className="form-error">{error}</p>}
 
-      <div className="view-toggle">
-        <button
-          className={view === "list" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("list")}
-        >
-          List
-        </button>
-        <button
-          className={view === "board" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("board")}
-        >
-          Board
-        </button>
-        <button
-          className={view === "matrix" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("matrix")}
-        >
-          Matrix
-        </button>
-        {view !== "matrix" && (
-          <label className="rg-sort" style={{ marginLeft: 12 }}>
-            <span>Sort by</span>
-            <select aria-label="Sort risks by" value={riskSort} onChange={(e) => changeRiskSort(e.target.value)}>
-              {(Object.keys(RISK_SORT_LABEL) as RiskSort[]).map((k) => (
-                <option key={k} value={k}>{RISK_SORT_LABEL[k]}</option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
+      <StatCards>
+        <StatCard label="Open" value={String(openRisks.length)} />
+        <StatCard
+          label="High exposure"
+          value={String(highRisks.length)}
+          tone={highRisks.length > 0 ? "bad" : undefined}
+        />
+        <StatCard label="Resolved" value={String(risks.length - openRisks.length)} />
+        <StatCard
+          label="Needs a look"
+          value={String(needsLook.length)}
+          tone={needsLook.length > 0 ? "warn" : undefined}
+        />
+      </StatCards>
+      {delight && openRisks.length > 0 && openRisks.every((r) => riskScore(r) !== null && (r.owner_name ?? "").trim() !== "") && (
+        <p className="muted layer-note">Fully loaded register, every open risk scored and owned.</p>
+      )}
+      {delight && risks.length > 0 && openRisks.length === 0 && (
+        <p className="muted layer-note">All quiet on the risk front.</p>
+      )}
 
-      {view === "matrix" ? (
-        <div>
-          <p className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
-            Open and monitoring risks only, placed by probability and impact. Exposure (low/medium/high)
-            is the same read used everywhere else in RAID.
-          </p>
-          <RiskMatrix risks={sortedRisks.filter((r) => r.status !== "resolved")} />
-          <p style={{ marginTop: 12 }}>
-            <Link to={`/app/projects/${projectId}/print/risks`}>Print or share the matrix and register →</Link>
-          </p>
-        </div>
-      ) : view === "board" ? (
-        <div className="kanban-board">
-          {(Object.keys(RISK_STATUS_LABEL) as Risk["status"][]).map((status) => (
-            <div
-              key={status}
-              className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
-              onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
-              onDragLeave={() => setDragOverStatus(null)}
-              onDrop={(e) => onDropOnColumn(e, status)}
-            >
-              <div className="kanban-column-head">
-                {RISK_STATUS_LABEL[status]}
-                <span className="kanban-column-count">{risks.filter((r) => r.status === status).length}</span>
+      {risks.length === 0 ? (
+        <section className="tk-panel" aria-label="Risks">
+          {quickAdd}
+          <TeachEmpty
+            title="No risks logged yet"
+            body="Add one above if something is worth tracking. A risk is anything that might go wrong, written down before it does, with a plan for what you will do about it."
+            article="risks"
+          />
+        </section>
+      ) : (
+        <div className="tk-work">
+          <section className="tk-panel" aria-label="Risks">
+            {quickAdd}
+            <div className="tk-toolbar">
+              <input
+                className="tk-search"
+                type="search"
+                aria-label="Search risks"
+                placeholder="Search risks"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div className="tk-chips" role="group" aria-label="Filter risks">
+                <button type="button" className={chip === "all" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("all")}>All</button>
+                <button type="button" className={chip === "high" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("high")}>High exposure</button>
+                <button type="button" className={chip === "need" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("need")}>Needs a look</button>
+                <button type="button" className={chip === "resolved" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("resolved")}>Resolved</button>
               </div>
-              {sortedRisks.filter((r) => r.status === status).map((r) => {
-                const exposure = riskExposureFor(r);
-                return (
+              <div className="tk-seg" role="group" aria-label="View" style={{ marginLeft: "auto" }}>
+                <button type="button" className={view === "list" ? "tk-seg-btn tk-seg-on" : "tk-seg-btn"} onClick={() => setView("list")}>List</button>
+                <button type="button" className={view === "board" ? "tk-seg-btn tk-seg-on" : "tk-seg-btn"} onClick={() => setView("board")}>Board</button>
+                <button type="button" className={view === "matrix" ? "tk-seg-btn tk-seg-on" : "tk-seg-btn"} onClick={() => setView("matrix")}>Matrix</button>
+              </div>
+            </div>
+
+            {view === "list" && (
+              visibleRisks.length === 0 ? (
+                <p className="tk-empty-note">No risks match. Clear the search or pick another filter.</p>
+              ) : (
+                <ul className="tk-rows">
+                  {visibleRisks.map((r) => {
+                    const exposure = riskExposureFor(r);
+                    const score = riskScore(r);
+                    return (
+                      <li
+                        key={r.id}
+                        ref={(el) => { setRowRef(r.id, el); }}
+                        className={sel?.id === r.id ? "tk-row tk-row-sel" : "tk-row"}
+                      >
+                        <div className="tk-row-main">
+                          <button type="button" className="tk-title-btn" onClick={() => setSelId(r.id)}>{r.title}</button>
+                          <div className="tk-row-meta">
+                            {r.owner_name || "No owner"} · {RISK_STATUS_LABEL[r.status]}
+                            {r.mitigation ? ` · ${r.mitigation}` : ""}
+                            {` · Logged ${fmtMoment(r.created_at, null, { dayOnly: true })}`}
+                          </div>
+                        </div>
+                        {score !== null && <span className="pill pill-navy">Score {score}</span>}
+                        <span className={`pill ${EXPOSURE_PILL[exposure]}`}>{LEVEL_LABEL[exposure]}</span>
+                        <RowActionsMenu
+                          label={`More actions for ${r.title}`}
+                          items={[
+                            ...(r.status !== "resolved" ? [{ label: "This became an issue", onSelect: () => promoteToIssue(r) }] : []),
+                            { label: "Delete", danger: true, onSelect: () => removeRisk(r) },
+                          ]}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            )}
+
+            {view === "board" && (
+              <div className="kanban-board kanban-board-3">
+                {(Object.keys(RISK_STATUS_LABEL) as Risk["status"][]).map((status) => (
                   <div
-                    key={r.id}
-                    className="kanban-card"
-                    draggable
-                    onDragStart={(e) => e.dataTransfer.setData("text/plain", r.id)}
+                    key={status}
+                    className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
+                    onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
+                    onDragLeave={() => setDragOverStatus(null)}
+                    onDrop={(e) => onDropOnColumn(e, status)}
                   >
-                    <span className={`pill ${EXPOSURE_PILL[exposure]}`} style={{ marginBottom: 6, display: "inline-block" }}>
-                      {LEVEL_LABEL[exposure]} exposure
-                    </span>
-                    <div>{r.title}</div>
-                    <div className="muted">{r.owner_name || "unassigned"}</div>
-                    {r.status !== "resolved" && (
-                      <button className="btn-link" type="button" onClick={() => promoteToIssue(r)} style={{ marginTop: 6 }}>
-                        This became an issue &rarr;
-                      </button>
+                    <div className="kanban-column-head">
+                      {RISK_STATUS_LABEL[status]}
+                      <span className="kanban-column-count">{visibleRisks.filter((r) => r.status === status).length}</span>
+                    </div>
+                    {visibleRisks.filter((r) => r.status === status).map((r) => {
+                      const exposure = riskExposureFor(r);
+                      return (
+                        <div
+                          key={r.id}
+                          className="kanban-card"
+                          draggable
+                          onDragStart={(e) => e.dataTransfer.setData("text/plain", r.id)}
+                          onClick={() => setSelId(r.id)}
+                        >
+                          <span className={`pill ${EXPOSURE_PILL[exposure]}`} style={{ marginBottom: 6, display: "inline-block" }}>
+                            {LEVEL_LABEL[exposure]} exposure
+                          </span>
+                          <div>{r.title}</div>
+                          <div className="muted">{r.owner_name || "unassigned"}</div>
+                          {r.status !== "resolved" && (
+                            <button className="btn-link" type="button" onClick={(e) => { e.stopPropagation(); promoteToIssue(r); }} style={{ marginTop: 6 }}>
+                              This became an issue &rarr;
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {visibleRisks.filter((r) => r.status === status).length === 0 && (
+                      <div className="muted kanban-empty">Drop risks here</div>
                     )}
                   </div>
-                );
-              })}
-              {risks.filter((r) => r.status === status).length === 0 && (
-                <div className="muted kanban-empty">Drop risks here</div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-      <>
-      {(() => {
-        const openRisks = risks.filter((r) => r.status !== "resolved");
-        // v173.1: the group is selected from the sorted register, so it
-        // honors the same sort the Full register below it shows (highest
-        // exposure first by default) instead of the raw API order.
-        const needsLook = risksNeedingALook(risks, riskSort);
-        return (
-          <>
-            <StatCards>
-              <StatCard label="Open" value={String(openRisks.length)} />
-              <StatCard
-                label="High exposure"
-                value={String(risks.filter((r) => isHighExposureRisk(r)).length)}
-                tone={risks.some((r) => isHighExposureRisk(r)) ? "bad" : undefined}
-              />
-              <StatCard label="Resolved" value={String(risks.length - openRisks.length)} />
-              <StatCard
-                label="Needs a look"
-                value={String(needsLook.length)}
-                tone={needsLook.length > 0 ? "warn" : undefined}
-              />
-            </StatCards>
-            {delight && openRisks.length > 0 && openRisks.every((r) => riskScore(r) !== null && (r.owner_name ?? "").trim() !== "") && (
-              <p className="muted layer-note">Fully loaded register, every open risk scored and owned.</p>
+                ))}
+              </div>
             )}
-            {delight && risks.length > 0 && openRisks.length === 0 && (
-              <p className="muted layer-note">All quiet on the risk front.</p>
-            )}
-            {risks.length === 0 ? (
-              <TeachEmpty
-                title="No risks logged yet"
-                body="Add one above if something is worth tracking. A risk is anything that might go wrong, written down before it does, with a plan for what you will do about it."
-                article="risks"
-              />
-            ) : (
-              <>
-                {needsLook.length > 0 && (
-                  <LayerGroup id="risks-needs" title="Needs a look" count={needsLook.length} defaultOpen>
-                    <ul className="rg-list" aria-label="Risks needing a look">
-                      {needsLook.map((r) => (
-                        <RegisterRow
-                          key={r.id}
-                          title={<button type="button" className="row-title-btn" onClick={() => openDrawer(r)}>{r.title}</button>}
-                          meta={[
-                            isHighExposureRisk(r) ? "High exposure" : null,
-                            riskScore(r) === null ? "Not scored yet" : null,
-                            (r.owner_name ?? "").trim() === "" ? "No owner" : r.owner_name,
-                          ].filter(Boolean).join(" \u00b7 ")}
-                          pill={
-                            <span className={`pill ${EXPOSURE_PILL[riskExposureFor(r)]}`}>
-                              {LEVEL_LABEL[riskExposureFor(r)]}
-                            </span>
-                          }
-                          actions={<button className="btn-link" type="button" onClick={() => openDrawer(r)}>Details</button>}
-                        />
-                      ))}
-                    </ul>
-                  </LayerGroup>
-                )}
-                <LayerGroup id="risks-all" title="Full register" count={risks.length} defaultOpen={needsLook.length === 0}>
-        <ul className="rg-list" aria-label="Risks">
-          {sortedRisks.map((r) => (
-            <RegisterRow
-              key={r.id}
-              rowRef={(el) => setRowRef(r.id, el)}
-              title={<button type="button" className="row-title-btn" onClick={() => openDrawer(r)}>{r.title}</button>}
-              meta={<>{r.owner_name || "No owner"}{r.mitigation ? ` \u00b7 Mitigation: ${r.mitigation}` : ""}</>}
-              pill={
-                <>
-                  {riskScore(r) !== null ? (
-                    <span className="pill pill-navy">P{r.probability_score} · I{r.impact_score} · Score {riskScore(r)}</span>
-                  ) : (
-                    <>
-                      <span className="pill pill-navy">P {LEVEL_LABEL[r.probability]}</span>
-                      <span className="pill pill-navy" style={{ marginLeft: 6 }}>I {LEVEL_LABEL[r.impact]}</span>
-                    </>
-                  )}
-                  <span className={`pill ${EXPOSURE_PILL[riskExposureFor(r)]}`} style={{ marginLeft: 6 }}>
-                    {LEVEL_LABEL[riskExposureFor(r)]}
-                  </span>
-                </>
-              }
-              date={fmtMoment(r.created_at, null, { dayOnly: true })}
-              dateLabel="Logged"
-              control={
-                <select aria-label="Status"
-                  className={`status-select status-select-${r.status}`}
-                  value={r.status}
-                  onChange={(e) => setStatus(r.id, e.target.value as Risk["status"])}
-                >
-                  {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              }
-              actions={
-                <>
-                  <button className="btn-link" type="button" onClick={() => openDrawer(r)}>Details</button>
-                  <RowActionsMenu
-                    label={`More actions for ${r.title}`}
-                    items={[
-                      ...(r.status !== "resolved" ? [{ label: "This became an issue", onSelect: () => promoteToIssue(r) }] : []),
-                      { label: "Delete", danger: true, onSelect: () => removeRisk(r.id, r.title) },
-                    ]}
-                  />
-                </>
-              }
-            />
-          ))}
-            </ul>
-          </LayerGroup>
-        </>
-      )}
-      </>
-      ); })()}
-      </>
-      )}
 
-      <Drawer
-        open={!!drawerRisk}
-        onClose={closeDrawer}
-        eyebrow="Risk"
-        title={drawerRisk?.title || ""}
-        footer={
-          <>
-            <button className="btn btn-primary" type="button" onClick={saveDrawer}>Save</button>
-            <button className="btn btn-ghost" type="button" onClick={closeDrawer}>Cancel</button>
-          </>
-        }
-      >
-        {drawerRisk && (
-          <>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-2127">Title</label>
-              <input id="f-projecthome-2127" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-2131">Description</label>
-              <textarea id="f-projecthome-2131" rows={4} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
-            </div>
-            <div className="drawer-field-row">
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-2136">Probability</label>
-                <select id="f-projecthome-2136" value={editProbabilityScore} onChange={(e) => setEditProbabilityScore(e.target.value)}>
-                  <option value="">Not scored</option>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>{n} · {SCORE_LABEL[n]}</option>
-                  ))}
-                </select>
+            {view === "matrix" && (
+              <div>
+                <p className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
+                  Open and monitoring risks only, placed by probability and impact. Exposure (low/medium/high)
+                  is the same read used everywhere else in RAID. Click a risk to open it in the panel.
+                </p>
+                <RiskMatrix
+                  risks={visibleRisks.filter((r) => r.status !== "resolved")}
+                  onSelect={(r) => { if (r.id) setSelId(r.id); }}
+                />
+                <p style={{ marginTop: 12 }}>
+                  <Link to={`/app/projects/${projectId}/print/risks`}>Print or share the matrix and register →</Link>
+                </p>
               </div>
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-2144">Impact</label>
-                <select id="f-projecthome-2144" value={editImpactScore} onChange={(e) => setEditImpactScore(e.target.value)}>
-                  <option value="">Not scored</option>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>{n} · {SCORE_LABEL[n]}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            {drawerRisk.probability_score == null && (
-              <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-                This risk still carries its earlier rating: {LEVEL_LABEL[drawerRisk.probability]} probability,{" "}
-                {LEVEL_LABEL[drawerRisk.impact]} impact. Picking 1-5 scores re-rates it; leaving both
-                unscored keeps that rating.
-              </p>
             )}
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-2153">Mitigation plan</label>
-              <textarea id="f-projecthome-2153" rows={3} value={editMitigation} onChange={(e) => setEditMitigation(e.target.value)} />
-            </div>
-            <div className="drawer-field-row">
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-2158">Owner</label>
-                <input id="f-projecthome-2158" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} placeholder="Unassigned" />
-              </div>
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-2162">Status</label>
-                <select id="f-projecthome-2162"
-                  className={`status-select status-select-${drawerRisk.status}`}
-                  value={drawerRisk.status}
-                  onChange={(e) => setStatus(drawerRisk.id, e.target.value as Risk["status"])}
-                >
-                  {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
 
-            <div className="drawer-section">
-              <h4>Blocks tasks</h4>
-              {linkedTasksForDrawer.length === 0 ? (
-                <p className="muted" style={{ fontSize: 13 }}>Not linked to any task yet.</p>
-              ) : (
-                <div className="link-chip-list">
-                  {linkedTasksForDrawer.map((l) => (
-                    <div key={l.id} className="link-chip">
-                      <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.task_id)}>
-                        <span>{l.task_title}</span>
-                      </button>
-                      <button className="link-chip-remove" type="button" onClick={() => removeTaskLink(l.id)} title="Unlink" aria-label="Unlink">&times;</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {unlinkedTasksForDrawer.length > 0 && (
-                <div className="link-add-row">
-                  <select aria-label="Linked task" value={linkTaskId} onChange={(e) => setLinkTaskId(e.target.value)}>
-                    <option value="">Link a task...</option>
-                    {unlinkedTasksForDrawer.map((t) => (
-                      <option key={t.id} value={t.id}>{t.title}</option>
+            {view !== "matrix" && (
+              <div className="tk-foot">
+                <label className="rg-sort">
+                  <span>Sort by</span>
+                  <select aria-label="Sort risks by" value={riskSort} onChange={(e) => changeRiskSort(e.target.value)}>
+                    {(Object.keys(RISK_SORT_LABEL) as RiskSort[]).map((k) => (
+                      <option key={k} value={k}>{RISK_SORT_LABEL[k]}</option>
                     ))}
                   </select>
-                  <button className="btn btn-ghost" type="button" onClick={addTaskLink} disabled={!linkTaskId}>Link</button>
+                </label>
+              </div>
+            )}
+          </section>
+
+          {sel && selExposure && (
+            <aside className="tk-panel tk-detail" aria-label="Risk details">
+              <div className="tk-panel-head">
+                <h3>Risk details</h3>
+                <span>{RISK_STATUS_LABEL[sel.status]}</span>
+              </div>
+
+              <div className="tk-field">
+                <span className="tk-field-label" id="rk-title-label">Title</span>
+                {editField === "title" ? (
+                  <span className="tk-field-edit">
+                    <input aria-labelledby="rk-title-label" value={dTitle} onChange={(e) => setDTitle(e.target.value)} />
+                    <button type="button" className="btn btn-primary" onClick={() => saveField("title")} disabled={!dTitle.trim()}>Save</button>
+                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
+                  </span>
+                ) : (
+                  <>
+                    <span className="tk-field-value">{sel.title}</span>
+                    <button type="button" className="tk-field-action" onClick={() => beginEdit("title")}>Edit</button>
+                  </>
+                )}
+              </div>
+
+              <div className="tk-field">
+                <span className="tk-field-label" id="rk-status-label">Status</span>
+                {statusEditing ? (
+                  <span className="tk-field-edit">
+                    <select
+                      aria-labelledby="rk-status-label"
+                      value={sel.status}
+                      onChange={async (e) => { await setStatus(sel.id, e.target.value as Risk["status"]); setStatusEditing(false); }}
+                    >
+                      {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </span>
+                ) : (
+                  <>
+                    <span className="tk-field-value">{RISK_STATUS_LABEL[sel.status]}</span>
+                    <button type="button" className="tk-field-action" onClick={() => setStatusEditing(true)}>Change</button>
+                  </>
+                )}
+              </div>
+
+              <div className="tk-field">
+                <span className="tk-field-label" id="rk-rating-label">Rating</span>
+                {editField === "rating" ? (
+                  <span className="tk-field-edit" style={{ flexWrap: "wrap" }}>
+                    <select aria-label="Probability" value={dProb} onChange={(e) => setDProb(e.target.value)}>
+                      <option value="">Not scored</option>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>{n} · {SCORE_LABEL[n]} probability</option>
+                      ))}
+                    </select>
+                    <select aria-label="Impact" value={dImp} onChange={(e) => setDImp(e.target.value)}>
+                      <option value="">Not scored</option>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>{n} · {SCORE_LABEL[n]} impact</option>
+                      ))}
+                    </select>
+                    <button type="button" className="btn btn-primary" onClick={() => saveField("rating")}>Save</button>
+                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
+                    {sel.probability_score == null && (
+                      <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }}>
+                        This risk still carries its earlier rating: {LEVEL_LABEL[sel.probability]} probability,{" "}
+                        {LEVEL_LABEL[sel.impact]} impact. Picking 1-5 scores re-rates it; leaving both
+                        unscored keeps that rating.
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <>
+                    <span className="tk-field-value">
+                      {LEVEL_LABEL[selExposure]} exposure
+                      {selScore !== null
+                        ? ` · P${sel.probability_score} · I${sel.impact_score} · Score ${selScore}`
+                        : ` · P ${LEVEL_LABEL[sel.probability]} · I ${LEVEL_LABEL[sel.impact]}`}
+                    </span>
+                    <button type="button" className="tk-field-action" onClick={() => beginEdit("rating")}>Change</button>
+                  </>
+                )}
+              </div>
+
+              <div className="tk-field">
+                <span className="tk-field-label" id="rk-mitigation-label">Mitigation plan</span>
+                {editField === "mitigation" ? (
+                  <span className="tk-field-edit">
+                    <textarea aria-labelledby="rk-mitigation-label" rows={3} value={dMit} onChange={(e) => setDMit(e.target.value)} />
+                    <button type="button" className="btn btn-primary" onClick={() => saveField("mitigation")}>Save</button>
+                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
+                  </span>
+                ) : (
+                  <>
+                    <span className={sel.mitigation ? "tk-field-value" : "tk-field-value tk-value-empty"}>
+                      {sel.mitigation || "No mitigation written"}
+                    </span>
+                    <button type="button" className="tk-field-action" onClick={() => beginEdit("mitigation")}>{sel.mitigation ? "Edit" : "Add"}</button>
+                  </>
+                )}
+              </div>
+
+              <div className="tk-field">
+                <span className="tk-field-label" id="rk-owner-label">Owner</span>
+                {editField === "owner" ? (
+                  <span className="tk-field-edit">
+                    <input aria-labelledby="rk-owner-label" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
+                    <button type="button" className="btn btn-primary" onClick={() => saveField("owner")}>Save</button>
+                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
+                  </span>
+                ) : (
+                  <>
+                    <span className={sel.owner_name ? "tk-field-value" : "tk-field-value tk-value-empty"}>
+                      {sel.owner_name || "No owner"}
+                    </span>
+                    <button type="button" className="tk-field-action" onClick={() => beginEdit("owner")}>{sel.owner_name ? "Change" : "Assign"}</button>
+                  </>
+                )}
+              </div>
+
+              <div className="tk-field">
+                <span className="tk-field-label" id="rk-desc-label">Description</span>
+                {editField === "description" ? (
+                  <span className="tk-field-edit">
+                    <textarea aria-labelledby="rk-desc-label" rows={4} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
+                    <button type="button" className="btn btn-primary" onClick={() => saveField("description")}>Save</button>
+                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
+                  </span>
+                ) : (
+                  <>
+                    <span className={sel.description ? "tk-field-value" : "tk-field-value tk-value-empty"}>
+                      {sel.description || "No description"}
+                    </span>
+                    <button type="button" className="tk-field-action" onClick={() => beginEdit("description")}>{sel.description ? "Edit" : "Add"}</button>
+                  </>
+                )}
+              </div>
+
+              <div className="tk-field">
+                <span className="tk-field-label">Blocks tasks</span>
+                <span className="tk-field-value">
+                  {selLinks.length === 0 ? (
+                    <span className="tk-value-empty">Not linked to any task yet.</span>
+                  ) : (
+                    <span className="link-chip-list">
+                      {selLinks.map((l) => (
+                        <span key={l.id} className="link-chip">
+                          <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.task_id)}>
+                            <span>{l.task_title}</span>
+                          </button>
+                          <button className="link-chip-remove" type="button" onClick={() => removeTaskLink(l.id)} title="Unlink" aria-label="Unlink">&times;</button>
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  {selUnlinked.length > 0 && (
+                    <span className="link-add-row" style={{ marginTop: 8 }}>
+                      <select aria-label="Task to link" value={linkTaskId} onChange={(e) => setLinkTaskId(e.target.value)}>
+                        <option value="">Link a task...</option>
+                        {selUnlinked.map((t) => (
+                          <option key={t.id} value={t.id}>{t.title}</option>
+                        ))}
+                      </select>
+                      <button className="btn btn-ghost" type="button" onClick={addTaskLink} disabled={!linkTaskId}>Link</button>
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {sel.status !== "resolved" && (
+                <div className="tk-field">
+                  <span className="tk-field-label">Turn into an issue</span>
+                  <span className="tk-field-value">If this risk has happened, turn it into an issue with the same details. The risk is marked resolved.</span>
+                  <button type="button" className="tk-field-action" onClick={() => promoteToIssue(sel)}>Turn into an issue</button>
                 </div>
               )}
-            </div>
-          </>
-        )}
-      </Drawer>
+
+              <div className="tk-danger-row">
+                <span>Deleting moves this risk to Trash, where it can be restored.</span>
+                <button type="button" className="tk-delete-btn" onClick={() => removeRisk(sel)}>Delete risk</button>
+              </div>
+            </aside>
+          )}
+        </div>
+      )}
+
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>Deleted “{undo.label}”.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+        </div>
+      )}
     </div>
   );
 }

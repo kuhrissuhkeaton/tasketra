@@ -127,3 +127,36 @@ describe("risk numeric scores", () => {
     expect(row.highRisks).toBe(3);
   });
 });
+
+describe("risk description and owner are set-or-clear (v188)", () => {
+  beforeAll(async () => {
+    await setupTestDb();
+  }, 30000);
+  afterAll(async () => {
+    await teardownTestDb();
+  });
+  beforeEach(async () => {
+    await resetTestDb();
+  });
+
+  it("an explicit null clears description and owner; an absent key leaves them alone", async () => {
+    const owner = await createTestUser("rs-clear@example.com");
+    const project = await createTestProject(owner.id);
+    const created = await create(owner, project.id, { description: "Written down", ownerName: "Sam" });
+    const { risk } = await jsonBody<any>(created);
+    expect(risk.description).toBe("Written down");
+    expect(risk.owner_name).toBe("Sam");
+
+    // A status-only patch (no description/ownerName keys) leaves both.
+    const statusOnly = await patch(owner, risk.id, { status: "monitoring" });
+    const afterStatus = (await jsonBody<any>(statusOnly)).risk;
+    expect(afterStatus.description).toBe("Written down");
+    expect(afterStatus.owner_name).toBe("Sam");
+
+    // Explicit nulls clear both.
+    const cleared = await patch(owner, risk.id, { description: null, ownerName: null });
+    const afterClear = (await jsonBody<any>(cleared)).risk;
+    expect(afterClear.description).toBeNull();
+    expect(afterClear.owner_name).toBeNull();
+  });
+});

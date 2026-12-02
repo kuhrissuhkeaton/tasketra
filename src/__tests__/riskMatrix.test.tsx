@@ -49,8 +49,23 @@ describe("RiskMatrix", () => {
     for (const c of chips) expect(c.textContent).not.toContain("Vendor developers");
   });
 
-  it("keeps the per-cell count and the +N more rollup", async () => {
-    const many = Array.from({ length: 6 }, (_, i) => ({
+  it("with onSelect, chips become buttons that hand back their risk (v188)", async () => {
+    const withIds = RISKS.map((r, i) => ({ ...r, id: `risk-${i + 1}` }));
+    let picked: unknown = null;
+    await act(async () => {
+      root.render(<RiskMatrix risks={withIds} onSelect={(r) => { picked = r; }} />);
+    });
+    const buttons = [...container.querySelectorAll("button.risk-matrix-chip-btn")];
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].getAttribute("title")).toBe("SSO approval slips and frees two weeks of vendor time");
+    await act(async () => { (buttons[1] as HTMLButtonElement).click(); });
+    expect((picked as { id?: string })?.id).toBe("risk-2");
+    // Without onSelect (print surfaces), chips stay inert.
+    await act(async () => { root.render(<RiskMatrix risks={withIds} />); });
+    expect(container.querySelectorAll("button.risk-matrix-chip-btn")).toHaveLength(0);
+  });
+
+  it("keeps the per-cell count and the +N more rollup", async () => {    const many = Array.from({ length: 6 }, (_, i) => ({
       title: `Risk ${i + 1}`, probability: "low" as const, impact: "low" as const,
       probability_score: 1, impact_score: 1,
     }));

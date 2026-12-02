@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { LEVEL_LABEL, riskExposure, riskScore, type RiskLevel, type RiskScoring } from "../lib/riskExposure";
 
-type MatrixRisk = { title: string; probability: RiskLevel; impact: RiskLevel } & RiskScoring;
+type MatrixRisk = { id?: string; title: string; probability: RiskLevel; impact: RiskLevel } & RiskScoring;
 
 const LEVELS: RiskLevel[] = ["low", "medium", "high"];
 
@@ -28,7 +28,7 @@ function chipLabel(r: MatrixRisk): string {
 
 /** The 3x3 probability x impact grid. chipLimit caps the chips shown per cell
  *  (the rest become "+N more"); pass Infinity on printed pages. */
-export function RiskMatrix({ risks, chipLimit = 4 }: { risks: MatrixRisk[]; chipLimit?: number }) {
+export function RiskMatrix({ risks, chipLimit = 4, onSelect }: { risks: MatrixRisk[]; chipLimit?: number; onSelect?: (risk: MatrixRisk) => void }) {
   return (
     <>
       <div className="risk-matrix-wrap">
@@ -46,9 +46,22 @@ export function RiskMatrix({ risks, chipLimit = 4 }: { risks: MatrixRisk[]; chip
                 return (
                   <div key={probability} className={`risk-matrix-cell risk-matrix-cell-${riskExposure(probability, impact)}`}>
                     <div className="risk-matrix-cell-count">{cell.length}</div>
-                    {cell.slice(0, chipLimit).map((r, i) => (
-                      <div key={i} className="risk-matrix-chip" title={r.title}>{chipLabel(r)}</div>
-                    ))}
+                    {cell.slice(0, chipLimit).map((r, i) =>
+                      onSelect && r.id ? (
+                        <button
+                          key={r.id}
+                          type="button"
+                          className="risk-matrix-chip risk-matrix-chip-btn"
+                          title={r.title}
+                          aria-label={`${r.title} — ${chipLabel(r)}. Open in the panel.`}
+                          onClick={() => onSelect(r)}
+                        >
+                          {chipLabel(r)}
+                        </button>
+                      ) : (
+                        <div key={r.id ?? i} className="risk-matrix-chip" title={r.title}>{chipLabel(r)}</div>
+                      ),
+                    )}
                     {cell.length > chipLimit && <div className="risk-matrix-chip muted">+{cell.length - chipLimit} more</div>}
                   </div>
                 );
