@@ -1912,9 +1912,13 @@ a.dash-list-title:hover { text-decoration: underline; }
 }
 .stage-menu-item:hover, .stage-menu-item:focus-visible { background: var(--tint); }
 
-.stage-steps { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; }
+.stage-steps { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; flex-wrap: nowrap; row-gap: 8px; }
+.stage-step-wrap { min-width: 0; }
+.stage-step { min-width: 0; }
+.stage-step-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-step-here { white-space: nowrap; }
 .stage-step-wrap { display: flex; align-items: center; }
-.stage-connector { width: 26px; height: 2px; background: #DAD2B8; flex-shrink: 0; }
+.stage-connector { width: 26px; height: 2px; background: #DAD2B8; flex-shrink: 1; min-width: 10px; }
 .stage-connector-done { background: var(--success); }
 .stage-step {
   display: inline-flex; align-items: center; gap: 8px; padding: 6.5px 14px 6.5px 6.5px; border-radius: var(--radius-pill);
@@ -2606,7 +2610,7 @@ a:hover { color: var(--navy); }
 /* Compact stage header on wide screens: the step row and the stage actions share one line,
    and the "Where this project is" label stays available to screen readers only. */
 @media (min-width: 861px) {
-  .stage-rail { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; row-gap: 14px; align-items: center; }
+  .stage-rail { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 14px; align-items: center; }
   .stage-rail > * { grid-column: 1 / -1; }
   .stage-rail > .stage-steps { grid-column: 1; grid-row: 1; }
   .stage-rail > .stage-rail-top { grid-column: 2; grid-row: 1; }
@@ -4180,7 +4184,8 @@ a.tn-row-title:hover { text-decoration: underline; }
 .ov-quiet-line { margin: 0 0 var(--space-1); color: var(--muted); font-size: 13.5px; }
 .ov-quiet-line:last-child { margin-bottom: 0; }
 .ov-stats { margin-bottom: var(--space-5); }
-.ov-cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); align-items: start; }
+.ov-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.ov-cols > * { min-width: 0; }
 .ov-cols .ov-panel { margin-bottom: var(--space-5); }
 @media (max-width: 760px) { .ov-cols { grid-template-columns: 1fr; } }
 .ov-row {
@@ -4191,7 +4196,7 @@ a.tn-row-title:hover { text-decoration: underline; }
 .ov-row-main { min-width: 0; }
 .ov-row-title {
   background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: var(--navy);
-  cursor: pointer; text-align: left;
+  cursor: pointer; text-align: left; overflow-wrap: break-word;
 }
 .ov-row-title:hover { text-decoration: underline; }
 .ov-row-meta { color: var(--muted); font-size: 13px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
@@ -4207,7 +4212,8 @@ a.tn-row-title:hover { text-decoration: underline; }
 .ov-said-pill { font-size: 11.5px; vertical-align: 2px; }
 .ov-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); }
 .ov-milestones { margin-bottom: var(--space-5); }
-.ov-miles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
+.ov-miles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.ov-mile { min-width: 0; }
 @media (max-width: 760px) { .ov-miles { grid-template-columns: 1fr; } }
 .ov-mile { border-top: 2px solid var(--border); padding-top: var(--space-2); }
 .ov-mile-when { font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }

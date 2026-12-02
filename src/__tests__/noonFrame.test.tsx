@@ -244,6 +244,18 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(rule(css, ".getting-started-dismiss")).toContain("min-height: 44px");
   });
 
+  it("stage steps stay on one line and Overview columns cannot blow out (v186.2)", async () => {
+    const css = await readText("src/index.css");
+    // Kk's Phase 3 gate (Dec 2, 2026): Initiate-Plan-Execute-Close
+    // wrapped onto two lines, and the Being watched card crossed the
+    // sheet's right edge. The step row compresses instead of wrapping,
+    // and the Overview columns may shrink below content width.
+    expect(css).toMatch(/\.stage-steps\s*\{[^}]*flex-wrap:\s*nowrap/);
+    expect(css).toMatch(/\.stage-step-name\s*\{[^}]*text-overflow:\s*ellipsis/);
+    expect(css).toMatch(/\.ov-cols\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.ov-cols > \*\s*\{\s*min-width:\s*0/);
+  });
+
   it("selects reserve room for their dropdown arrow app-wide (v185.3)", async () => {
     const css = await readText("src/index.css");
     // Kk (Dec 2, 2026): the arrows sat jammed against the box edge. The
