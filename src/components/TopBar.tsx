@@ -3,16 +3,16 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
 import { api } from "../lib/api";
 import { avatarColor, initials } from "../lib/avatar";
-import { sectionLabel } from "../lib/projectNav";
 import { GlobalSearch } from "./GlobalSearch";
 import { NotificationBell } from "./NotificationBell";
 import { FeedbackModal } from "./FeedbackModal";
 
 /**
  * v184 (redesign Phase 1, token sheet §4 layer 1): the top bar. 60px, the
- * --page background, no border. The current place at the left as
- * breadcrumb + page ("Portal · Tasks"); at the right exactly four
- * quiet round controls -- search, help, notifications, and the avatar
+ * --page background, no border. As built it carried the current place
+ * at the left as breadcrumb + page ("Portal · Tasks"); at the right
+ * exactly four quiet round controls -- search, help, notifications,
+ * and the avatar
  * (36px). Everything account-shaped lives in the avatar menu: Account,
  * Billing, Feedback, Tour, Community, Legal, Sign out (plus Founder hub
  * for founding members and the Admin pages for admins). Nothing else ever
@@ -28,23 +28,16 @@ import { FeedbackModal } from "./FeedbackModal";
  * so the breadcrumb/page label sits over the page it names (Kk, at the
  * v184.1 visual gate); the sidebar runs the full height beside it, its
  * header row sharing this bar's height (--topbar-height).
+ *
+ * v185.1: the page label is GONE from this bar (Kk, at the Phase 2
+ * gate: a lone word floating at the left of an otherwise empty bar
+ * "looks out of place and not intentional"). The bar is a quiet
+ * utility bar now -- the four controls, right-aligned, nothing else.
+ * Every page names itself in its sheet: project pages carry their own
+ * breadcrumb (v174), Today its headline, the rest their headings. The
+ * bar also slimmed: --topbar-height 60px -> 52px, so the page sits a
+ * little higher.
  */
-
-const PAGE_LABELS: Record<string, string> = {
-  "/app": "Today",
-  "/app/projects": "Projects",
-  "/app/sync": "Weekly Sync",
-  "/app/workload": "Workload",
-  "/app/decisions": "Decisions",
-  "/app/risks": "Risks & Issues",
-  "/app/resources": "Learn",
-  "/app/whats-new": "What's new",
-  "/app/activity": "My activity",
-  "/app/account": "Account",
-  "/app/people": "People",
-  "/app/billing": "Billing",
-  "/app/founding": "Founder hub",
-};
 
 export function TopBar() {
   const { user, logout } = useAuth();
@@ -55,20 +48,6 @@ export function TopBar() {
   const [tourBusy, setTourBusy] = useState(false);
   const [helpNotice, setHelpNotice] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-
-  const projectMatch = pathname.match(/^\/app\/projects\/([^/]+)/);
-  const projectId = projectMatch && projectMatch[1] !== undefined ? projectMatch[1] : null;
-  const [projectName, setProjectName] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!projectId) { setProjectName(null); return; }
-    let live = true;
-    api
-      .getProject(projectId)
-      .then(({ project }) => { if (live) setProjectName(project.name); })
-      .catch(() => { if (live) setProjectName(null); });
-    return () => { live = false; };
-  }, [projectId]);
 
   // Going somewhere closes the menu.
   useEffect(() => { setMenuOpen(false); }, [pathname, search]);
@@ -108,28 +87,10 @@ export function TopBar() {
     }
   }
 
-  let crumb: string;
-  let crumbTitle: string | undefined;
-  if (projectId) {
-    const tab = new URLSearchParams(search).get("tab") ?? "home";
-    const page = pathname.includes("/print/") ? "Print view" : (sectionLabel(tab) ?? "Overview");
-    // The mockup's "Portal · Tasks" is the pattern (place · page); the
-    // place is the project's full name -- the crumb ellipsises only if
-    // the bar runs out of room, and the full text is in the title.
-    const place = projectName ?? "Project";
-    crumb = `${place} · ${page}`;
-    crumbTitle = projectName ? `${projectName} · ${page}` : undefined;
-  } else if (pathname.startsWith("/admin/")) {
-    crumb = "Admin";
-  } else {
-    crumb = PAGE_LABELS[pathname] ?? "Tasketra";
-  }
-
   const itemCls = "topbar-menu-item";
 
   return (
     <header className="app-topbar">
-      <div className="topbar-crumb" title={crumbTitle}>{crumb}</div>
       <div className="topbar-actions">
         <GlobalSearch variant="icon" />
         <Link to="/app/resources" className="topbar-icon-btn" aria-label="Help and guides" title="Help and guides">

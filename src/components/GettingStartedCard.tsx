@@ -135,20 +135,25 @@ export function GettingStartedCard({ userId, projects }: { userId: string; proje
     <section className="first-run-checklist getting-started" aria-label="Getting started checklist">
       <div className="first-run-checklist-head">
         <h2>Getting started</h2>
-        <span className="doing-tour-progress">
-          {items.doneCount} of 5
-          <button
-            type="button"
-            className="hub-tip-close"
-            aria-label="Dismiss the getting-started checklist"
-            onClick={() => {
-              setGettingStartedDismissed(userId, true);
-              setState(readGettingStarted(userId));
-            }}
-          >
-            ×
-          </button>
-        </span>
+        <span className="doing-tour-progress">{items.doneCount} of 5</span>
+        {/* v185.1: the dismiss is a labeled button at the full target
+            size. It was a 20px multiplication sign wearing a shared
+            tip-close class -- present since v161 but effectively
+            invisible; Kk went looking for a dismiss option at the
+            Phase 2 gate and concluded there wasn't one. Dismissing
+            still collapses to the slim progress line below (a pause,
+            not a delete). */}
+        <button
+          type="button"
+          className="getting-started-dismiss"
+          aria-label="Dismiss the getting-started checklist"
+          onClick={() => {
+            setGettingStartedDismissed(userId, true);
+            setState(readGettingStarted(userId));
+          }}
+        >
+          Dismiss
+        </button>
       </div>
       {items.complete ? (
         <p className="doing-tour-done">

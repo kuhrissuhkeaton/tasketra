@@ -202,8 +202,13 @@ describe("workload", () => {
     const user = await createTestUser("wl-health@example.com");
     const healthy = await createTestProject(user.id, "Healthy");
     const troubled = await createTestProject(user.id, "Troubled");
-    await insertTask(healthy.id, { title: "Future task", dueDate: "2026-12-01", ownerName: "Alice" });
-    await insertTask(troubled.id, { title: "Future task", dueDate: "2026-12-01", ownerName: "Alice" });
+    // The due date must stay genuinely future: with 2026-12-01 here,
+    // the "healthy" project's task went overdue on Dec 2, 2026 and its
+    // computed health flipped to at_risk, failing the on_track
+    // assertion below (a calendar-expired fixture, the same pattern
+    // as weekly-sync's, repaired in v185).
+    await insertTask(healthy.id, { title: "Future task", dueDate: "2027-12-01", ownerName: "Alice" });
+    await insertTask(troubled.id, { title: "Future task", dueDate: "2027-12-01", ownerName: "Alice" });
     // A critical open issue makes the computed health off track, the same
     // verdict the portfolio gives.
     await insertIssue(troubled.id, { severity: "critical", status: "open" });

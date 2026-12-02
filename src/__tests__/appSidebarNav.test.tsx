@@ -135,15 +135,18 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     expect(actions.querySelectorAll(".topbar-icon-btn")).toHaveLength(2); // search + help
     expect(actions.querySelector(".topbar-bell-btn")).not.toBeNull();
     expect(actions.querySelector(".topbar-avatar-btn")).not.toBeNull();
-    expect(container.querySelector(".topbar-crumb")?.textContent).toBe("Today");
+    // v185.1: no page label in the bar -- it is a quiet utility bar;
+    // every page names itself in its sheet.
+    expect(container.querySelector(".topbar-crumb")).toBeNull();
   });
 
   it("the wordmark heads the sidebar, not the top bar (v184.1)", async () => {
     await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
-    // The top bar starts with the breadcrumb now -- no logo up there.
+    // No logo up there, and (v185.1) no page label either: the bar
+    // starts with the actions cluster.
     const topbar = container.querySelector(".app-topbar")!;
     expect(topbar.querySelector(".brand-lockup")).toBeNull();
-    expect(topbar.firstElementChild?.classList.contains("topbar-crumb")).toBe(true);
+    expect(topbar.firstElementChild?.classList.contains("topbar-actions")).toBe(true);
     // The brand sits at the top of the sidebar body (so the phone Menu
     // sheet shows it too), as the home link, glyph + name + Beta tag.
     const wordmark = container.querySelector(".sidebar-body .sidebar-wordmark")!;
@@ -170,6 +173,13 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     expect(logo.getAttribute("aria-label")).toBe("Tasketra home");
     expect(logo.querySelector(".brand-lockup-name")?.textContent).toBe("tasketra");
     expect(bar.querySelector(".sidebar-collapse-btn")).not.toBeNull();
+    // v185.1: the lockup sits in the brand card -- the card wraps the
+    // wordmark and the collapse control so the header reads as one
+    // designed unit (the switcher card's shape, below it).
+    const card = bar.querySelector(".sidebar-brand-card")!;
+    expect(card).not.toBeNull();
+    expect(card.contains(logo)).toBe(true);
+    expect(card.contains(bar.querySelector(".sidebar-collapse-btn"))).toBe(true);
     // The header row precedes the sidebar body inside the aside.
     const body = container.querySelector(".sidebar-body")!;
     expect(bar.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v185.1",
+    date: "Dec 2, 2026",
+    title: "Little polish, straight from your feedback",
+    body: "Four small things, all from a close look at the new Today page. The Getting started card has a proper Dismiss button now -- clearly labeled and easy to tap; dismissing tucks it into a slim progress line, and Keep going brings it back whenever you want it. The bar across the top is slimmer and simpler: just search, help, notifications, and your account, and the page sits a little higher. The Tasketra name at the top of the sidebar sits in its own card now, matching the team card under it. And button labels sit properly centered in their pills.",
+  },
+  {
     version: "v185",
     date: "Dec 1, 2026",
     title: "Today, rebuilt: what's waiting on you, first.",

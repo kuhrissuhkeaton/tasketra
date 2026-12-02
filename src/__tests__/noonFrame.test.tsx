@@ -220,3 +220,35 @@ describe("v184.3 sidebar polish (CSS contracts)", () => {
     expect(rules(css, ".sidebar .brand-lockup-name-row")).toContain("gap: var(--space-2)");
   });
 });
+
+describe("v185.1 gate fixes (CSS contracts)", () => {
+  const rule = (css: string, sel: string) =>
+    Array.from(css.matchAll(new RegExp(`\\${sel} \\{[^}]*\\}`, "g"))).map((m) => m[0]).join("\n");
+
+  it("buttons center their labels (inline-flex), so links and buttons match", async () => {
+    const css = await readText("src/index.css");
+    const btn = rule(css, ".btn");
+    expect(btn).toContain("display: inline-flex");
+    expect(btn).toContain("align-items: center");
+    expect(btn).toContain("justify-content: center");
+  });
+
+  it("the top bar is slimmed and label-free", async () => {
+    const css = await readText("src/index.css");
+    expect(css).toContain("--topbar-height: 52px");
+    expect(css).not.toContain(".topbar-crumb");
+  });
+
+  it("the Getting Started dismiss is a full-size target", async () => {
+    const css = await readText("src/index.css");
+    expect(rule(css, ".getting-started-dismiss")).toContain("min-height: 44px");
+  });
+
+  it("the sidebar brand card uses the sidebar's raised tone and hairline", async () => {
+    const css = await readText("src/index.css");
+    const card = rule(css, ".sidebar-brand-card");
+    expect(card).toContain("background: var(--side-2)");
+    expect(card).toContain("border: 1px solid var(--side-line)");
+    expect(card).toContain("border-radius: 10px");
+  });
+});

@@ -199,6 +199,25 @@ describe("Today (Phase 2)", () => {
     expect(container.textContent).toContain("Nothing is overdue, nothing is due today, and nothing is waiting on you.");
   });
 
+  it("the Getting started card has a labeled Dismiss button that tucks it into the slim line (v185.1)", async () => {
+    localStorage.clear();
+    await mount([task("1")]);
+    // The card is up (a first project exists, the checklist is not
+    // done): its dismiss is a real labeled button, not the old 20px
+    // multiplication sign nobody could find.
+    const dismiss = container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss the getting-started checklist"]')!;
+    expect(dismiss).not.toBeNull();
+    expect(dismiss.textContent).toBe("Dismiss");
+    expect(dismiss.classList.contains("getting-started-dismiss")).toBe(true);
+    await act(async () => { dismiss.click(); });
+    // Dismissing is a pause: the slim progress line with Keep going.
+    const slim = container.querySelector(".getting-started-slim")!;
+    expect(slim).not.toBeNull();
+    expect(slim.textContent).toContain("Getting started");
+    expect(Array.from(slim.querySelectorAll("button")).some((b) => b.textContent === "Keep going")).toBe(true);
+    localStorage.clear();
+  });
+
   it("first-time user with no projects sees one clear next step", async () => {
     m.getMyToday.mockResolvedValue({ tasks: [], recentlyDone: [], truncated: false });
     m.getPortfolio.mockResolvedValue(portfolio({ projects: [], upcomingMilestones: [] }));

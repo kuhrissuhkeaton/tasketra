@@ -280,7 +280,7 @@
   /* The frame's one header height (token sheet §4: the top bar is
      60px; v184.2): the top bar and the sidebar's header row share this
      single value, so the corner reads as one row across the screen. */
-  --topbar-height: 60px;
+  --topbar-height: 52px; /* v185.1: slimmed from 60px (Phase 2 gate) */
 
   --radius: 16px;
   --radius-sm: 10px;
@@ -613,6 +613,13 @@ textarea { resize: vertical; }
 
 /* --- Buttons --- */
 .btn {
+  /* v185.1: buttons center their labels. The class never set a
+     display, so an <a class="btn"> laid its label out as inline text
+     (no centering, asymmetric line box) while a real <button> centered
+     its own -- the Today headline's lime link sat visibly off-center
+     next to its button neighbor (Kk, Phase 2 gate). inline-flex makes
+     every .btn -- link or button -- center the same way. */
+  display: inline-flex; align-items: center; justify-content: center;
   border: none;
   border-radius: var(--radius-pill);
   padding: 9px 18px;
@@ -3677,10 +3684,6 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   background: var(--page);
   position: sticky; top: 0; z-index: 58;
 }
-.topbar-crumb {
-  font-size: 15px; font-weight: 600; color: var(--navy);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
-}
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
 /* v184.2 (dark mode fix): these controls take their colours from
    --navy, the foreground token that flips in BOTH dark entry paths
@@ -3814,7 +3817,9 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 /* --- Layer 3: the content sheet + stat cards ------------------------- */
 .content-sheet {
   background: var(--card); border: 1px solid var(--border); border-radius: 20px;
-  padding: var(--space-5); box-sizing: border-box;
+  /* v185.1: top padding 24px -> 16px; with the slimmed top bar the
+     page sits about a line higher (Kk, Phase 2 gate). */
+  padding: var(--space-4) var(--space-5) var(--space-5); box-sizing: border-box;
 }
 .stat-card-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-4); }
 .stat-card {
@@ -3878,7 +3883,6 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
      bar row (collapse control) is desktop-only. */
   .sidebar .sidebar-bar { display: none; }
   .stat-card-row { grid-template-columns: repeat(2, 1fr); }
-  .topbar-crumb { font-size: 14px; }
   /* v184.1: the sheet's padding steps down one scale step on phones,
      where the main column's own padding is already tighter. */
   .content-sheet { padding: var(--space-4); }
@@ -4077,4 +4081,43 @@ a.tn-row-title:hover { text-decoration: underline; }
   .tn-cols { grid-template-columns: 1fr; }
   .tn-miles { grid-template-columns: 1fr; }
   .tn-head { flex-direction: column; align-items: flex-start; }
+}
+
+/* ============ v185.1: Phase 2 gate fixes (Kk) ============
+   Three things from Kk's look at the live v185: a Getting Started
+   dismiss you can actually find, button labels that sit centered,
+   a top bar and a sidebar header that look intentional. */
+
+/* The Getting Started dismiss: a labeled, quiet button at the full
+   44px target (token sheet rule), where the 20px multiplication sign
+   used to hide. */
+.getting-started-dismiss {
+  min-height: 44px; padding: 6px 16px; margin-left: auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 1px solid var(--line); border-radius: var(--radius-pill);
+  color: var(--slate); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  flex: none;
+}
+.getting-started-dismiss:hover { color: var(--navy); border-color: var(--navy); background: var(--tint); }
+.getting-started-dismiss:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+/* The progress count sits with the title now that Dismiss holds the right edge. */
+.first-run-checklist-head { justify-content: flex-start; }
+.first-run-checklist-head .doing-tour-progress { color: var(--slate); font-size: 13px; font-weight: 600; }
+
+/* The sidebar brand card: the header lockup (glyph, name, Beta tag,
+   collapse control) wrapped in the sidebar's raised tone with a
+   hairline border -- the same card shape as the team switcher below
+   it, so the head of the bar reads as one designed unit. */
+.sidebar-brand-card {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  flex: 1; min-width: 0;
+  background: var(--side-2); border: 1px solid var(--side-line); border-radius: 10px;
+  padding: 6px 10px;
+}
+@media (min-width: 861px) {
+  /* The collapsed rail: the card stacks glyph over expand control,
+     centered, inside the one header height. */
+  .sidebar-collapsed .sidebar-brand-card {
+    flex-direction: column; justify-content: center; gap: var(--space-1); padding: 6px 4px;
+  }
 }

@@ -282,6 +282,14 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
           the wordmark copy inside the body below heads the Menu sheet
           itself. */}
       <div className="sidebar-bar">
+        {/* v185.1: the lockup sits in a brand card -- a soft panel in
+            the sidebar's own raised tone with a hairline border, the
+            same shape as the team switcher card below it (Kk, at the
+            Phase 2 gate: the bare lockup "still looks just thrown
+            together"). The lockup itself is unchanged -- glyph, name,
+            Beta tag on one line, collapse control at the right; the
+            card wraps the group so it reads as one designed unit. */}
+        <div className="sidebar-brand-card">
         <Link to="/app" className="sidebar-wordmark" aria-label="Tasketra home">
           <Wordmark size="sm" beta mark />
         </Link>
@@ -296,6 +304,7 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
           >
             <span aria-hidden="true">{collapsed ? "\u00bb" : "\u00ab"}</span>
           </button>
+        </div>
         </div>
       </div>
 
