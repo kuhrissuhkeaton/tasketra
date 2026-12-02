@@ -1,6 +1,7 @@
 // Pure logic for the Today screen: who a task is "mine" for, which bucket it
 // falls in, and which one task to suggest starting with. Kept out of the page
 // so it can be unit tested without rendering anything.
+import { fmtDay } from "./format";
 
 export type TodayTask = {
   id: string;
@@ -167,4 +168,102 @@ export function weekendMode(now: Date, tasks: TodayTask[]): boolean {
   if (now.getDay() !== 5 || now.getHours() < 15) return false;
   const mondayKey = addDays(localDateKey(now), 3);
   return !tasks.some((t) => t.status !== "done" && !!t.due_date && t.due_date < mondayKey);
+}
+
+// --- v185 (redesign Phase 2): Waiting on you + the honest headline ------
+
+/** The shape of one open decision request in the portfolio payload
+ *  (mirrors api.ts's PortfolioDecision, kept local so this module stays
+ *  dependency-light and unit-testable). */
+export type WaitingDecision = {
+  id: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  deadline: string | null;
+  createdAt: string;
+  recipients: string[];
+};
+
+/** Soonest needed-by first; undated decisions last; ties go to the one
+ *  that has waited longest (oldest first). */
+export function sortWaitingDecisions<T extends { deadline: string | null; createdAt: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const da = a.deadline ?? "9999-12-31";
+    const db = b.deadline ?? "9999-12-31";
+    if (da !== db) return da < db ? -1 : 1;
+    return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+  });
+}
+
+export type TodayHeadline = {
+  headline: string;
+  evidence: string;
+  action: { label: string; href: string } | null;
+};
+
+/**
+ * The honest headline (Phase 0 T-F2/T-F3): the greeting's slot, filled
+ * with the most pressing true thing, one muted evidence line under it,
+ * and the screen's one lime action pointing at that thing. Priority:
+ * waiting decisions (soonest needed-by) → overdue tasks → due today →
+ * blocked → a clear day. Every clause is computed from the same counts
+ * the panels show, so the headline can never disagree with the page.
+ */
+export function todayHeadline(input: {
+  waiting: WaitingDecision[];
+  overdueCount: number;
+  dueTodayCount: number;
+  blockedCount: number;
+  nextTaskDue: string | null;
+  weekend: boolean;
+}): TodayHeadline {
+  const { waiting, overdueCount, dueTodayCount, blockedCount, nextTaskDue, weekend } = input;
+  const overdueClause = overdueCount > 0 ? `${overdueCount} ${overdueCount === 1 ? "task is" : "tasks are"} overdue` : "Nothing is overdue";
+  const weekendClause = weekend ? " Weekend mode: nothing due until Monday." : "";
+  const top = waiting[0];
+  if (top) {
+    const needed = top.deadline
+      ? `${top.projectName}'s decision is needed by ${fmtDay(top.deadline)}. `
+      : `${top.projectName}'s decision has no date set. `;
+    const dueClause = dueTodayCount > 0
+      ? `${dueTodayCount} ${dueTodayCount === 1 ? "task is" : "tasks are"} due today.`
+      : nextTaskDue
+        ? `No task is due before ${fmtDay(nextTaskDue)}.`
+        : "No dated tasks are coming up.";
+    return {
+      headline: `${waiting.length} ${waiting.length === 1 ? "decision is" : "decisions are"} waiting on you`,
+      evidence: `${needed}${overdueClause === "Nothing is overdue" ? "Nothing is overdue" : overdueClause}, and ${dueClause.charAt(0).toLowerCase()}${dueClause.slice(1)}${weekendClause}`,
+      action: {
+        label: /charter/i.test(top.title) ? "Review the charter decision" : "Review the decision",
+        href: `/app/projects/${top.projectId}?tab=decisions`,
+      },
+    };
+  }
+  if (overdueCount > 0) {
+    return {
+      headline: `${overdueCount} ${overdueCount === 1 ? "task is" : "tasks are"} overdue`,
+      evidence: `${dueTodayCount > 0 ? `${dueTodayCount} more due today. ` : ""}${blockedCount > 0 ? `${blockedCount} waiting on others. ` : ""}Start with the oldest below.${weekendClause}`,
+      action: { label: "See the overdue tasks", href: "#today-tasks" },
+    };
+  }
+  if (dueTodayCount > 0) {
+    return {
+      headline: `${dueTodayCount} ${dueTodayCount === 1 ? "task is" : "tasks are"} due today`,
+      evidence: `Nothing is overdue.${blockedCount > 0 ? ` ${blockedCount} waiting on others.` : ""}${weekendClause}`,
+      action: { label: "See today's tasks", href: "#today-tasks" },
+    };
+  }
+  if (blockedCount > 0) {
+    return {
+      headline: `${blockedCount} ${blockedCount === 1 ? "task is" : "tasks are"} waiting on others`,
+      evidence: `Nothing is overdue, and nothing is due today.${weekendClause}`,
+      action: { label: "See the blocked tasks", href: "#today-tasks" },
+    };
+  }
+  return {
+    headline: "Your day is clear",
+    evidence: `Nothing is overdue, nothing is due today, and nothing is waiting on you.${nextTaskDue ? ` Next task due ${fmtDay(nextTaskDue)}.` : ""}${weekendClause}`,
+    action: { label: "See what's coming up", href: "#today-tasks" },
+  };
 }

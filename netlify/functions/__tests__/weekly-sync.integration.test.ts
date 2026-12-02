@@ -110,7 +110,7 @@ describe("weekly-sync", () => {
     // and a past-due parent does not count either (its open child does).
     await insertTask(project.id, { title: "Overdue leaf", dueDate: "2026-10-01" });
     await insertTask(project.id, { title: "Done and late", status: "done", dueDate: "2026-10-01" });
-    await insertTask(project.id, { title: "Future leaf", dueDate: "2026-12-01" });
+    await insertTask(project.id, { title: "Future leaf", dueDate: "2027-12-01" });
     const parentId = await insertTask(project.id, { title: "Overdue parent", dueDate: "2026-10-01" });
     await insertTask(project.id, { title: "Overdue child", dueDate: "2026-10-02", parentId });
 

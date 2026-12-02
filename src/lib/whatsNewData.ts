@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v185",
+    date: "Dec 1, 2026",
+    title: "Today, rebuilt: what's waiting on you, first.",
+    body: "Today has been rebuilt around the question you actually open it with: what needs me? The top of the page now says it plainly -- how many decisions are waiting on you, with the soonest one named and the button to review it -- and a new Waiting on you panel lists those decisions soonest-first, with who they are waiting on and when they are needed by. Your tasks sit beside it in one Due next list, with simple views (All, No owner, Blocked, Done) instead of separate lists. One fix underneath matters as much as the new look: Today now reads your tasks' real due dates. Before, dated tasks could show up as having no date at all; now every date shows, overdue work says how late it is, and the counts at the top are honest. Projects keep their status beside the reason for it, milestones run in one strip, and Wrap up the day is still there, in the new style. Jump back in has retired -- your most recent project is in the Projects panel, where it was already listed.",
+  },
+  {
     version: "v184.3",
     date: "Dec 1, 2026",
     title: "Sidebar polish: the logo settles in, the bar stops showing, the switcher gets its arrow back.",

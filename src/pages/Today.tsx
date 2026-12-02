@@ -5,7 +5,8 @@ import { ContentSheet } from "../components/ContentSheet";
 import { TodayCheckIn } from "../components/TodayCheckIn";
 import { GettingStartedCard } from "../components/GettingStartedCard";
 import { StatusExplainer } from "../components/StatusExplainer";
-import { api, type MyTodayData, type PortfolioData, type PortfolioProjectSummary, type Project } from "../lib/api";
+import { TabsSearchRow } from "../components/TabsSearchRow";
+import { api, type MyTodayData, type PortfolioData, type PortfolioProjectSummary } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { announce } from "../lib/announce";
@@ -15,32 +16,39 @@ import {
   bucketTasks,
   closedToday,
   daysLate,
-  greeting,
-  isAfterHours,
   isMineResolved,
-  pickJumpProject,
-  startHere,
-  weekendMode,
+  sortWaitingDecisions,
+  todayHeadline,
   wrapUpNote,
+  isAfterHours,
+  weekendMode,
   type TodayTask,
 } from "../lib/today";
+import { decisionWaitWords } from "../lib/decisionWait";
+import { isHighExposureRisk } from "../lib/riskExposure";
 import { useDelight } from "../lib/delight";
 import { HEALTH_LABEL, statedLine } from "../lib/healthLabels";
 
+// v185 (redesign Phase 2): health in the token sheet's status tokens
+// (§1) -- pill always paired with its reason line (T-F16/T-F17).
 const HEALTH_PILL: Record<PortfolioProjectSummary["health"], string> = {
-  on_track: "pill-green",
-  at_risk: "pill-gold",
-  off_track: "pill-red",
+  on_track: "tn-pill tn-pill-on",
+  at_risk: "tn-pill tn-pill-risk",
+  off_track: "tn-pill tn-pill-off",
 };
+
+const DUE_NEXT_CAP = 8;
+type TaskView = "all" | "noowner" | "blocked" | "done";
+
+const byDue = (a: TodayTask, b: TodayTask) =>
+  (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.title.localeCompare(b.title);
 
 export default function Today() {
   useDocumentTitle("Today");
   const { user } = useAuth();
   const [data, setData] = useState<MyTodayData | null>(null);
   const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
-  const [projectList, setProjectList] = useState<Project[]>([]);
   const [error, setError] = useState("");
-  const [mine, setMine] = useState(true);
   const [wrapOpen, setWrapOpen] = useState(false);
   const [tasks, setTasks] = useState<TodayTask[]>([]);
   const [justDone, setJustDone] = useState<TodayTask[]>([]);
@@ -48,6 +56,8 @@ export default function Today() {
   const [newProject, setNewProject] = useState("");
   const [adding, setAdding] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [view, setView] = useState<TaskView>("all");
+  const [showAll, setShowAll] = useState(false);
 
   const now = new Date();
   // R4: Today buckets against the viewer's stored-zone day (the
@@ -60,13 +70,9 @@ export default function Today() {
       .then((r) => { setData(r); setTasks(r.tasks as TodayTask[]); })
       .catch(() => setError("Couldn't load your tasks. Refresh to try again."));
     api.getPortfolio().then(setPortfolio).catch(() => {});
-    // For the Jump back in card: the project list carries the recorded
-    // activity timestamps the portfolio rollup does not.
-    try {
-      Promise.resolve(api.listProjects())
-        .then(({ projects }) => setProjectList(projects))
-        .catch(() => {});
-    } catch { /* the card just doesn't render */ }
+    // v185: the Jump back in card is retired (F-2, Kk's call at the
+    // Phase 2 kickoff -- its field lives in the Projects panel), so the
+    // project-list fetch that fed only it is gone too.
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -76,12 +82,45 @@ export default function Today() {
   );
   const resolution = data?.owner_resolution ?? "legacy";
 
-  const visible = useMemo(
-    () => (mine ? tasks.filter((t) => isMineResolved(t, viewer, resolution)) : tasks),
-    [tasks, mine, viewer, resolution],
+  // The panels show ALL the work across the projects (the Phase 2
+  // design; the old Mine/Everyone toggle became the view tabs, T-F5,
+  // whose default must include unassigned work, T1). The Wrap up panel
+  // keeps its original semantics -- it wraps up YOUR day -- so it reads
+  // the mine-resolved set, exactly as it did before the redesign (F-3:
+  // the panel stays as it is).
+  const buckets = useMemo(() => bucketTasks(tasks, todayKey), [tasks, todayKey]);
+  const mineTasks = useMemo(
+    () => tasks.filter((t) => isMineResolved(t, viewer, resolution)),
+    [tasks, viewer, resolution],
   );
-  const buckets = useMemo(() => bucketTasks(visible, todayKey), [visible, todayKey]);
-  const focus = startHere(buckets);
+  const mineBuckets = useMemo(() => bucketTasks(mineTasks, todayKey), [mineTasks, todayKey]);
+
+  const dueNext = useMemo(
+    () => [...buckets.overdue, ...buckets.today, ...buckets.starting, ...buckets.week, ...buckets.later],
+    [buckets],
+  );
+  const noOwner = useMemo(() => tasks.filter((t) => !(t.owner_name ?? "").trim()).sort(byDue), [tasks]);
+  const nextTaskDue = useMemo(() => {
+    const dues = tasks.map((t) => t.due_date).filter((d): d is string => !!d && d > todayKey).sort();
+    return dues[0] ?? null;
+  }, [tasks, todayKey]);
+
+  const waiting = useMemo(
+    () => sortWaitingDecisions(portfolio?.openDecisions ?? []),
+    [portfolio],
+  );
+  const waitingTop = waiting.slice(0, 3);
+  const longestWait = waiting.length
+    ? waiting.reduce((a, b) => (a.createdAt < b.createdAt ? a : b))
+    : null;
+
+  const highRisksByProject = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of portfolio?.openRisks ?? []) {
+      if (isHighExposureRisk(r)) counts.set(r.projectId, (counts.get(r.projectId) ?? 0) + 1);
+    }
+    return counts;
+  }, [portfolio]);
 
   const projectsForAdd = useMemo(() => {
     if (portfolio?.projects.length) return portfolio.projects.map((p) => ({ id: p.id, name: p.name }));
@@ -121,19 +160,6 @@ export default function Today() {
     }
   }
 
-  async function setDue(t: TodayTask, due: string) {
-    if (!due || due === t.due_date) return;
-    const prev = t.due_date;
-    patchLocal(t.id, { due_date: due });
-    try {
-      await api.updateTask(t.id, { due_date: due });
-      announce(`Due date for ${t.title} set to ${due}`);
-    } catch {
-      patchLocal(t.id, { due_date: prev });
-      setError("Couldn't save that change. Try again.");
-    }
-  }
-
   async function addTask(e: React.FormEvent) {
     e.preventDefault();
     const title = newTitle.trim();
@@ -157,7 +183,7 @@ export default function Today() {
   }
 
   async function moveTodayToTomorrow() {
-    const moving = buckets.today;
+    const moving = mineBuckets.today;
     if (!moving.length) return;
     moving.forEach((t) => patchLocal(t.id, { due_date: tomorrowKey }));
     const results = await Promise.allSettled(moving.map((t) => api.updateTask(t.id, { due_date: tomorrowKey })));
@@ -174,7 +200,7 @@ export default function Today() {
   // v163: Eggs 4 and 5 ride the Delight toggle like every egg. Egg 5:
   // after 10 PM the wrap-up note gains its after-hours line.
   const { enabled: delight } = useDelight();
-  const baseNote = wrapUpNote(closed, buckets.today.length, buckets.waiting.length);
+  const baseNote = wrapUpNote(closed, mineBuckets.today.length, mineBuckets.waiting.length);
   const note = delight && isAfterHours(now) ? `${baseNote} Logged after hours. It counts double, unofficially.` : baseNote;
 
   async function copyNote() {
@@ -187,33 +213,43 @@ export default function Today() {
     }
   }
 
-  // v174: "Jump back in" -- the most recently active open project, from
-  // recorded activity; when nothing has activity yet it falls back to the
-  // first project (proposal §3), and renders nothing when there are no
-  // projects. Selection lives in lib/today (pickJumpProject).
-  const jumpProject = useMemo(() => pickJumpProject(projectList), [projectList]);
-
-  const firstName = (user?.display_name ?? "").trim().split(/\s+/)[0];
-  const openCount = buckets.overdue.length + buckets.today.length + buckets.starting.length + buckets.week.length;
   const loaded = data !== null;
-  // v159 (F-06): when every open task has no owner, the header says so in
-  // words and points at the assign path, instead of a bare count of work
-  // "for you" that nobody actually owns.
+  // v159 (F-06), carried into the Tasks panel as its notice (T-F12):
+  // when every open task has no owner, the panel says so in words, with
+  // the true count and the assign path.
   const allUnassigned = loaded && tasks.length > 0 && tasks.every((t) => !(t.owner_name ?? "").trim());
   const reloadPortfolio = useCallback(() => {
     api.getPortfolio().then(setPortfolio).catch(() => {});
   }, []);
   const noProjects = loaded && portfolio !== null && portfolio.projects.length === 0 && tasks.length === 0;
   // v163, Egg 4 (Weekend mode): Friday afternoon with nothing left due
-  // before Monday, the header adds its line. The extra condition is the
-  // sign of a week actually worked -- tasks on the list, or something
-  // closed today -- so an untouched account never sees it.
-  const weekend = delight && loaded && !noProjects && weekendMode(now, visible) && (tasks.length > 0 || closed > 0);
+  // before Monday, the headline's evidence line adds its line.
+  const weekend = delight && loaded && !noProjects && weekendMode(now, tasks) && (tasks.length > 0 || closed > 0);
 
-  function renderRow(t: TodayTask) {
-    const late = t.status !== "blocked" && t.due_date && t.due_date < todayKey;
+  const headline = loaded && !noProjects
+    ? todayHeadline({
+        waiting,
+        overdueCount: buckets.overdue.length,
+        dueTodayCount: buckets.today.length,
+        blockedCount: buckets.waiting.length,
+        nextTaskDue,
+        weekend,
+      })
+    : null;
+
+  function duePill(t: TodayTask) {
+    if (t.due_date && t.due_date < todayKey && t.status !== "blocked") {
+      return <span className="tn-pill tn-pill-off">{daysLate(t.due_date, todayKey)}d late</span>;
+    }
+    if (t.due_date === todayKey) return <span className="tn-pill tn-pill-date">Due today</span>;
+    if (t.due_date) return <span className="tn-pill tn-pill-date">Due {fmtDay(t.due_date)}</span>;
+    if (t.start_date) return <span className="tn-pill tn-pill-date">Starts {fmtDay(t.start_date)}</span>;
+    return <span className="tn-nodate">No date</span>;
+  }
+
+  function renderTaskRow(t: TodayTask) {
     return (
-      <li key={t.id} className="tw-row">
+      <div key={t.id} className="tn-row">
         <button
           type="button"
           className="tw-check"
@@ -221,72 +257,80 @@ export default function Today() {
           aria-pressed="false"
           onClick={() => markDone(t)}
         />
-        <div className="tw-row-text">
-          <Link to={`/app/projects/${t.project_id}?tab=tasks`} className="tw-row-title">{t.title}</Link>
-          <span className="muted tw-row-meta">
+        <div className="tn-row-text">
+          <Link to={`/app/projects/${t.project_id}?tab=tasks`} className="tn-row-title">{t.title}</Link>
+          <span className="muted tn-row-meta">
             {t.project_name}
-            {t.status === "blocked" && " · Blocked"}
-            {mine ? "" : t.owner_name ? ` · ${t.owner_name}` : ""}
-            {!t.due_date && t.start_date ? ` · Starts ${fmtDay(t.start_date)}` : ""}
+            {t.status === "blocked" ? " · Blocked" : (t.owner_name ?? "").trim() ? ` · ${t.owner_name}` : " · No owner"}
           </span>
         </div>
-        <label className={`tw-date${late ? " late" : ""}${t.due_date ? "" : " nodate"}`}>
-          <span className="sr-only">Due date for {t.title}</span>
-          {!t.due_date && <span className="tw-nodate" aria-hidden="true">No date</span>}
-          <input
-            type="date"
-            value={t.due_date ?? ""}
-            onChange={(e) => setDue(t, e.target.value)}
-          />
-          {late && t.due_date && <span className="tw-late">{daysLate(t.due_date, todayKey)}d late</span>}
-        </label>
-      </li>
+        {duePill(t)}
+      </div>
     );
   }
 
-  function renderGroup(title: string, items: TodayTask[], hint?: string) {
-    if (!items.length) return null;
-    const id = `tw-g-${title.replace(/\W+/g, "-").toLowerCase()}`;
+  function renderTaskList(items: TodayTask[]) {
+    const shown = showAll ? items : items.slice(0, DUE_NEXT_CAP);
+    const rest = items.slice(DUE_NEXT_CAP);
+    const restDated = rest.filter((t) => t.due_date).length;
     return (
-      <section key={title} aria-labelledby={id} className="tw-group">
-        <div className="tw-group-head">
-          <h3 id={id}>{title} <span className="muted tw-count">{items.length}</span></h3>
-          {hint && <span className="muted tw-hint">{hint}</span>}
-        </div>
-        <ul className="tw-list">{items.map((t) => renderRow(t))}</ul>
-      </section>
+      <>
+        {shown.map((t) => renderTaskRow(t))}
+        {rest.length > 0 && (
+          <p className="tn-more">
+            {showAll ? (
+              <button type="button" className="btn-link" onClick={() => setShowAll(false)}>Show less</button>
+            ) : (
+              <>
+                {rest.length} more{restDated === rest.length ? ", all dated" : restDated === 0 ? ", none dated" : ""} ·{" "}
+                <button type="button" className="btn-link" onClick={() => setShowAll(true)}>See all tasks</button>
+              </>
+            )}
+          </p>
+        )}
+      </>
     );
   }
+
+  const viewTasks: Record<TaskView, TodayTask[]> = {
+    all: dueNext,
+    noowner: noOwner,
+    blocked: buckets.waiting,
+    done: [],
+  };
+
+  const eyebrow = `${fmtDayWithWeekday(todayKey).replace(", ", " · ")}, ${todayKey.slice(0, 4)}`;
 
   return (
     <div className="project-shell r3-today">
       <AppSidebar />
       <main id="main-content" className="project-main tw-main">
         <ContentSheet>
-        <div className="page-head">
+        <p className="tn-eyebrow">{eyebrow}</p>
+        <div className="tn-head">
           <div>
-            <h1>{greeting(now.getHours())}{firstName ? `, ${firstName}` : ""}</h1>
-            <p className="muted tw-sub">
+            <h1>{noProjects ? "Nothing on your plate yet" : headline ? headline.headline : "Today"}</h1>
+            <p className="muted tn-sub">
               {noProjects
-                ? "Nothing on your plate yet."
+                ? "Start with the one thing you need to deliver."
                 : loaded
-                ? allUnassigned
-                  ? <>
-                      {`${tasks.length} open ${tasks.length === 1 ? "task" : "tasks"}, none assigned yet · ${buckets.overdue.length} overdue · ${fmtDayWithWeekday(todayKey)} `}
-                      <Link to="/app/projects">Assign owners in each project's Tasks tab</Link>
-                      {weekend ? " · Weekend mode: nothing due until Monday." : ""}
-                    </>
-                  : `${openCount} open for you · ${buckets.overdue.length} overdue · ${fmtDayWithWeekday(todayKey)}${weekend ? " · Weekend mode: nothing due until Monday." : ""}`
-                : "Loading your tasks..."}
+                  ? headline?.evidence
+                  : "Loading your tasks..."}
             </p>
           </div>
-          <div className="page-head-actions">
-            {!noProjects && (
+          <div className="tn-head-actions">
+            {headline?.action && (
+              headline.action.href.startsWith("#") ? (
+                <a className="btn btn-primary" href={headline.action.href}>{headline.action.label}</a>
+              ) : (
+                <Link className="btn btn-primary" to={headline.action.href}>{headline.action.label}</Link>
+              )
+            )}
+            {!noProjects && loaded && (
               <button type="button" className="btn btn-ghost" aria-expanded={wrapOpen} onClick={() => setWrapOpen((o) => !o)}>
                 Wrap up the day
               </button>
             )}
-            <Link className="btn btn-ghost" to="/app/projects">All projects</Link>
           </div>
         </div>
 
@@ -302,7 +346,6 @@ export default function Today() {
 
         {noProjects && (
           <div className="tw-empty">
-            <h2>Start with the one thing you need to deliver</h2>
             <p className="muted">
               Tasketra sets up only what a first project needs: a purpose, a date and your first tasks.
               Everything else appears when you need it.
@@ -311,195 +354,188 @@ export default function Today() {
           </div>
         )}
 
-        {loaded && !noProjects && (
-          <div className="tw-grid">
-            <div className="tw-col">
-              <div className="tw-toggle" role="group" aria-label="Whose tasks">
-                <button type="button" className="btn btn-ghost" aria-pressed={mine} onClick={() => setMine(true)}>Mine and unassigned</button>
-                <button type="button" className="btn btn-ghost" aria-pressed={!mine} onClick={() => setMine(false)}>Everyone</button>
-              </div>
+        {loaded && !noProjects && wrapOpen && (
+          <section className="tn-panel tn-wrap" aria-label="Wrap up the day">
+            <p className="tn-panel-eyebrow">Wrap up</p>
+            <h2>Wrap up the day</h2>
+            <p className="tn-lede">
+              You closed <strong>{closed}</strong>, <strong>{mineBuckets.today.length}</strong> still due today,{" "}
+              <strong>{mineBuckets.waiting.length}</strong> waiting on others.
+            </p>
+            <label htmlFor="tw-note" className="tw-note-label">Check-in note you can paste anywhere</label>
+            <textarea id="tw-note" readOnly rows={2} value={note} />
+            <div className="tw-wrap-actions">
+              <button type="button" className="btn btn-ghost" onClick={copyNote}>{copied ? "Copied" : "Copy note"}</button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={mineBuckets.today.length === 0}
+                onClick={moveTodayToTomorrow}
+              >
+                Move {mineBuckets.today.length} to tomorrow
+              </button>
+            </div>
+          </section>
+        )}
 
-              {focus ? (
-                <section className="tw-focus" aria-label="Start here">
-                  <div>
-                    <span className="tw-focus-label">Start here</span>
-                    <h2>{focus.task.title}</h2>
-                    <span className="tw-focus-meta">
-                      {focus.task.project_name}
-                      {focus.reason === "overdue" && focus.task.due_date && ` · ${daysLate(focus.task.due_date, todayKey)} days late`}
-                      {focus.reason === "blocked" && " · Waiting on someone. Can you unblock it?"}
+        {loaded && !noProjects && (
+          <>
+            {/* Waiting on you (T-F26): the decisions gap closed -- open
+                decision requests across the projects, soonest needed-by
+                first, top 3; the full list lives in Decisions. */}
+            <section className="tn-panel" aria-label="Waiting on you">
+              <p className="tn-panel-eyebrow">Waiting on you</p>
+              <h2>Decisions, soonest first</h2>
+              <p className="tn-lede">
+                {waiting.length === 0
+                  ? "Nothing is waiting on you right now."
+                  : longestWait
+                    ? `The longest has been ${decisionWaitWords(longestWait.createdAt, now)}. The full list lives in Decisions.`
+                    : "The full list lives in Decisions."}
+              </p>
+              {waitingTop.map((d) => (
+                <div key={d.id} className="tn-row">
+                  <div className="tn-row-text">
+                    <span className="tn-row-title">{d.title}</span>
+                    <span className="muted tn-row-meta">
+                      {d.projectName} · {d.recipients.length ? `waiting on ${d.recipients.join(", ")}` : "not sent to anyone yet"}
                     </span>
                   </div>
-                  <div className="tw-focus-actions">
-                    <button type="button" className="btn btn-primary" onClick={() => markDone(focus.task)}>Mark done</button>
-                    {focus.reason !== "blocked" && (
-                      <button type="button" className="btn tw-focus-ghost" onClick={() => setDue(focus.task, tomorrowKey)}>Move to tomorrow</button>
+                  {d.deadline
+                    ? <span className="tn-pill tn-pill-date">Needed by {fmtDay(d.deadline)}</span>
+                    : <span className="tn-nodate">No date set</span>}
+                  <Link className="tn-open" to={`/app/projects/${d.projectId}?tab=decisions`}>Open <span aria-hidden="true">→</span></Link>
+                </div>
+              ))}
+              {waiting.length > 0 && (
+                <p className="tn-more">
+                  <Link className="tn-open" to="/app/decisions">See all decisions <span aria-hidden="true">→</span></Link>
+                </p>
+              )}
+            </section>
+
+            <div className="tn-cols">
+              <section className="tn-panel" id="today-tasks" aria-label="Tasks">
+                <p className="tn-panel-eyebrow">Tasks</p>
+                <h2>Due next</h2>
+                <p className="tn-lede">Across all your projects, by due date.</p>
+                <TabsSearchRow
+                  tabs={[
+                    { id: "all", label: "All", count: dueNext.length },
+                    { id: "noowner", label: "No owner", count: noOwner.length },
+                    { id: "blocked", label: "Blocked", count: buckets.waiting.length },
+                    { id: "done", label: "Done", count: closed },
+                  ]}
+                  activeId={view}
+                  onTab={(id) => { setView(id as TaskView); setShowAll(false); }}
+                  tabsLabel="Task views"
+                />
+                {projectsForAdd.length > 0 && (
+                  <form className="tn-quickadd" onSubmit={addTask}>
+                    <label className="sr-only" htmlFor="tw-add-title">Add a task</label>
+                    <input
+                      id="tw-add-title"
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder="Add a task…"
+                      maxLength={200}
+                    />
+                    {projectsForAdd.length > 1 && (
+                      <>
+                        <label className="sr-only" htmlFor="tw-add-project">Project for the new task</label>
+                        <select id="tw-add-project" value={newProject} onChange={(e) => setNewProject(e.target.value)}>
+                          {projectsForAdd.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                      </>
                     )}
-                  </div>
-                </section>
-              ) : buckets.starting.length === 0 ? (
-                // R4 (plan §3.4 S5): "Your day is clear" may only be
-                // asserted when overdue, due-today, starting-today AND
-                // waiting are all empty — focus being null already covers
-                // overdue/due-today/waiting, so starting is the last gate.
-                <section className="tw-clear" aria-label="Your day is clear">
-                  <h2>Your day is clear</h2>
-                  <p className="muted">Nothing is overdue or due today. {buckets.week.length > 0 ? "Plan ahead from This week below, or add a task." : "Add a task below, or open a project to plan ahead."}</p>
-                </section>
-              ) : null}
-
-              {projectsForAdd.length > 0 && (
-                <form className="tw-add" onSubmit={addTask}>
-                  <label className="sr-only" htmlFor="tw-add-title">Add a task for today</label>
-                  <input
-                    id="tw-add-title"
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="Add a task for today"
-                    maxLength={200}
-                  />
-                  {projectsForAdd.length > 1 && (
-                    <>
-                      <label className="sr-only" htmlFor="tw-add-project">Project for the new task</label>
-                      <select id="tw-add-project" value={newProject} onChange={(e) => setNewProject(e.target.value)}>
-                        {projectsForAdd.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </>
-                  )}
-                  <button type="submit" className="btn btn-ghost" disabled={adding || !newTitle.trim()}>Add</button>
-                </form>
-              )}
-
-              {wrapOpen && (
-                <section className="tw-wrap" aria-label="Wrap up the day">
-                  <h2>Wrap up the day</h2>
-                  <p>
-                    You closed <strong>{closed}</strong>, <strong>{buckets.today.length}</strong> still due today,{" "}
-                    <strong>{buckets.waiting.length}</strong> waiting on others.
-                  </p>
-                  <label htmlFor="tw-note" className="tw-note-label">Check-in note you can paste anywhere</label>
-                  <textarea id="tw-note" readOnly rows={2} value={note} />
-                  <div className="tw-wrap-actions">
-                    <button type="button" className="btn btn-ghost" onClick={copyNote}>{copied ? "Copied" : "Copy note"}</button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={buckets.today.length === 0}
-                      onClick={moveTodayToTomorrow}
-                    >
-                      Move {buckets.today.length} to tomorrow
-                    </button>
-                  </div>
-                </section>
-              )}
-
-              <div className="tw-card">
-                {renderGroup("Overdue", buckets.overdue, "oldest first")}
-                {renderGroup("Due today", buckets.today)}
-                {renderGroup("Starting today", buckets.starting)}
-                {renderGroup("This week", buckets.week)}
-                {openCount === 0 && buckets.starting.length === 0 && buckets.later.length === 0 && buckets.waiting.length === 0 && (
-                  <p className="muted">No open tasks here.</p>
+                    <button type="submit" className="btn btn-ghost" disabled={adding || !newTitle.trim()}>Add</button>
+                  </form>
                 )}
-                {buckets.later.length > 0 && (
-                  <details className="tw-later">
-                    <summary>Later or no date ({buckets.later.length})</summary>
-                    <ul className="tw-list">{buckets.later.map((t) => renderRow(t))}</ul>
-                  </details>
+                {allUnassigned && view === "all" && (
+                  <div className="tn-notice">
+                    <span aria-hidden="true">●</span>
+                    <p>
+                      <strong>No owners yet.</strong> None of the {tasks.length} open tasks has an owner.{" "}
+                      <Link to="/app/projects">Assign owners in each project's Tasks tab</Link>, and this panel starts meaning something.
+                    </p>
+                  </div>
                 )}
-              </div>
-
-              {buckets.waiting.length > 0 && (
-                <div className="tw-card">
-                  {renderGroup("Waiting on others", buckets.waiting, "blocked tasks")}
-                </div>
-              )}
-
-              {justDone.length > 0 && (
-                <div className="tw-card" aria-label="Just finished">
-                  <h3 className="tw-group-head">Just finished</h3>
-                  <ul className="tw-list">
+                {view === "done" ? (
+                  <>
+                    <p className="tn-lede">
+                      {closed === 0 ? "Nothing closed yet today." : `You closed ${closed} ${closed === 1 ? "task" : "tasks"} today.`}
+                    </p>
                     {justDone.map((t) => (
-                      <li key={t.id} className="tw-row tw-row-done">
+                      <div key={t.id} className="tn-row">
                         <span className="tw-check done" aria-hidden="true">{"✓"}</span>
-                        <div className="tw-row-text"><span className="tw-row-title">{t.title}</span></div>
+                        <div className="tn-row-text"><span className="tn-row-title">{t.title}</span></div>
                         <button type="button" className="btn-link" onClick={() => undoDone(t)}>Undo</button>
-                      </li>
+                      </div>
                     ))}
-                  </ul>
-                </div>
+                  </>
+                ) : viewTasks[view].length === 0 ? (
+                  <p className="tn-lede">
+                    {view === "noowner" ? "Every open task has an owner." : view === "blocked" ? "Nothing is blocked right now." : "No open tasks here."}
+                  </p>
+                ) : (
+                  renderTaskList(viewTasks[view])
+                )}
+                {data?.truncated && <p className="muted tw-hint">Showing the first 400 open tasks.</p>}
+              </section>
+
+              {portfolio && portfolio.projects.length > 0 && (
+                <section className="tn-panel" aria-label="Projects">
+                  <p className="tn-panel-eyebrow">Projects</p>
+                  <h2>At a glance</h2>
+                  <p className="tn-lede">Status, and why.</p>
+                  {portfolio.projects.some((p) => p.statedHealth && p.statedHealth !== p.health) && <StatusExplainer />}
+                  {portfolio.projects.map((p) => {
+                    const high = highRisksByProject.get(p.id) ?? 0;
+                    return (
+                      <div key={p.id} className="tn-row tn-project-row">
+                        <div className="tn-row-text">
+                          <Link to={`/app/projects/${p.id}`} className="tn-row-title">{p.name}</Link>
+                          <span className="muted tn-row-meta">
+                            {high > 0 ? `${high} high risk${high === 1 ? "" : "s"} · ` : ""}
+                            {p.closed_at ? "Closed" : statedLine(p, { isOwner: p.isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}
+                          </span>
+                          {!p.closed_at && <TodayCheckIn project={p} onPosted={reloadPortfolio} />}
+                        </div>
+                        {p.closed_at
+                          ? <span className="tn-pill tn-pill-date">Closed</span>
+                          : <span className={HEALTH_PILL[p.health]}>{HEALTH_LABEL[p.health]}</span>}
+                      </div>
+                    );
+                  })}
+                </section>
               )}
-              {data?.truncated && <p className="muted tw-hint">Showing the first 400 open tasks.</p>}
             </div>
 
-            {portfolio && portfolio.projects.length > 0 && (
-              <aside className="tw-rail" aria-label="Coming up and projects">
-                {jumpProject && (
-                  <div className="tw-card jump-back-in">
-                    <h3>Jump back in</h3>
-                    <p className="jump-back-in-name">
-                      <Link to={`/app/projects/${jumpProject.id}`}>{jumpProject.name}</Link>
-                    </p>
-                    <div className="jump-back-in-links">
-                      <Link to={`/app/projects/${jumpProject.id}?tab=tasks`}>Tasks</Link>
-                      <Link to={`/app/projects/${jumpProject.id}?tab=risks`}>Risks</Link>
-                      <Link to={`/app/projects/${jumpProject.id}?tab=decisions`}>Decisions</Link>
+            {/* Coming up (T-F20): one milestones strip, the same source
+                list the Dashboard reads (PR4), first three as cards. */}
+            <section aria-label="Coming up">
+              <p className="tn-panel-eyebrow">Coming up</p>
+              {portfolio && portfolio.upcomingMilestones.length > 0 ? (
+                <div className="tn-miles">
+                  {portfolio.upcomingMilestones.slice(0, 3).map((mm) => (
+                    <div key={mm.id} className="tn-mile">
+                      <p className="tn-mile-when">{fmtDayWithWeekday(mm.date)}</p>
+                      <p className="tn-mile-what">
+                        <Link to={`/app/projects/${mm.projectId}?tab=roadmap`}>{mm.title}</Link>
+                      </p>
+                      <p className="muted tn-mile-where">{mm.projectName}</p>
                     </div>
-                  </div>
-                )}
-                <div className="tw-card">
-                  <h3>Coming up</h3>
-                  {portfolio.upcomingMilestones.length === 0 ? (
-                    <p className="muted tw-hint">
-                      {portfolio.undatedMilestones > 0
-                        ? `No dated milestones coming up — ${portfolio.undatedMilestones} milestone${portfolio.undatedMilestones === 1 ? " has" : "s have"} no date set.`
-                        : "No upcoming milestones."}
-                    </p>
-                  ) : (
-                    <ul className="tw-list">
-                      {portfolio.upcomingMilestones.slice(0, 4).map((m) => (
-                        <li key={m.id} className="tw-rail-row">
-                          <Link to={`/app/projects/${m.projectId}?tab=roadmap`}>{m.title}</Link>
-                          <span className="muted tw-row-meta">{m.projectName} &middot; <span className="tw-nowrap">{fmtDay(m.date)}</span></span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  ))}
                 </div>
-                <div className="tw-card">
-                  <h3>Projects at a glance</h3>
-                  {/* v159 (F-03): the first time a stated status meets a
-                      disagreeing verdict here, explain the model in one
-                      dismissible line. (R3: the disagreement test is now
-                      stated-vs-verdict directly — the v156 challenge
-                      helper is gone.) */}
-                  {portfolio.projects.some((p) => p.statedHealth && p.statedHealth !== p.health) && <StatusExplainer />}
-                  <ul className="tw-list">
-                    {portfolio.projects.map((p) => {
-                      return (
-                        <li key={p.id} className="tw-rail-row tw-rail-project tw-rail-checkin-host">
-                          <span className="tw-rail-name">
-                            <Link to={`/app/projects/${p.id}`}>{p.name}</Link>
-                            {!p.closed_at && (
-                              <span className="muted tw-row-meta">{statedLine(p, { isOwner: p.isOwner ?? false, formatDate: (iso: string) => fmtMoment(iso, null, { dayOnly: true }) })}</span>
-                            )}
-                          </span>
-                          {p.closed_at ? (
-                            <span className="pill pill-neutral">Closed</span>
-                          ) : (
-                            <span className={`pill ${HEALTH_PILL[p.health]}`}>{HEALTH_LABEL[p.health]}</span>
-                          )}
-                          {/* v159 (F-15): post the weekly check-in from
-                              right here, per project. */}
-                          {!p.closed_at && <TodayCheckIn project={p} onPosted={reloadPortfolio} />}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </aside>
-            )}
-          </div>
+              ) : (
+                <p className="tn-lede">
+                  {portfolio && portfolio.undatedMilestones > 0
+                    ? `No dated milestones coming up — ${portfolio.undatedMilestones} milestone${portfolio.undatedMilestones === 1 ? " has" : "s have"} no date set.`
+                    : "No upcoming milestones."}
+                </p>
+              )}
+            </section>
+          </>
         )}
         </ContentSheet>
       </main>

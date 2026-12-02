@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  addDays, bucketTasks, closedToday, daysLate, greeting, isAfterHours, isMineOrUnassigned, isMineResolved, localDateKey, pickJumpProject, startHere, weekendMode, wrapUpNote,
-  type TodayTask,
+  addDays, bucketTasks, closedToday, daysLate, greeting, isAfterHours, isMineOrUnassigned, isMineResolved, localDateKey, pickJumpProject, sortWaitingDecisions, startHere, todayHeadline, weekendMode, wrapUpNote,
+  type TodayTask, type WaitingDecision,
 } from "../lib/today";
 
 const t = (id: string, over: Partial<TodayTask> = {}): TodayTask => ({
@@ -166,5 +166,58 @@ describe("pickJumpProject (v174 fix pass, proposal fallback)", () => {
     expect(pickJumpProject(projects)?.id).toBe("open");
     expect(pickJumpProject([p("c", { closed_at: "2026-11-23T00:00:00Z" })])).toBeNull();
     expect(pickJumpProject([])).toBeNull();
+  });
+});
+
+describe("sortWaitingDecisions (v185)", () => {
+  const d = (id: string, over: Partial<WaitingDecision> = {}): WaitingDecision => ({
+    id, projectId: "p1", projectName: "Alpha", title: `Decision ${id}`,
+    deadline: null, createdAt: "2026-10-01T00:00:00Z", recipients: ["Sponsor"], ...over,
+  });
+  it("orders soonest needed-by first, undated last, longest-waiting wins ties", () => {
+    const out = sortWaitingDecisions([
+      d("undated"),
+      d("later", { deadline: "2026-10-20" }),
+      d("soon-newer", { deadline: "2026-10-16", createdAt: "2026-10-05T00:00:00Z" }),
+      d("soon-older", { deadline: "2026-10-16", createdAt: "2026-10-02T00:00:00Z" }),
+    ]);
+    expect(out.map((x) => x.id)).toEqual(["soon-older", "soon-newer", "later", "undated"]);
+  });
+  it("does not mutate the input", () => {
+    const input = [d("b", { deadline: "2026-10-20" }), d("a", { deadline: "2026-10-16" })];
+    sortWaitingDecisions(input);
+    expect(input.map((x) => x.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("todayHeadline (v185)", () => {
+  const base = { waiting: [], overdueCount: 0, dueTodayCount: 0, blockedCount: 0, nextTaskDue: null, weekend: false };
+  const dec = (over: Partial<WaitingDecision> = {}): WaitingDecision => ({
+    id: "d1", projectId: "p1", projectName: "Portal", title: "Approve the project charter?",
+    deadline: "2026-12-04", createdAt: "2026-11-11T00:00:00Z", recipients: ["Sponsor"], ...over,
+  });
+  it("waiting decisions lead, with needed-by evidence and the charter action", () => {
+    const h = todayHeadline({ ...base, waiting: [dec(), dec({ id: "d2" })] });
+    expect(h.headline).toBe("2 decisions are waiting on you");
+    expect(h.evidence).toContain("Portal's decision is needed by Dec 4, 2026");
+    expect(h.evidence).toContain("Nothing is overdue");
+    expect(h.action).toEqual({ label: "Review the charter decision", href: "/app/projects/p1?tab=decisions" });
+  });
+  it("a non-charter top decision gets the plain review label", () => {
+    const h = todayHeadline({ ...base, waiting: [dec({ title: "Pick the vendor?" })] });
+    expect(h.headline).toBe("1 decision is waiting on you");
+    expect(h.action?.label).toBe("Review the decision");
+  });
+  it("overdue tasks lead when nothing is waiting", () => {
+    const h = todayHeadline({ ...base, overdueCount: 3, dueTodayCount: 1 });
+    expect(h.headline).toBe("3 tasks are overdue");
+    expect(h.action?.href).toBe("#today-tasks");
+  });
+  it("due today, then blocked, then an honest clear day", () => {
+    expect(todayHeadline({ ...base, dueTodayCount: 2 }).headline).toBe("2 tasks are due today");
+    expect(todayHeadline({ ...base, blockedCount: 1 }).headline).toBe("1 task is waiting on others");
+    const clear = todayHeadline({ ...base, nextTaskDue: "2026-12-11" });
+    expect(clear.headline).toBe("Your day is clear");
+    expect(clear.evidence).toContain("Next task due Dec 11, 2026");
   });
 });

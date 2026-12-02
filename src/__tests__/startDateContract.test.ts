@@ -22,7 +22,12 @@ describe("payload parity (S1)", () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(new URL("../../netlify/functions/my-today.mts", import.meta.url), "utf8");
     expect(src).toContain("t.start_date");
-    expect(src).toContain("start_date: t.start_date");
+    // v185 (TA1): the mapping now runs through dateKey() so a Date-shaped
+    // driver value cannot corrupt the day key; the parity contract --
+    // start_date selected and returned wherever due_date is -- is what
+    // this pins, so it asserts both fields ride the same formatter.
+    expect(src).toContain("start_date: dateKey(t.start_date)");
+    expect(src).toContain("due_date: dateKey(t.due_date)");
     const type = readFileSync(new URL("../lib/api.ts", import.meta.url), "utf8");
     expect(type).toContain("start_date: string | null");
   });

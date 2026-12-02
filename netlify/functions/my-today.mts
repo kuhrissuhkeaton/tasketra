@@ -23,6 +23,14 @@ import { projectAccessCondition } from "../lib/ownership.ts";
 const OPEN_LIMIT = 400;
 const DONE_LIMIT = 100;
 
+/** A date column as a YYYY-MM-DD day key, whichever shape the driver
+ *  returns it in (string, or a Date at UTC midnight). */
+function dateKey(v: unknown): string | null {
+  if (v == null) return null;
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  return String(v).slice(0, 10);
+}
+
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
@@ -37,7 +45,10 @@ export default withSentry(async (req: Request) => {
 
   const [openTasks, recentlyDone] = await Promise.all([
     database.sql`
-      SELECT t.id, t.title, t.status, t.owner_name, t.owner_user_id, t.due_date, t.start_date, t.project_id,
+      SELECT t.id, t.title, t.status, t.owner_name, t.owner_user_id,
+             to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+             to_char(t.start_date, 'YYYY-MM-DD') AS start_date,
+             t.project_id,
              p.name AS project_name, p.stage AS project_stage
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
@@ -72,10 +83,18 @@ export default withSentry(async (req: Request) => {
       // R6 (§2.8): the member reference rides along so the client can
       // resolve "mine" exactly under member_first.
       owner_user_id: t.owner_user_id ?? null,
-      due_date: t.due_date ? String(t.due_date).slice(0, 10) : null,
+      // TA1 (closed in v185): the date columns can arrive as JS Date
+      // objects, and String(date).slice(0, 10) on one of those yields
+      // "Fri Dec 04" -- not a day key -- so every dated task silently
+      // bucketed as "Later or no date" and its date input rendered
+      // empty, while Workload (which formats with to_char in SQL) saw
+      // the real dates. The query above now formats with to_char like
+      // Workload; this mapping stays defensive in the baseline.ts
+      // pattern in case a driver hands back a Date anyway.
+      due_date: dateKey(t.due_date),
       // R4 (plan §3.4 S1): payload parity — wherever due_date goes,
       // start_date goes too, so Today can honour the start-date contract.
-      start_date: t.start_date ? String(t.start_date).slice(0, 10) : null,
+      start_date: dateKey(t.start_date),
       project_id: t.project_id,
       project_name: t.project_name,
       project_stage: t.project_stage,

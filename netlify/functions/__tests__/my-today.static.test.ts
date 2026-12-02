@@ -27,3 +27,13 @@ describe("my-today endpoint", () => {
     expect(src).toContain("LIMIT ${DONE_LIMIT}");
   });
 });
+
+describe("my-today due dates (TA1)", () => {
+  it("formats the date columns in SQL, the way Workload does", () => {
+    // TA1: the driver can hand back Date objects, and String(date)
+    // slicing silently broke every due date on Today. to_char pins the
+    // wire format to YYYY-MM-DD regardless of driver type parsing.
+    expect(src).toContain("to_char(t.due_date, 'YYYY-MM-DD')");
+    expect(src).toContain("to_char(t.start_date, 'YYYY-MM-DD')");
+  });
+});
