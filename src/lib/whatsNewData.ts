@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v185.3",
+    date: "Dec 2, 2026",
+    title: "Dropdown arrows have room to breathe",
+    body: "The little arrow on dropdowns sat jammed against the edge of the box. Every dropdown in the app now keeps clear space on its right side, so the arrow sits inset and long labels end before they reach it.",
+  },
+  {
     version: "v185.1",
     date: "Dec 2, 2026",
     title: "Little polish, straight from your feedback",

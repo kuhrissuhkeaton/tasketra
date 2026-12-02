@@ -244,6 +244,19 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(rule(css, ".getting-started-dismiss")).toContain("min-height: 44px");
   });
 
+  it("selects reserve room for their dropdown arrow app-wide (v185.3)", async () => {
+    const css = await readText("src/index.css");
+    // Kk (Dec 2, 2026): the arrows sat jammed against the box edge. The
+    // base rule reserves 30px on the right for every select, the pill
+    // selects match it, and the overrides that used to squeeze the
+    // arrow back down (list rows 8px, add rows 10px) are gone.
+    expect(css).toMatch(/select \{ padding-right: 30px; \}/);
+    expect(css).toMatch(/\.status-select \{[^}]*padding: 5px 30px 5px 12px/);
+    expect(css).toMatch(/\.today-list-row \.status-select \{[^}]*padding: 3px 26px 3px 10px/);
+    expect(css).toMatch(/\.tw-add select \{[^}]*padding: 9px 30px 9px 10px/);
+    expect(css).toMatch(/\.pw-select select \{[^}]*padding: 7px 30px 7px 10px/);
+  });
+
   it("the page top aligns with the sidebar team switcher (v185.2)", async () => {
     const css = await readText("src/index.css");
     // Sheet top = 52px bar + 24px main top padding = 76px; switcher

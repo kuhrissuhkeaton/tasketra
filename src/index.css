@@ -546,6 +546,13 @@ input, textarea, select {
   color: var(--navy);
   transition: border-color var(--ease), box-shadow var(--ease);
 }
+/* v185.3: a select's dropdown arrow needs reserved room at the right
+   edge. The shared 11px padding left the native arrow jammed against
+   the box border (Kk, Dec 2, 2026) -- every select app-wide now keeps
+   30px clear on the right so the arrow sits inset and long labels
+   ellipsize before they reach it. The project switcher (drawn chevron,
+   38px) is the one deliberate exception. */
+select { padding-right: 30px; }
 input[type="checkbox"], input[type="radio"] {
   width: 16px;
   flex: none;
@@ -816,7 +823,7 @@ td.row-actions > *:last-child { margin-right: 0; }
 
 /* --- Inline status selects (colored like a pill, still a real dropdown) --- */
 .status-select {
-  width: auto; border: none; border-radius: var(--radius-pill); padding: 5px 26px 5px 12px; font-size: 13px;
+  width: auto; border: none; border-radius: var(--radius-pill); padding: 5px 30px 5px 12px; font-size: 13px;
   font-weight: 600; letter-spacing: 0.01em; cursor: pointer; background-color: var(--surface-muted); color: var(--slate);
 }
 .status-select:hover { filter: brightness(0.97); }
@@ -901,7 +908,7 @@ body.col-resize-active * { cursor: col-resize !important; user-select: none !imp
 .today-list li:hover { background: var(--tint); }
 .today-list-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .today-list-row .row-actions { flex-shrink: 0; }
-.today-list-row .status-select { font-size: 13px; padding: 3px 8px; }
+.today-list-row .status-select { font-size: 13px; padding: 3px 26px 3px 10px; }
 
 /* --- Budget / EVM --- */
 .evm-baseline { margin-bottom: 20px; }
@@ -2780,7 +2787,7 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .tw-empty h2 { font-size: 22px; margin: 0; }
 .tw-add { display: flex; flex-wrap: wrap; gap: 8px; }
 .tw-add input[type="text"], .tw-add input:not([type]) { flex: 1 1 220px; min-width: 0; padding: 9px 12px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--navy); font: inherit; }
-.tw-add select { width: auto; flex: 0 1 240px; min-width: 0; max-width: 100%; padding: 9px 10px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--navy); font: inherit; }
+.tw-add select { width: auto; flex: 0 1 240px; min-width: 0; max-width: 100%; padding: 9px 30px 9px 10px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--navy); font: inherit; }
 .tw-wrap { background: var(--panel); border: 2px solid var(--lime); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .tw-wrap h2 { font-size: 18px; margin: 0; }
 .tw-wrap textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-muted); color: var(--navy); font: inherit; }
@@ -2877,7 +2884,7 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 @media (max-width: 760px) { .pw-cell-health, .pw-cell-stage, .pw-progress { width: auto; } }
 .pw-selects { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
 .pw-select { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
-.pw-select select { width: auto; max-width: 260px; min-width: 0; padding: 7px 10px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--navy); font: inherit; }
+.pw-select select { width: auto; max-width: 260px; min-width: 0; padding: 7px 30px 7px 10px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--navy); font: inherit; }
 
 /* ---- Dashboard summary tiles (redesign Concept A, batch 1b) ----------------
    Four tiles, each a question and a link. Red only when the number is above 0. */
