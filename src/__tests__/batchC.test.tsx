@@ -80,7 +80,9 @@ describe("row actions pattern (static)", () => {
     // leaves it too. v193: change requests followed, so
     // removeChangeRequest leaves it too. v194: lessons followed, so
     // removeLesson leaves it too.
-    for (const fn of ["removeObjective", "removeKeyResult", "removeStakeholder"]) {
+    // v195: removeStakeholder left this list the same way -- the
+    // Stakeholders panel deletes through its own tk-delete button.
+    for (const fn of ["removeObjective", "removeKeyResult"]) {
       expect(projectHome).toMatch(new RegExp(`label=\\{\`More actions for[^\\n]*\\n\\s*items=\\{\\[\\{ label: "Delete", danger: true, onSelect: \\(\\) => ${fn}\\(`));
     }
   });

@@ -15,7 +15,6 @@ import { SaveTemplateDrawer } from "../components/SaveTemplateDrawer";
 import { StakeholderGrid } from "../components/StakeholderGrid";
 import { RaciTab } from "../components/RaciTab";
 import { RiskMatrix } from "../components/RiskMatrix";
-import { Drawer } from "../components/ItemDrawer";
 import { tasksToICS, downloadICS } from "../lib/ics";
 import { fmtDay, fmtDayWithWeekday, fmtMoment, fmtTaskDates, fmtMoney, fmtPct, fmtRatio, fmtBytes, todayKeyInZone } from "../lib/format";
 import { localDateKey } from "../lib/today";
@@ -450,7 +449,7 @@ export default function ProjectHome() {
         {tab === "budget" && <BudgetTab projectId={id} onOpenTab={(t) => setParams({ tab: t })} />}
         {tab === "meetings" && <MeetingsTab projectId={id} />}
         {tab === "documents" && <DocumentsTab projectId={id} />}
-        {tab === "stakeholders" && <StakeholdersTab projectId={id} />}
+        {tab === "stakeholders" && <StakeholdersTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "raci" && <RaciTab projectId={id} />}
         {tab === "decisions" && <DecisionsTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "team" && <TeamTab projectId={id} isOwner={project?.is_owner ?? false} onSetupChange={(patch) => setProject((p) => (p ? { ...p, ...patch } : p))} />}
@@ -6181,32 +6180,35 @@ const CONTACT_METHOD_LABEL: Record<StakeholderContactMethod, string> = {
   email: "Email", phone: "Phone call", text: "Text message", chat: "Chat", in_person: "In person",
 };
 
-function StakeholdersTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function StakeholdersTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState("");
   // v157: power/interest can be set right in the quick add, not only later
-  // in the Details drawer -- the register header counts high-power
-  // stakeholders, and quick-added people used to be invisible to it.
+  // in the panel -- the register header counts high-power stakeholders,
+  // and quick-added people used to be invisible to it.
   const [power, setPower] = useState<StakeholderInterest | "">("");
   const [interest, setInterest] = useState<StakeholderInterest | "">("");
-  // Details drawer: edits every field of one stakeholder at once.
-  const [drawerId, setDrawerId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editRole, setEditRole] = useState("");
-  const [editEmail, setEditEmail] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editPower, setEditPower] = useState<StakeholderInterest | "">("");
-  const [editInterest, setEditInterest] = useState<StakeholderInterest | "">("");
-  const [shView, setShView] = useState<"list" | "grid">("list");
-  const [editContact, setEditContact] = useState<StakeholderContactMethod | "">("");
-  const [editNotes, setEditNotes] = useState("");
-  const [drawerError, setDrawerError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // v195 (Phase 5): the panel-template state -- one list with search +
+  // chips, the power/interest grid as the second view, and a detail panel
+  // replacing the drawer. Every field saves on its own and can be
+  // cleared; delete is immediate with a 10-second Undo (the Phase 4
+  // standard).
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | "high" | "waiting" | "unrated">("all");
+  const [view, setView] = useState<"list" | "grid">("list");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [fieldDraft, setFieldDraft] = useState("");
+  const [fieldError, setFieldError] = useState("");
+  const [titleEditing, setTitleEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const { stakeholders } = await api.listStakeholders(projectId);
@@ -6219,12 +6221,20 @@ function StakeholdersTab({ projectId }: { projectId: string }) {
     load();
   }, [projectId]);
 
+  // Keep a selection: the first stakeholder, until the user picks another.
+  useEffect(() => {
+    if (stakeholders.length === 0) { setSelId(null); return; }
+    if (!selId || !stakeholders.some((s) => s.id === selId)) setSelId(stakeholders[0].id);
+  }, [stakeholders, selId]);
+
+  useEffect(() => () => { if (undoTimer.current) window.clearTimeout(undoTimer.current); }, []);
+
   async function addStakeholder(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
     setError("");
     try {
-      await api.createStakeholder(projectId, name.trim(), email || undefined, role || undefined, phone || undefined, power || undefined, interest || undefined);
+      const { stakeholder } = await api.createStakeholder(projectId, name.trim(), email || undefined, role || undefined, phone || undefined, power || undefined, interest || undefined);
       setName("");
       setEmail("");
       setPhone("");
@@ -6232,245 +6242,385 @@ function StakeholdersTab({ projectId }: { projectId: string }) {
       setPower("");
       setInterest("");
       announce("Stakeholder added.");
+      if (stakeholder?.id) setSelId(stakeholder.id);
       load();
     } catch (err: any) {
       setError(err.message || "Couldn't add that stakeholder.");
     }
   }
 
-  function openDrawer(s: Stakeholder) {
-    setDrawerId(s.id);
-    setEditName(s.name);
-    setEditRole(s.role || "");
-    setEditEmail(s.email || "");
-    setEditPhone(s.phone || "");
-    setEditPower(s.power_level || "");
-    setEditInterest(s.interest_level || "");
-    setEditContact(s.preferred_contact || "");
-    setEditNotes(s.notes || "");
-    setDrawerError("");
+  const sel = stakeholders.find((s) => s.id === selId) || null;
+
+  function startFieldEdit(field: string, current: string | null) {
+    setEditingField(field);
+    setFieldDraft(current || "");
+    setFieldError("");
   }
 
-  function closeDrawer() {
-    setDrawerId(null);
-  }
-
-  async function saveDrawer() {
-    if (!drawerId || !editName.trim()) return;
-    setDrawerError("");
+  async function saveField(field: "role" | "email" | "phone" | "notes") {
+    if (!sel) return;
+    const value = fieldDraft.trim() || null;
     try {
-      await api.updateStakeholder(drawerId, {
-        name: editName.trim(), role: editRole || undefined, email: editEmail || undefined,
-        phone: editPhone.trim() || null,
-        power_level: editPower || null,
-        interest_level: editInterest || null,
-        preferred_contact: editContact || null,
-        notes: editNotes || null,
-      } as any);
-      closeDrawer();
+      await api.updateStakeholder(sel.id, { [field]: value } as any);
+      setEditingField(null);
+      announce("Saved.");
       load();
     } catch (err: any) {
-      setDrawerError(err.message || "Couldn't save those changes.");
+      setFieldError(err.message || "Couldn't save that change.");
     }
   }
 
-  const drawerStakeholder = drawerId ? stakeholders.find((s) => s.id === drawerId) || null : null;
+  async function changePower(value: string) {
+    if (!sel) return;
+    try {
+      await api.updateStakeholder(sel.id, { power_level: (value || null) as StakeholderInterest | null });
+      announce("Saved.");
+      load();
+    } catch { /* the select keeps the server value on reload */ }
+  }
 
-  async function removeStakeholder(id: string, label: string) {
-    if (!(await confirmDialog(`Delete stakeholder "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteStakeholder(id);
-    announce("Deleted.");
-    load();
+  async function changeInterest(value: string) {
+    if (!sel) return;
+    try {
+      await api.updateStakeholder(sel.id, { interest_level: (value || null) as StakeholderInterest | null });
+      announce("Saved.");
+      load();
+    } catch { /* the select keeps the server value on reload */ }
+  }
+
+  async function changeContact(value: string) {
+    if (!sel) return;
+    try {
+      await api.updateStakeholder(sel.id, { preferred_contact: (value || null) as StakeholderContactMethod | null });
+      announce("Saved.");
+      load();
+    } catch { /* the select keeps the server value on reload */ }
+  }
+
+  async function saveTitle() {
+    if (!sel || !titleDraft.trim()) return;
+    try {
+      await api.updateStakeholder(sel.id, { name: titleDraft.trim() });
+      setTitleEditing(false);
+      announce("Saved.");
+      load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
+    }
+  }
+
+  async function removeStakeholder(s: Stakeholder) {
+    try {
+      await api.deleteStakeholder(s.id);
+      announce("Deleted.");
+      setStakeholders((cur) => cur.filter((x) => x.id !== s.id));
+      setUndo({ id: s.id, label: s.name });
+      if (undoTimer.current) window.clearTimeout(undoTimer.current);
+      undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
+    } catch { /* the row stays if the delete failed */ }
+  }
+
+  async function undoDelete() {
+    if (!undo) return;
+    const id = undo.id;
+    setUndo(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    try {
+      await api.restoreStakeholder(id);
+      announce("Restored.");
+      load();
+    } catch { /* nothing more to do */ }
   }
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
+  const waitingOf = (s: Stakeholder) => (s.decisions_sent ?? 0) - (s.decisions_resolved ?? 0);
+  const highPower = stakeholders.filter((s) => s.power_level === "high").length;
+  const awaitingTotal = stakeholders.reduce((t, s) => t + waitingOf(s), 0);
+  const unrated = stakeholders.filter((s) => !s.power_level && !s.interest_level).length;
+
+  const q = query.trim().toLowerCase();
+  const visible = stakeholders.filter((s) => {
+    if (chip === "high" && s.power_level !== "high") return false;
+    if (chip === "waiting" && waitingOf(s) <= 0) return false;
+    if (chip === "unrated" && (s.power_level || s.interest_level)) return false;
+    if (q && !`${s.name} ${s.role || ""} ${s.email || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const subParts: string[] = [];
+  if (stakeholders.length > 0) {
+    if (highPower > 0) subParts.push(`${highPower} high power`);
+    if (awaitingTotal > 0) subParts.push(`${awaitingTotal} decision${awaitingTotal === 1 ? "" : "s"} awaiting a response`);
+    if (unrated > 0) subParts.push(`${unrated} not rated yet`);
+    if (subParts.length === 0) subParts.push("everyone is rated, nothing waiting");
+  }
+
+  function fieldRow(label: string, field: "role" | "email" | "phone" | "notes", current: string | null, opts?: { block?: boolean; render?: (v: string) => React.ReactNode }) {
+    if (!sel) return null;
+    const isEditing = editingField === field;
+    return (
+      <div className="tk-field">
+        <span className="tk-field-lab">{label}</span>
+        <div className="tk-field-val">
+          {current
+            ? <span className="tk-field-value">{opts?.render ? opts.render(current) : current}</span>
+            : <span className="tk-notset">Not set</span>}
+          {!isEditing && (
+            <button type="button" className="tk-action" onClick={() => startFieldEdit(field, current)}>
+              {current ? "Edit" : "Add"}
+            </button>
+          )}
+        </div>
+        {isEditing && (
+          <div className={opts?.block ? "tk-field-edit-block" : "tk-field-edit"}>
+            {opts?.block ? (
+              <textarea rows={5} aria-label={label} value={fieldDraft} onChange={(e) => setFieldDraft(e.target.value)} placeholder="What they care about, best times to reach them, anything worth remembering." />
+            ) : (
+              <input aria-label={label} value={fieldDraft} onChange={(e) => setFieldDraft(e.target.value)} />
+            )}
+            <button type="button" className="btn btn-primary btn-small" onClick={() => saveField(field)}>Save</button>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+            {fieldError && <p className="form-error">{fieldError}</p>}
+            <p className="tk-note">Clear the field and save to remove it.</p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const chips: { id: typeof chip; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "high", label: "High power" },
+    { id: "waiting", label: "Waiting" },
+    { id: "unrated", label: "Not rated" },
+  ];
+
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
-          Everyone with a stake in this project: sponsors, customers, teams, and anyone who can help or
-          block it.
-        </p>
-        <HowItWorks label="How stakeholders work" article="stakeholders">
-          Rate each person on power (how much they can affect the project) and interest (how much they
-          care). High power and high interest means keep them closely involved. High power, low interest
-          means keep them satisfied with short, high-level updates. The grid view places everyone on
-          those two axes so the pattern is visible at a glance.
-        </HowItWorks>
-      </div>
-      <AddForm className="inline-form inline-form-wide" onSubmit={addStakeholder}>
-        <input aria-label="Name" aria-required="true" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <span style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 180 }}>
-          <input aria-label="Email (optional)" aria-describedby="stakeholder-email-note" placeholder="Email (optional)" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <span id="stakeholder-email-note" className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-            Adding an email does not send anything. Invites go out only when you choose Send invite.
+      <section className="tk-panel">
+        <p className="tk-eyebrow">{projectName} · People · Stakeholders</p>
+        <h1 className="tk-headline">
+          {stakeholders.length} stakeholder{stakeholders.length === 1 ? "" : "s"}{highPower > 0 ? `, ${highPower} high power` : ""}
+        </h1>
+        {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
+        <div style={{ marginBottom: 16 }}>
+          <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
+            Everyone with a stake in this project: sponsors, customers, teams, and anyone who can help or
+            block it.
+          </p>
+          <HowItWorks label="How stakeholders work" article="stakeholders">
+            Rate each person on power (how much they can affect the project) and interest (how much they
+            care). High power and high interest means keep them closely involved. High power, low interest
+            means keep them satisfied with short, high-level updates. The grid view places everyone on
+            those two axes so the pattern is visible at a glance.
+          </HowItWorks>
+        </div>
+        <AddForm className="inline-form inline-form-wide" onSubmit={addStakeholder}>
+          <input aria-label="Name" aria-required="true" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <span style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 180 }}>
+            <input aria-label="Email (optional)" aria-describedby="stakeholder-email-note" placeholder="Email (optional)" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <span id="stakeholder-email-note" className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+              Adding an email does not send anything. Invites go out only when you choose Send invite.
+            </span>
           </span>
-        </span>
-        <input aria-label="Phone (optional)" placeholder="Phone (optional)" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <input aria-label="Role (optional)" placeholder="Role (optional)" value={role} onChange={(e) => setRole(e.target.value)} />
-        <select aria-label="Power (optional)" value={power} onChange={(e) => setPower(e.target.value as StakeholderInterest | "")}>
-          <option value="">Power: not set</option>
-          {Object.entries(INTEREST_LABEL).map(([value, label]) => (
-            <option key={value} value={value}>{label} power</option>
-          ))}
-        </select>
-        <select aria-label="Interest (optional)" value={interest} onChange={(e) => setInterest(e.target.value as StakeholderInterest | "")}>
-          <option value="">Interest: not set</option>
-          {Object.entries(INTEREST_LABEL).map(([value, label]) => (
-            <option key={value} value={value}>{label} interest</option>
-          ))}
-        </select>
-        <button className="btn btn-primary">Add stakeholder</button>
-      </AddForm>
-      {error && <p className="form-error">{error}</p>}
+          <input aria-label="Phone (optional)" placeholder="Phone (optional)" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <input aria-label="Role (optional)" placeholder="Role (optional)" value={role} onChange={(e) => setRole(e.target.value)} />
+          <select aria-label="Power (optional)" value={power} onChange={(e) => setPower(e.target.value as StakeholderInterest | "")}>
+            <option value="">Power: not set</option>
+            {Object.entries(INTEREST_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>{label} power</option>
+            ))}
+          </select>
+          <select aria-label="Interest (optional)" value={interest} onChange={(e) => setInterest(e.target.value as StakeholderInterest | "")}>
+            <option value="">Interest: not set</option>
+            {Object.entries(INTEREST_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>{label} interest</option>
+            ))}
+          </select>
+          <button className="btn btn-primary">Add stakeholder</button>
+        </AddForm>
+        {error && <p className="form-error">{error}</p>}
+      </section>
 
-      <div className="view-toggle">
-        <button type="button" className={shView === "list" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setShView("list")}>List</button>
-        <button type="button" className={shView === "grid" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => setShView("grid")}>Power / interest grid</button>
-        {shView === "grid" && <Link className="btn-link" to={`/app/projects/${projectId}/print/stakeholders`}>Print or save as PDF</Link>}
-      </div>
+      {stakeholders.length === 0 ? (
+        <TeachEmpty
+          title="No stakeholders yet"
+          body="Add one above to start your register. Sponsors, customers, teams, anyone who can help or block the project belongs here."
+          article="stakeholders"
+        />
+      ) : (
+        <>
+          <StatCards>
+            <StatCard label="People" value={String(stakeholders.length)} />
+            <StatCard
+              label="High power"
+              value={String(stakeholders.filter((s) => s.power_level === "high").length)}
+              sub="Keep these closest"
+            />
+            <StatCard
+              label="Awaiting response"
+              value={String(stakeholders.reduce((t, s) => t + (s.decisions_sent ?? 0) - (s.decisions_resolved ?? 0), 0))}
+              tone={stakeholders.reduce((t, s) => t + (s.decisions_sent ?? 0) - (s.decisions_resolved ?? 0), 0) > 0 ? "warn" : undefined}
+              sub="Decisions sent, not yet answered"
+            />
+          </StatCards>
 
-      {shView === "grid" && <StakeholderGrid stakeholders={stakeholders} />}
-
-      {shView === "list" && (
-      <>
-        <StatCards>
-          <StatCard label="People" value={String(stakeholders.length)} />
-          <StatCard
-            label="High power"
-            value={String(stakeholders.filter((s) => s.power_level === "high").length)}
-            sub="Keep these closest"
-          />
-          <StatCard
-            label="Awaiting response"
-            value={String(stakeholders.reduce((t, s) => t + (s.decisions_sent ?? 0) - (s.decisions_resolved ?? 0), 0))}
-            tone={stakeholders.reduce((t, s) => t + (s.decisions_sent ?? 0) - (s.decisions_resolved ?? 0), 0) > 0 ? "warn" : undefined}
-            sub="Decisions sent, not yet answered"
-          />
-        </StatCards>
-        {stakeholders.length === 0 ? (
-          <TeachEmpty
-            title="No stakeholders yet"
-            body="Add one above to start your register. Sponsors, customers, teams, anyone who can help or block the project belongs here."
-            article="stakeholders"
-          />
-        ) : (
-          <ul className="rg-list" aria-label="Stakeholders">
-            {stakeholders.map((s) => {
-              const mailto = mailtoHref(s.email);
-              const tel = telHref(s.phone);
-              const waiting = (s.decisions_sent ?? 0) - (s.decisions_resolved ?? 0);
-              return (
-                <RegisterRow
-                  key={s.id}
-                  lead={<span className="member-avatar" style={{ background: avatarColor(s.name) }} aria-hidden="true">{initials(s.name)}</span>}
-                  title={s.name}
-                  meta={
-                    <>
-                      {[s.role, s.interest_level ? `${INTEREST_LABEL[s.interest_level]} interest` : null, s.preferred_contact ? `Prefers ${CONTACT_METHOD_LABEL[s.preferred_contact]}` : null, (s.decisions_sent ?? 0) > 0 ? `${s.decisions_resolved ?? 0} / ${s.decisions_sent} decisions resolved` : null].filter(Boolean).join(" \u00b7 ") || "No role yet"}
-                      {s.email && <>{" \u00b7 "}{mailto ? <a className="contact-link" href={mailto}>{s.email}</a> : s.email}</>}
-                      {s.phone && <>{" \u00b7 "}{tel ? <a className="contact-link" href={tel}>{s.phone}</a> : s.phone}</>}
-                    </>
-                  }
-                  pill={s.power_level ? <span className="pill pill-navy">{INTEREST_LABEL[s.power_level]} power</span> : null}
-                  flag={waiting > 0 ? { text: `${waiting} ${waiting === 1 ? "decision" : "decisions"} waiting`, bad: true } : null}
-                  actions={
-                    <>
-                      <button className="btn-link" type="button" onClick={() => openDrawer(s)}>Details</button>
-                      <RowActionsMenu
-                        label={`More actions for ${s.name}`}
-                        items={[{ label: "Delete", danger: true, onSelect: () => removeStakeholder(s.id, s.name) }]}
-                      />
-                    </>
-                  }
+          <div className="tk-work">
+            <section className="tk-panel" aria-label="Stakeholders">
+              <div className="tk-toolbar">
+                <input
+                  className="tk-search"
+                  type="search"
+                  aria-label="Search stakeholders"
+                  placeholder="Search stakeholders"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
                 />
-              );
-            })}
-          </ul>
-        )}
-      </>
+                <div className="tk-chips">
+                  {chips.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={"tk-chip" + (chip === c.id ? " on" : "")}
+                      aria-pressed={chip === c.id}
+                      onClick={() => setChip(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="tk-seg" role="group" aria-label="View">
+                  <button type="button" className={view === "list" ? "on" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
+                  <button type="button" className={view === "grid" ? "on" : ""} aria-pressed={view === "grid"} onClick={() => setView("grid")}>Grid</button>
+                </div>
+              </div>
+
+              {view === "grid" ? (
+                <>
+                  <StakeholderGrid stakeholders={stakeholders} />
+                  <p><Link className="btn-link" to={`/app/projects/${projectId}/print/stakeholders`}>Print or save as PDF</Link></p>
+                </>
+              ) : visible.length === 0 ? (
+                <p className="tk-empty">
+                  No stakeholders match that search and filter.{" "}
+                  <button type="button" className="tk-action" onClick={() => { setQuery(""); setChip("all"); }}>
+                    Clear the search and filters
+                  </button>
+                </p>
+              ) : (
+                <ul className="tk-list">
+                  {visible.map((s) => {
+                    const mailto = mailtoHref(s.email);
+                    const tel = telHref(s.phone);
+                    const waiting = waitingOf(s);
+                    return (
+                      <li key={s.id} className={"tk-row" + (sel && s.id === sel.id ? " tk-row-selected" : "")}>
+                        <span className="member-avatar" style={{ background: avatarColor(s.name) }} aria-hidden="true">{initials(s.name)}</span>
+                        <button type="button" className="tk-row-title" onClick={() => setSelId(s.id)}>
+                          {s.name}
+                        </button>
+                        <span className="tk-row-meta">
+                          {[s.role, s.interest_level ? `${INTEREST_LABEL[s.interest_level]} interest` : null, s.preferred_contact ? `Prefers ${CONTACT_METHOD_LABEL[s.preferred_contact]}` : null, (s.decisions_sent ?? 0) > 0 ? `${s.decisions_resolved ?? 0} / ${s.decisions_sent} decisions resolved` : null].filter(Boolean).join(" · ") || "No role yet"}
+                          {s.email && <>{" · "}{mailto ? <a className="contact-link" href={mailto}>{s.email}</a> : s.email}</>}
+                          {s.phone && <>{" · "}{tel ? <a className="contact-link" href={tel}>{s.phone}</a> : s.phone}</>}
+                          {waiting > 0 && <>{" · "}{waiting} {waiting === 1 ? "decision" : "decisions"} waiting</>}
+                        </span>
+                        {s.power_level && <span className="pill pill-navy">{INTEREST_LABEL[s.power_level]} power</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="tk-foot">
+                <span>Showing {view === "grid" ? stakeholders.length : visible.length} of {stakeholders.length}</span>
+              </div>
+            </section>
+
+            {sel && (
+              <section className="tk-panel tk-detail" aria-label="Stakeholder detail">
+                <p className="tk-eyebrow">Stakeholder detail</p>
+                {titleEditing ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Name" value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} />
+                    <button type="button" className="btn btn-primary btn-small" onClick={saveTitle}>Save</button>
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setTitleEditing(false)}>Cancel</button>
+                    {fieldError && <p className="form-error">{fieldError}</p>}
+                  </div>
+                ) : (
+                  <div className="tk-field-val" style={{ marginBottom: 12 }}>
+                    <h2 className="tk-detail-title">{sel.name}</h2>
+                    <button type="button" className="tk-action" onClick={() => { setTitleDraft(sel.name); setTitleEditing(true); setFieldError(""); }}>Edit</button>
+                  </div>
+                )}
+
+                {fieldRow("Role", "role", sel.role)}
+                {fieldRow("Email", "email", sel.email, { render: (v) => { const m = mailtoHref(v); return m ? <a className="contact-link" href={m}>{v}</a> : v; } })}
+                {fieldRow("Phone", "phone", sel.phone, { render: (v) => { const t = telHref(v); return t ? <a className="contact-link" href={t}>{v}</a> : v; } })}
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Power</span>
+                  <div className="tk-field-val">
+                    <select aria-label="Power" value={sel.power_level || ""} onChange={(e) => changePower(e.target.value)}>
+                      <option value="">Not set</option>
+                      {Object.entries(INTEREST_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Interest</span>
+                  <div className="tk-field-val">
+                    <select aria-label="Interest" value={sel.interest_level || ""} onChange={(e) => changeInterest(e.target.value)}>
+                      <option value="">Not set</option>
+                      {Object.entries(INTEREST_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Prefers contact by</span>
+                  <div className="tk-field-val">
+                    <select aria-label="Preferred contact" value={sel.preferred_contact || ""} onChange={(e) => changeContact(e.target.value)}>
+                      <option value="">Not set</option>
+                      {Object.entries(CONTACT_METHOD_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                {fieldRow("Notes", "notes", sel.notes, { block: true })}
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Decisions</span>
+                  <div className="tk-field-val">
+                    {(sel.decisions_sent ?? 0) > 0
+                      ? <span className="tk-field-value">{sel.decisions_resolved ?? 0} of {sel.decisions_sent} resolved{waitingOf(sel) > 0 ? ` · ${waitingOf(sel)} waiting` : ""}</span>
+                      : <span className="tk-notset">None sent yet</span>}
+                  </div>
+                </div>
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeStakeholder(sel)}>
+                    Delete stakeholder
+                  </button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </section>
+            )}
+          </div>
+        </>
       )}
 
-      <Drawer
-        open={!!drawerStakeholder}
-        onClose={closeDrawer}
-        eyebrow="Stakeholder"
-        title={drawerStakeholder?.name || ""}
-        footer={
-          <>
-            <button className="btn btn-primary" type="button" onClick={saveDrawer}>Save</button>
-            <button className="btn btn-ghost" type="button" onClick={closeDrawer}>Cancel</button>
-          </>
-        }
-      >
-        {drawerStakeholder && (
-          <>
-            {drawerError && <p className="form-error">{drawerError}</p>}
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-5188">Name</label>
-              <input id="f-projecthome-5188" value={editName} onChange={(e) => setEditName(e.target.value)} />
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-5192">Role</label>
-              <input id="f-projecthome-5192" value={editRole} onChange={(e) => setEditRole(e.target.value)} placeholder="Sponsor, SME, vendor lead..." />
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-5196">Email</label>
-              <input id="f-projecthome-5196" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-5200">Phone</label>
-              <input id="f-projecthome-5200" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
-            </div>
-            {(mailtoHref(editEmail) || telHref(editPhone)) && (
-              <div className="contact-actions">
-                {mailtoHref(editEmail) && <a className="btn btn-ghost" href={mailtoHref(editEmail)!}>Email {editName.trim().split(" ")[0] || "them"}</a>}
-                {telHref(editPhone) && <a className="btn btn-ghost" href={telHref(editPhone)!}>Call</a>}
-              </div>
-            )}
-            <div className="drawer-field-row">
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-5211">Power (influence)</label>
-                <select id="f-projecthome-5211" value={editPower} onChange={(e) => setEditPower(e.target.value as StakeholderInterest | "")}>
-                  <option value="">Not set</option>
-                  {Object.entries(INTEREST_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </div>
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-5218">Interest level</label>
-                <select id="f-projecthome-5218" value={editInterest} onChange={(e) => setEditInterest(e.target.value as StakeholderInterest | "")}>
-                  <option value="">Not set</option>
-                  {Object.entries(INTEREST_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </div>
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-5225">Prefers to be contacted by</label>
-                <select id="f-projecthome-5225" value={editContact} onChange={(e) => setEditContact(e.target.value as StakeholderContactMethod | "")}>
-                  <option value="">Not set</option>
-                  {Object.entries(CONTACT_METHOD_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </div>
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-5233">Notes</label>
-              <textarea id="f-projecthome-5233"
-                rows={6}
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-                placeholder="What they care about, best times to reach them, anything worth remembering."
-              />
-            </div>
-            <p className="muted" style={{ fontSize: 13 }}>
-              Decisions: {drawerStakeholder.decisions_resolved ?? 0} of {drawerStakeholder.decisions_sent ?? 0} resolved.
-            </p>
-          </>
-        )}
-      </Drawer>
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>“{undo.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => setUndo(null)}>×</button>
+        </div>
+      )}
     </div>
   );
 }
-
 function DecisionsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [view, setView] = useState<"decisions" | "change_requests">("decisions");
   return (

@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v195",
+    date: "Dec 3, 2026",
+    title: "Stakeholders, rebuilt",
+    body: "The Stakeholders tab now works like Tasks and Risks: your people in one list with search and filters on the left, and the person's details in a panel on the right. Role, email, phone and notes can each be added, changed or cleared in the panel, power, interest and preferred contact save the moment you pick them, and the power / interest grid is still one click away. Deleting a stakeholder now offers Undo.",
+  },
+  {
     version: "v194",
     date: "Dec 3, 2026",
     title: "Lessons learned, rebuilt",

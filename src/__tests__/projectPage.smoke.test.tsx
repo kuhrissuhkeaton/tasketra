@@ -250,8 +250,10 @@ describe("project page smoke test", () => {
           ] }
         : undefined);
     expect(host.textContent).toContain("Sponsor Sam");
-    expect([...host.querySelectorAll("li.rg-row [data-slot=\"pill\"]")].map((t) => t.textContent)).toContain("High power");
-    const gridBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Power / interest grid")!;
+    // v195: rows are the panel template's tk-rows; the power pill is a
+    // plain .pill, and the grid is the List/Grid segmented control.
+    expect([...host.querySelectorAll(".tk-row .pill")].map((t) => t.textContent)).toContain("High power");
+    const gridBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Grid")!;
     await act(async () => { gridBtn.click(); });
     expect(host.querySelector(".sh-quad-manage_closely")!.textContent).toContain("Sponsor Sam");
     expect(host.querySelector(".sh-unplaced")!.textContent).toContain("Unset Una");

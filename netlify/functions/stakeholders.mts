@@ -105,15 +105,20 @@ export default withSentry(async (req: Request) => {
     const contactError = validateContactFields(body);
     if (contactError) return json({ error: contactError }, { status: 400 });
 
-    // The newer contact fields are set-or-clear: a value sets it, an
-    // empty value clears it, and leaving the key out changes nothing (the
-    // COALESCE pattern used for name/role/email can't express "clear").
+    // The contact fields, role and email are set-or-clear: a value sets
+    // it, an empty value clears it, and leaving the key out changes
+    // nothing (the COALESCE pattern still used for name can't express
+    // "clear"; name itself is required, so it never clears).
     const hasPhone = "phone" in body;
+    const hasRole = "role" in body;
+    const hasEmail = "email" in body;
     const hasPower = "powerLevel" in body;
     const hasInterest = "interestLevel" in body;
     const hasContact = "preferredContact" in body;
     const hasNotes = "notes" in body;
     const nextPhone: string | null = hasPhone ? (body.phone?.trim() || null) : null;
+    const nextRole: string | null = hasRole ? (body.role?.trim() || null) : null;
+    const nextEmail: string | null = hasEmail ? (body.email?.trim() || null) : null;
     const nextPower: string | null = hasPower ? (body.powerLevel || null) : null;
     const nextInterest: string | null = hasInterest ? (body.interestLevel || null) : null;
     const nextContact: string | null = hasContact ? (body.preferredContact || null) : null;
@@ -122,8 +127,8 @@ export default withSentry(async (req: Request) => {
     const [stakeholder] = await database.sql`
       UPDATE stakeholders SET
         name = COALESCE(${body.name ?? null}, name),
-        role = COALESCE(${body.role ?? null}, role),
-        email = COALESCE(${body.email ?? null}, email),
+        role = CASE WHEN ${hasRole} THEN ${nextRole} ELSE role END,
+        email = CASE WHEN ${hasEmail} THEN ${nextEmail} ELSE email END,
         phone = CASE WHEN ${hasPhone} THEN ${nextPhone} ELSE phone END,
         power_level = CASE WHEN ${hasPower} THEN ${nextPower} ELSE power_level END,
         interest_level = CASE WHEN ${hasInterest} THEN ${nextInterest} ELSE interest_level END,
@@ -134,7 +139,9 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      name: body.name, role: body.role, email: body.email,
+      name: body.name,
+      role: hasRole ? nextRole : undefined,
+      email: hasEmail ? nextEmail : undefined,
       phone: hasPhone ? nextPhone : undefined,
       power_level: hasPower ? nextPower : undefined,
       interest_level: hasInterest ? nextInterest : undefined,
