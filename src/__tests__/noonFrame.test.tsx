@@ -288,6 +288,10 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(css).toMatch(/\.risk-matrix-chip-btn\s*\{[^}]*cursor:\s*pointer/);
     expect(css).toMatch(/\.risk-matrix-chip-btn:hover\s*\{/);
     expect(css).toMatch(/\.risk-matrix-chip-btn:focus-visible\s*\{/);
+    // Kk's gate note (Dec 2, 2026): on the Projects page the All /
+    // Needs attention / On track filter pills touched the card below
+    // them — the filters row carries real bottom spacing now.
+    expect(css).toMatch(/\.pw-filters\s*\{[^}]*margin-bottom:\s*16px/);
   });
 
   it("stage rail gives the steps the full row and left-aligns its band (v186.3)", async () => {

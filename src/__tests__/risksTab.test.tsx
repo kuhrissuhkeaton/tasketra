@@ -146,7 +146,7 @@ async function mount() {
 }
 
 const rows = () => [...host.querySelectorAll(".tk-row")];
-const rowTitles = () => rows().map((r) => r.querySelector(".tk-title-btn")?.textContent);
+const rowTitles = () => rows().map((r) => r.querySelector(".tk-row-title")?.textContent);
 async function click(el: Element | null | undefined) {
   expect(el).toBeTruthy();
   await act(async () => { (el as HTMLElement).click(); });
@@ -165,7 +165,7 @@ async function typeInto(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectE
 }
 const patchBodies = () => requests.filter((r) => r.method === "PATCH" && /\/api\/risks/.test(r.url)).map((r) => r.body);
 function fieldByLabel(label: string) {
-  const el = [...host.querySelectorAll(".tk-field-label")].find((n) => n.textContent === label);
+  const el = [...host.querySelectorAll(".tk-field-lab")].find((n) => n.textContent === label);
   return el?.closest(".tk-field") as HTMLElement | null;
 }
 
@@ -189,7 +189,13 @@ describe("Risks tab (v188)", () => {
 
   it("filters the one list by chip and by search", async () => {
     await mount();
-    await click([...host.querySelectorAll(".tk-chip")].find((c) => c.textContent === "High exposure"));
+    const highChip = [...host.querySelectorAll(".tk-chip")].find((c) => c.textContent === "High exposure");
+    await click(highChip);
+    // The shared frame contract: the active chip carries the "on" class
+    // and the selected row carries tk-row-selected (v188.1 regression
+    // guard — invented class names render as raw browser boxes).
+    expect(highChip?.className).toContain("on");
+    expect(rows()[0]?.className).toContain("tk-row-selected");
     expect(rowTitles()).toEqual(["Vendor slips the launch"]);
     await click([...host.querySelectorAll(".tk-chip")].find((c) => c.textContent === "Resolved"));
     expect(rowTitles()).toEqual(["Old resolved risk"]);
@@ -202,7 +208,7 @@ describe("Risks tab (v188)", () => {
     await mount();
     const rating = fieldByLabel("Rating");
     expect(rating?.textContent).toContain("High exposure · P5 · I5 · Score 25");
-    await click(rating?.querySelector(".tk-field-action"));
+    await click(rating?.querySelector(".tk-action"));
     const selects = rating!.querySelectorAll("select");
     await typeInto(selects[0] as HTMLSelectElement, "2");
     await click([...rating!.querySelectorAll("button")].find((b) => b.textContent === "Save"));
@@ -214,13 +220,13 @@ describe("Risks tab (v188)", () => {
   it("clears mitigation and owner from the panel (explicit nulls)", async () => {
     await mount();
     const mit = fieldByLabel("Mitigation plan");
-    await click(mit?.querySelector(".tk-field-action"));
+    await click(mit?.querySelector(".tk-action"));
     await typeInto(mit!.querySelector("textarea") as HTMLTextAreaElement, "");
     await click([...mit!.querySelectorAll("button")].find((b) => b.textContent === "Save"));
     expect(patchBodies().find((b) => b.id === "r1")?.mitigation).toBeNull();
 
     const ownerField = fieldByLabel("Owner");
-    await click(ownerField?.querySelector(".tk-field-action"));
+    await click(ownerField?.querySelector(".tk-action"));
     await typeInto(ownerField!.querySelector("input") as HTMLInputElement, "");
     await click([...ownerField!.querySelectorAll("button")].find((b) => b.textContent === "Save"));
     const patches = patchBodies().filter((b) => b.id === "r1");
@@ -229,7 +235,7 @@ describe("Risks tab (v188)", () => {
 
   it("deletes with the 10-second Undo bar and restores on Undo", async () => {
     await mount();
-    await click(host.querySelector(".tk-delete-btn"));
+    await click(host.querySelector(".tk-delete"));
     expect(requests.some((r) => r.method === "DELETE" && /\/api\/risks/.test(r.url))).toBe(true);
     const bar = host.querySelector(".tk-undo");
     expect(bar?.textContent).toContain("Vendor slips the launch");
@@ -240,12 +246,12 @@ describe("Risks tab (v188)", () => {
 
   it("matrix chips are buttons that open the risk in the panel", async () => {
     await mount();
-    await click([...host.querySelectorAll(".tk-seg-btn")].find((b) => b.textContent === "Matrix"));
+    await click([...host.querySelectorAll(".tk-seg button")].find((b) => b.textContent === "Matrix"));
     const chipBtn = [...host.querySelectorAll("button.risk-matrix-chip-btn")]
       .find((c) => c.getAttribute("title") === "Permit office backlog");
     expect(chipBtn).toBeTruthy();
     await click(chipBtn);
-    expect(fieldByLabel("Title")?.textContent).toContain("Permit office backlog");
+    expect(host.querySelector(".tk-detail-title")?.textContent).toContain("Permit office backlog");
     expect(fieldByLabel("Rating")?.textContent).toContain("P High · I Medium");
   });
 });

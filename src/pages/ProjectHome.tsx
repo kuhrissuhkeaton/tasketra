@@ -2619,6 +2619,19 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
     load();
   }
 
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+      </div>
+    );
+  }
+
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   const selExposure = sel ? riskExposureFor(sel) : null;
@@ -2671,7 +2684,7 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
   return (
     <div>
       <p className="tk-eyebrow">{projectName} · Track · Risks</p>
-      <h2 className="tk-headline">{headline}</h2>
+      <h1 className="tk-headline">{headline}</h1>
       {subLine && <p className="tk-sub">{subLine}</p>}
       <div style={{ margin: "10px 0 16px" }}>
         <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
@@ -2730,23 +2743,25 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                 onChange={(e) => setQuery(e.target.value)}
               />
               <div className="tk-chips" role="group" aria-label="Filter risks">
-                <button type="button" className={chip === "all" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("all")}>All</button>
-                <button type="button" className={chip === "high" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("high")}>High exposure</button>
-                <button type="button" className={chip === "need" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("need")}>Needs a look</button>
-                <button type="button" className={chip === "resolved" ? "tk-chip tk-chip-on" : "tk-chip"} onClick={() => setChip("resolved")}>Resolved</button>
+                {([["all", "All"], ["high", "High exposure"], ["need", "Needs a look"], ["resolved", "Resolved"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
+                ))}
               </div>
-              <div className="tk-seg" role="group" aria-label="View" style={{ marginLeft: "auto" }}>
-                <button type="button" className={view === "list" ? "tk-seg-btn tk-seg-on" : "tk-seg-btn"} onClick={() => setView("list")}>List</button>
-                <button type="button" className={view === "board" ? "tk-seg-btn tk-seg-on" : "tk-seg-btn"} onClick={() => setView("board")}>Board</button>
-                <button type="button" className={view === "matrix" ? "tk-seg-btn tk-seg-on" : "tk-seg-btn"} onClick={() => setView("matrix")}>Matrix</button>
+              <div className="tk-seg" role="group" aria-label="View">
+                {([["list", "List"], ["board", "Board"], ["matrix", "Matrix"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={view === key ? "on" : ""} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>
+                ))}
               </div>
             </div>
 
             {view === "list" && (
               visibleRisks.length === 0 ? (
-                <p className="tk-empty-note">No risks match. Clear the search or pick another filter.</p>
+                <p className="tk-empty">
+                  No risks match.{" "}
+                  <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+                </p>
               ) : (
-                <ul className="tk-rows">
+                <ul className="tk-list">
                   {visibleRisks.map((r) => {
                     const exposure = riskExposureFor(r);
                     const score = riskScore(r);
@@ -2754,10 +2769,10 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                       <li
                         key={r.id}
                         ref={(el) => { setRowRef(r.id, el); }}
-                        className={sel?.id === r.id ? "tk-row tk-row-sel" : "tk-row"}
+                        className={`tk-row${sel?.id === r.id ? " tk-row-selected" : ""}`}
                       >
                         <div className="tk-row-main">
-                          <button type="button" className="tk-title-btn" onClick={() => setSelId(r.id)}>{r.title}</button>
+                          <button type="button" className="tk-row-title" aria-current={sel?.id === r.id || undefined} onClick={() => setSelId(r.id)}>{r.title}</button>
                           <div className="tk-row-meta">
                             {r.owner_name || "No owner"} · {RISK_STATUS_LABEL[r.status]}
                             {r.mitigation ? ` · ${r.mitigation}` : ""}
@@ -2843,8 +2858,8 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
 
             {view !== "matrix" && (
               <div className="tk-foot">
-                <label className="rg-sort">
-                  <span>Sort by</span>
+                <label className="tk-sort">
+                  Sorted by
                   <select aria-label="Sort risks by" value={riskSort} onChange={(e) => changeRiskSort(e.target.value)}>
                     {(Object.keys(RISK_SORT_LABEL) as RiskSort[]).map((k) => (
                       <option key={k} value={k}>{RISK_SORT_LABEL[k]}</option>
@@ -2855,196 +2870,178 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
             )}
           </section>
 
-          {sel && selExposure && (
-            <aside className="tk-panel tk-detail" aria-label="Risk details">
-              <div className="tk-panel-head">
-                <h3>Risk details</h3>
-                <span>{RISK_STATUS_LABEL[sel.status]}</span>
-              </div>
-
-              <div className="tk-field">
-                <span className="tk-field-label" id="rk-title-label">Title</span>
+          <section className="tk-panel tk-detail" aria-label="Risk detail">
+            <p className="tk-eyebrow">Risk detail</p>
+            {!sel ? (
+              <p className="tk-empty">Pick a risk and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+            ) : (
+              <>
                 {editField === "title" ? (
-                  <span className="tk-field-edit">
-                    <input aria-labelledby="rk-title-label" value={dTitle} onChange={(e) => setDTitle(e.target.value)} />
-                    <button type="button" className="btn btn-primary" onClick={() => saveField("title")} disabled={!dTitle.trim()}>Save</button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
-                  </span>
+                  <div className="tk-title-edit">
+                    <input aria-label="Risk title" value={dTitle} onChange={(e) => setDTitle(e.target.value)} autoFocus />
+                    <button className="btn btn-primary btn-small" type="button" disabled={!dTitle.trim()} onClick={() => saveField("title")}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                  </div>
                 ) : (
-                  <>
-                    <span className="tk-field-value">{sel.title}</span>
-                    <button type="button" className="tk-field-action" onClick={() => beginEdit("title")}>Edit</button>
-                  </>
+                  <h2 className="tk-detail-title">
+                    {sel.title}{" "}
+                    <button type="button" className="tk-action" onClick={() => beginEdit("title")}>Edit</button>
+                  </h2>
                 )}
-              </div>
 
-              <div className="tk-field">
-                <span className="tk-field-label" id="rk-status-label">Status</span>
-                {statusEditing ? (
-                  <span className="tk-field-edit">
-                    <select
-                      aria-labelledby="rk-status-label"
-                      value={sel.status}
-                      onChange={async (e) => { await setStatus(sel.id, e.target.value as Risk["status"]); setStatusEditing(false); }}
-                    >
+                {fieldRow(
+                  "Status",
+                  RISK_STATUS_LABEL[sel.status],
+                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  statusEditing && (
+                    <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Risk["status"]); setStatusEditing(false); }}>
                       {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
                         <option key={value} value={value}>{label}</option>
                       ))}
                     </select>
-                  </span>
-                ) : (
-                  <>
-                    <span className="tk-field-value">{RISK_STATUS_LABEL[sel.status]}</span>
-                    <button type="button" className="tk-field-action" onClick={() => setStatusEditing(true)}>Change</button>
-                  </>
+                  ),
                 )}
-              </div>
 
-              <div className="tk-field">
-                <span className="tk-field-label" id="rk-rating-label">Rating</span>
-                {editField === "rating" ? (
-                  <span className="tk-field-edit" style={{ flexWrap: "wrap" }}>
-                    <select aria-label="Probability" value={dProb} onChange={(e) => setDProb(e.target.value)}>
-                      <option value="">Not scored</option>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>{n} · {SCORE_LABEL[n]} probability</option>
-                      ))}
-                    </select>
-                    <select aria-label="Impact" value={dImp} onChange={(e) => setDImp(e.target.value)}>
-                      <option value="">Not scored</option>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>{n} · {SCORE_LABEL[n]} impact</option>
-                      ))}
-                    </select>
-                    <button type="button" className="btn btn-primary" onClick={() => saveField("rating")}>Save</button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
-                    {sel.probability_score == null && (
-                      <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }}>
-                        This risk still carries its earlier rating: {LEVEL_LABEL[sel.probability]} probability,{" "}
-                        {LEVEL_LABEL[sel.impact]} impact. Picking 1-5 scores re-rates it; leaving both
-                        unscored keeps that rating.
-                      </span>
-                    )}
-                  </span>
-                ) : (
-                  <>
-                    <span className="tk-field-value">
+                {fieldRow(
+                  "Rating",
+                  selExposure ? (
+                    <>
                       {LEVEL_LABEL[selExposure]} exposure
                       {selScore !== null
                         ? ` · P${sel.probability_score} · I${sel.impact_score} · Score ${selScore}`
                         : ` · P ${LEVEL_LABEL[sel.probability]} · I ${LEVEL_LABEL[sel.impact]}`}
-                    </span>
-                    <button type="button" className="tk-field-action" onClick={() => beginEdit("rating")}>Change</button>
-                  </>
+                    </>
+                  ) : "",
+                  <button type="button" className="tk-action" onClick={() => beginEdit("rating")}>Change</button>,
+                  editField === "rating" && (
+                    <>
+                      <span className="tk-field-edit">
+                        <select aria-label="Probability" value={dProb} onChange={(e) => setDProb(e.target.value)}>
+                          <option value="">Not scored</option>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <option key={n} value={n}>{n} · {SCORE_LABEL[n]} probability</option>
+                          ))}
+                        </select>
+                        <select aria-label="Impact" value={dImp} onChange={(e) => setDImp(e.target.value)}>
+                          <option value="">Not scored</option>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <option key={n} value={n}>{n} · {SCORE_LABEL[n]} impact</option>
+                          ))}
+                        </select>
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField("rating")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
+                      {sel.probability_score == null && (
+                        <p className="tk-note">
+                          This risk still carries its earlier rating: {LEVEL_LABEL[sel.probability]} probability,{" "}
+                          {LEVEL_LABEL[sel.impact]} impact. Picking 1-5 scores re-rates it; leaving both
+                          unscored keeps that rating.
+                        </p>
+                      )}
+                    </>
+                  ),
                 )}
-              </div>
 
-              <div className="tk-field">
-                <span className="tk-field-label" id="rk-mitigation-label">Mitigation plan</span>
-                {editField === "mitigation" ? (
-                  <span className="tk-field-edit">
-                    <textarea aria-labelledby="rk-mitigation-label" rows={3} value={dMit} onChange={(e) => setDMit(e.target.value)} />
-                    <button type="button" className="btn btn-primary" onClick={() => saveField("mitigation")}>Save</button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
-                  </span>
-                ) : (
-                  <>
-                    <span className={sel.mitigation ? "tk-field-value" : "tk-field-value tk-value-empty"}>
-                      {sel.mitigation || "No mitigation written"}
+                {fieldRow(
+                  "Mitigation plan",
+                  sel.mitigation ? sel.mitigation : <span className="tk-notset">No mitigation written</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("mitigation")}>{sel.mitigation ? "Edit" : "Add"}</button>,
+                  editField === "mitigation" && (
+                    <span className="tk-field-edit tk-field-edit-block">
+                      <textarea aria-label="Mitigation plan" rows={3} value={dMit} onChange={(e) => setDMit(e.target.value)} />
+                      <span className="tk-field-edit">
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField("mitigation")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
                     </span>
-                    <button type="button" className="tk-field-action" onClick={() => beginEdit("mitigation")}>{sel.mitigation ? "Edit" : "Add"}</button>
-                  </>
+                  ),
                 )}
-              </div>
 
-              <div className="tk-field">
-                <span className="tk-field-label" id="rk-owner-label">Owner</span>
-                {editField === "owner" ? (
-                  <span className="tk-field-edit">
-                    <input aria-labelledby="rk-owner-label" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
-                    <button type="button" className="btn btn-primary" onClick={() => saveField("owner")}>Save</button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
-                  </span>
-                ) : (
-                  <>
-                    <span className={sel.owner_name ? "tk-field-value" : "tk-field-value tk-value-empty"}>
-                      {sel.owner_name || "No owner"}
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("owner")}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  editField === "owner" && (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField("owner")}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
                     </span>
-                    <button type="button" className="tk-field-action" onClick={() => beginEdit("owner")}>{sel.owner_name ? "Change" : "Assign"}</button>
-                  </>
+                  ),
                 )}
-              </div>
 
-              <div className="tk-field">
-                <span className="tk-field-label" id="rk-desc-label">Description</span>
-                {editField === "description" ? (
-                  <span className="tk-field-edit">
-                    <textarea aria-labelledby="rk-desc-label" rows={4} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
-                    <button type="button" className="btn btn-primary" onClick={() => saveField("description")}>Save</button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setEditField(null)}>Cancel</button>
-                  </span>
-                ) : (
-                  <>
-                    <span className={sel.description ? "tk-field-value" : "tk-field-value tk-value-empty"}>
-                      {sel.description || "No description"}
+                {fieldRow(
+                  "Description",
+                  sel.description ? sel.description : <span className="tk-notset">No description</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("description")}>{sel.description ? "Edit" : "Add"}</button>,
+                  editField === "description" && (
+                    <span className="tk-field-edit tk-field-edit-block">
+                      <textarea aria-label="Description" rows={4} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
+                      <span className="tk-field-edit">
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField("description")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
                     </span>
-                    <button type="button" className="tk-field-action" onClick={() => beginEdit("description")}>{sel.description ? "Edit" : "Add"}</button>
-                  </>
+                  ),
                 )}
-              </div>
 
-              <div className="tk-field">
-                <span className="tk-field-label">Blocks tasks</span>
-                <span className="tk-field-value">
-                  {selLinks.length === 0 ? (
-                    <span className="tk-value-empty">Not linked to any task yet.</span>
-                  ) : (
-                    <span className="link-chip-list">
-                      {selLinks.map((l) => (
-                        <span key={l.id} className="link-chip">
-                          <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.task_id)}>
-                            <span>{l.task_title}</span>
-                          </button>
-                          <button className="link-chip-remove" type="button" onClick={() => removeTaskLink(l.id)} title="Unlink" aria-label="Unlink">&times;</button>
+                {fieldRow(
+                  "Blocks tasks",
+                  selLinks.length === 0
+                    ? <span className="tk-notset">Not linked to any task yet</span>
+                    : `${selLinks.length} linked task${selLinks.length === 1 ? "" : "s"}`,
+                  null,
+                  (selLinks.length > 0 || selUnlinked.length > 0) && (
+                    <>
+                      {selLinks.length > 0 && (
+                        <div className="link-chip-list">
+                          {selLinks.map((l) => (
+                            <div key={l.id} className="link-chip">
+                              <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.task_id)}>
+                                <span>{l.task_title}</span>
+                              </button>
+                              <button className="link-chip-remove" type="button" onClick={() => removeTaskLink(l.id)} title="Unlink" aria-label="Unlink">&times;</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {selUnlinked.length > 0 && (
+                        <span className="link-add-row">
+                          <select aria-label="Task to link" value={linkTaskId} onChange={(e) => setLinkTaskId(e.target.value)}>
+                            <option value="">Link a task...</option>
+                            {selUnlinked.map((t) => (
+                              <option key={t.id} value={t.id}>{t.title}</option>
+                            ))}
+                          </select>
+                          <button className="btn btn-ghost btn-small" type="button" onClick={addTaskLink} disabled={!linkTaskId}>Link</button>
                         </span>
-                      ))}
-                    </span>
-                  )}
-                  {selUnlinked.length > 0 && (
-                    <span className="link-add-row" style={{ marginTop: 8 }}>
-                      <select aria-label="Task to link" value={linkTaskId} onChange={(e) => setLinkTaskId(e.target.value)}>
-                        <option value="">Link a task...</option>
-                        {selUnlinked.map((t) => (
-                          <option key={t.id} value={t.id}>{t.title}</option>
-                        ))}
-                      </select>
-                      <button className="btn btn-ghost" type="button" onClick={addTaskLink} disabled={!linkTaskId}>Link</button>
-                    </span>
-                  )}
-                </span>
-              </div>
+                      )}
+                    </>
+                  ),
+                )}
 
-              {sel.status !== "resolved" && (
-                <div className="tk-field">
-                  <span className="tk-field-label">Turn into an issue</span>
-                  <span className="tk-field-value">If this risk has happened, turn it into an issue with the same details. The risk is marked resolved.</span>
-                  <button type="button" className="tk-field-action" onClick={() => promoteToIssue(sel)}>Turn into an issue</button>
+                {sel.status !== "resolved" && fieldRow(
+                  "Turn into an issue",
+                  "If this risk has happened, turn it into an issue with the same details. The risk is marked resolved.",
+                  <button type="button" className="tk-action" onClick={() => promoteToIssue(sel)}>Turn into an issue</button>,
+                  null,
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeRisk(sel)}>Delete risk</button>
+                  <span>Goes to Trash · restorable</span>
                 </div>
-              )}
-
-              <div className="tk-danger-row">
-                <span>Deleting moves this risk to Trash, where it can be restored.</span>
-                <button type="button" className="tk-delete-btn" onClick={() => removeRisk(sel)}>Delete risk</button>
-              </div>
-            </aside>
-          )}
+              </>
+            )}
+          </section>
         </div>
       )}
 
       {undo && (
         <div className="tk-undo" role="status">
-          <span>Deleted “{undo.label}”.</span>
+          <span>“{undo.label}” is in Trash.</span>
           <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndo(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
         </div>
       )}
     </div>
