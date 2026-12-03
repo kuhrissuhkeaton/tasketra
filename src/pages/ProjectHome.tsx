@@ -441,7 +441,7 @@ export default function ProjectHome() {
           />
         )}
         {tab === "okrs" && <OkrsTab projectId={id} />}
-        {tab === "issues" && <IssuesTab projectId={id} highlightId={tab === "issues" ? highlightId : null} />}
+        {tab === "issues" && <IssuesTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "issues" ? highlightId : null} />}
         {tab === "risks" && <RisksTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "risks" ? highlightId : null} />}
         {tab === "assumptions" && <AssumptionsTab projectId={id} />}
         {tab === "dependencies" && <DependenciesTab projectId={id} />}
@@ -1961,8 +1961,7 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
   );
 }
 
-function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?: string | null }) {
-  const confirmDialog = useConfirm();
+function IssuesTab({ projectId, projectName, highlightId }: { projectId: string; projectName: string; highlightId?: string | null }) {
   const issueTitleRef = useRef<HTMLInputElement>(null);
   const { setRowRef, jumpTo } = useRowHighlight();
   const [, setLocalParams] = useSearchParams();
@@ -1976,15 +1975,24 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
   const [newStatus, setNewStatus] = useState<Issue["status"]>("open");
   const [view, setView] = useState<"list" | "board">("list");
   const [dragOverStatus, setDragOverStatus] = useState<Issue["status"] | null>(null);
-  const [drawerIssueId, setDrawerIssueId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editSeverity, setEditSeverity] = useState<Issue["severity"]>("medium");
-  const [editOwner, setEditOwner] = useState("");
-  const [editResolution, setEditResolution] = useState("");
-  const [linkTaskId, setLinkTaskId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // v190 (Phase 5): the panel-template state -- search + chips over one
+  // list, the selected issue in the detail panel, per-field editors, and
+  // delete with the 10-second Undo.
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | Issue["status"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<null | "title" | "description" | "owner" | "resolution">(null);
+  const [statusEditing, setStatusEditing] = useState(false);
+  const [severityEditing, setSeverityEditing] = useState(false);
+  const [dTitle, setDTitle] = useState("");
+  const [dDesc, setDDesc] = useState("");
+  const [dOwner, setDOwner] = useState("");
+  const [dResolution, setDResolution] = useState("");
+  const [linkTaskId, setLinkTaskId] = useState("");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const [{ issues }, { tasks }, { issueLinks }] = await Promise.all([
@@ -2007,9 +2015,11 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
     if (!highlightId || loading) return;
     const match = issues.find((i) => i.id === highlightId);
     if (!match) return;
+    setSelId(match.id);
+    setChip("all");
+    setQuery("");
     if (view !== "list") setView("list");
-    openDrawer(match);
-    jumpTo(highlightId);
+    requestAnimationFrame(() => jumpTo(highlightId));
     setLocalParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete("highlight");
@@ -2040,6 +2050,11 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
     load();
   }
 
+  async function changeSeverity(issueId: string, next: Issue["severity"]) {
+    await api.updateIssue(issueId, { severity: next });
+    load();
+  }
+
   function onDropOnColumn(e: React.DragEvent, status: Issue["status"]) {
     e.preventDefault();
     setDragOverStatus(null);
@@ -2047,44 +2062,74 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
     if (issueId) setStatus(issueId, status);
   }
 
-  function openDrawer(i: Issue) {
-    setDrawerIssueId(i.id);
-    setEditTitle(i.title);
-    setEditDescription(i.description || "");
-    setEditSeverity(i.severity);
-    setEditOwner(i.owner_name || "");
-    setEditResolution(i.resolution || "");
-    setLinkTaskId("");
+  // v190: per-field saves from the panel. Description, owner, and
+  // resolution clear with an explicit null (issues.mts is set-or-clear
+  // for all three as of v190).
+  function beginEdit(field: NonNullable<typeof editField>, i: Issue) {
+    if (field === "title") setDTitle(i.title);
+    if (field === "description") setDDesc(i.description || "");
+    if (field === "owner") setDOwner(i.owner_name || "");
+    if (field === "resolution") setDResolution(i.resolution || "");
+    setEditField(editField === field ? null : field);
   }
 
-  function closeDrawer() {
-    setDrawerIssueId(null);
+  async function saveField(i: Issue, field: NonNullable<typeof editField>) {
+    try {
+      if (field === "title") {
+        if (!dTitle.trim()) return;
+        await api.updateIssue(i.id, { title: dTitle.trim() });
+      } else if (field === "description") {
+        await api.updateIssue(i.id, { description: dDesc.trim() || null });
+      } else if (field === "owner") {
+        await api.updateIssue(i.id, { owner_name: dOwner.trim() || null });
+      } else if (field === "resolution") {
+        await api.updateIssue(i.id, { resolution: dResolution.trim() || null });
+      }
+      setEditField(null);
+      announce("Issue updated.");
+      noteProjectChanged(projectId);
+      load();
+    } catch {
+      setError("Could not save that change. Try again.");
+    }
   }
 
-  async function saveDrawer() {
-    if (!drawerIssueId || !editTitle.trim()) return;
-    await api.updateIssue(drawerIssueId, {
-      title: editTitle.trim(), description: editDescription || undefined,
-      severity: editSeverity, owner_name: editOwner || undefined,
-      // Wave 2 (M5 rider): an emptied resolution clears it (explicit null).
-      resolution: editResolution || null,
-    } as any);
-    closeDrawer();
-    load();
-  }
-
-  async function removeIssue(id: string, label: string) {
-    if (!(await confirmDialog(`Delete issue "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteIssue(id);
+  // v190: delete is immediate, with the 10-second Undo (the app-wide
+  // standard from Phase 4).
+  async function removeIssue(i: Issue) {
+    try {
+      await api.deleteIssue(i.id);
+    } catch {
+      setError("Could not delete that issue. Try again.");
+      return;
+    }
+    setIssues((cur) => cur.filter((x) => x.id !== i.id));
+    if (selId === i.id) setSelId(null);
+    setUndo({ id: i.id, label: i.title });
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
     announce("Deleted.");
-    load();
+  }
+
+  async function undoDelete() {
+    if (!undo) return;
+    const target = undo;
+    setUndo(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    try {
+      await api.restoreIssue(target.id);
+      announce("Restored.");
+      load();
+    } catch {
+      setError("Could not restore that issue. It is still in Trash.");
+    }
   }
 
   // "Blocks tasks" -- the task(s) this issue is preventing progress on,
-  // set from this drawer and reflected read-only in the task's own drawer.
-  async function addTaskLink() {
-    if (!drawerIssueId || !linkTaskId) return;
-    await api.linkRaidToTask(projectId, "issue", drawerIssueId, linkTaskId);
+  // set from this panel and reflected read-only in the task's own panel.
+  async function addTaskLink(issueId: string) {
+    if (!linkTaskId) return;
+    await api.linkRaidToTask(projectId, "issue", issueId, linkTaskId);
     setLinkTaskId("");
     load();
   }
@@ -2098,16 +2143,45 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
     setLocalParams({ tab: "tasks", highlight: taskId });
   }
 
-  const drawerIssue = drawerIssueId ? issues.find((i) => i.id === drawerIssueId) || null : null;
-  const linkedTasksForDrawer = drawerIssueId ? issueLinks.filter((l) => l.issue_id === drawerIssueId) : [];
-  const unlinkedTasksForDrawer = drawerIssueId
-    ? tasks.filter((t) => !linkedTasksForDrawer.some((l) => l.task_id === t.id))
-    : [];
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+      </div>
+    );
+  }
+
+  const openIssues = issues.filter((i) => i.status !== "resolved");
+  const highCritOpen = issues.filter((i) => i.status !== "resolved" && (i.severity === "high" || i.severity === "critical"));
+  const resolvedIssues = issues.filter((i) => i.status === "resolved");
+  const q = query.trim().toLowerCase();
+  const visibleIssues = issues.filter((i) =>
+    (chip === "all" || i.status === chip) &&
+    (!q || i.title.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q) || (i.owner_name || "").toLowerCase().includes(q))
+  );
+  const sel = issues.find((i) => i.id === selId) ?? visibleIssues[0] ?? null;
+  const selLinks = sel ? issueLinks.filter((l) => l.issue_id === sel.id) : [];
+  const selUnlinked = sel ? tasks.filter((t) => !selLinks.some((l) => l.task_id === t.id)) : [];
+
+  const headline = `${issues.length} issue${issues.length === 1 ? "" : "s"}${openIssues.length > 0 ? `, ${openIssues.length} open` : ""}`;
+  const subParts: string[] = [];
+  if (openIssues.length > 0) subParts.push(`${openIssues.length} still open`);
+  if (highCritOpen.length > 0) subParts.push(`${highCritOpen.length} high or critical`);
+  if (resolvedIssues.length > 0) subParts.push(`${resolvedIssues.length} resolved`);
+  if (issues.length > 0 && openIssues.length === 0) subParts.push("all resolved");
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
-    <div>
+    <section className="tk-panel">
+      <p className="tk-eyebrow">{projectName} · Track · Issues</p>
+      <h1 className="tk-headline">{headline}</h1>
+      {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
       <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
         Problems that are already happening and need someone to sort them out. Log them here so they
         get an owner and a status, not just a mention in a meeting.
@@ -2115,230 +2189,297 @@ function IssuesTab({ projectId, highlightId }: { projectId: string; highlightId?
       <HowItWorks label="How issues work" article="issues">
         An issue is a problem that is already here, unlike a risk, which might happen. When a risk turns real, promote it from the Risks register and it lands here with its history attached.
       </HowItWorks>
-      <QuickAddForm
-        storageKey="issues"
-        hasRows={issues.length > 0}
-        startExpanded={false}
-        onSubmit={addIssue}
-        quick={
-          <>
-            <label htmlFor="f-projecthome-1595" className="sr-only">Issue</label>
-            <input id="f-projecthome-1595" ref={issueTitleRef} className="quick-add-title" aria-required="true" placeholder="What's the issue?" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <select aria-label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value as Issue["severity"])}>
-              {Object.entries(SEVERITY_LABEL).map(([value, label]) => (
-                <option key={value} value={value}>{label} severity</option>
-              ))}
-            </select>
-            <button className="btn btn-primary">Log issue</button>
-          </>
-        }
-        more={
-          <>
-            <label htmlFor="f-projecthome-1597">Description (optional)</label>
-            <textarea id="f-projecthome-1597" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
-            <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-              <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
-              <select value={newStatus} onChange={(e) => setNewStatus(e.target.value as Issue["status"])} title="Status" aria-label="Status">
-                {Object.entries(ISSUE_STATUS_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </div>
-          </>
-        }
-      />
-      {error && <p className="form-error">{error}</p>}
 
-      <div className="view-toggle">
-        <button
-          className={view === "list" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("list")}
-        >
-          List
-        </button>
-        <button
-          className={view === "board" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("board")}
-        >
-          Board
-        </button>
-      </div>
+      {issues.length > 0 && (
+        <StatCards>
+          <StatCard label="Open" value={String(issues.filter((i) => i.status !== "resolved").length)} />
+          <StatCard label="High or critical" value={String(issues.filter((i) => i.status !== "resolved" && (i.severity === "high" || i.severity === "critical")).length)} tone={issues.some((i) => i.status !== "resolved" && (i.severity === "high" || i.severity === "critical")) ? "bad" : undefined} />
+          <StatCard label="Resolved" value={String(issues.filter((i) => i.status === "resolved").length)} />
+        </StatCards>
+      )}
 
-      {view === "board" ? (
-        <div className="kanban-board">
-          {(Object.keys(ISSUE_STATUS_LABEL) as Issue["status"][]).map((status) => (
-            <div
-              key={status}
-              className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
-              onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
-              onDragLeave={() => setDragOverStatus(null)}
-              onDrop={(e) => onDropOnColumn(e, status)}
-            >
-              <div className="kanban-column-head">
-                {ISSUE_STATUS_LABEL[status]}
-                <span className="kanban-column-count">{issues.filter((i) => i.status === status).length}</span>
-              </div>
-              {issues.filter((i) => i.status === status).map((i) => (
-                <div
-                  key={i.id}
-                  className="kanban-card"
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", i.id)}
-                >
-                  <span className={`pill ${SEVERITY_PILL[i.severity]}`} style={{ marginBottom: 6, display: "inline-block" }}>
-                    {SEVERITY_LABEL[i.severity]}
-                  </span>
-                  <div>{i.title}</div>
-                  <div className="muted">{i.owner_name || "unassigned"}</div>
-                </div>
-              ))}
-              {issues.filter((i) => i.status === status).length === 0 && (
-                <div className="muted kanban-empty">Drop issues here</div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-      <>
-      <StatCards>
-        <StatCard label="Open" value={String(issues.filter((i) => i.status !== "resolved").length)} />
-        <StatCard label="High or critical" value={String(issues.filter((i) => i.status !== "resolved" && (i.severity === "high" || i.severity === "critical")).length)} tone={issues.some((i) => i.status !== "resolved" && (i.severity === "high" || i.severity === "critical")) ? "bad" : undefined} />
-        <StatCard label="Resolved" value={String(issues.filter((i) => i.status === "resolved").length)} />
-      </StatCards>
-      {issues.length === 0 ? (
-        <TeachEmpty title="No issues logged yet" body="Log one when something goes wrong or gets in the way. An issue is a problem that is already here; a risk that has not happened yet belongs in Risks." actionLabel="Log an issue" onAction={() => { issueTitleRef.current?.scrollIntoView({ block: "center" }); issueTitleRef.current?.focus(); }} article="issues" />
-      ) : (
-        <ul className="rg-list" aria-label="Issues">
-          {issues.map((i) => {
-            const blocks = issueLinks.filter((l) => l.issue_id === i.id).length;
-            return (
-              <RegisterRow
-                key={i.id}
-                rowRef={(el) => setRowRef(i.id, el)}
-                title={<button type="button" className="row-title-btn" onClick={() => openDrawer(i)}>{i.title}</button>}
-                meta={<>{i.owner_name || "No owner"}{i.status === "resolved" && i.resolution ? ` \u00b7 Resolved: ${i.resolution}` : ""}</>}
-                pill={<span className={`pill ${SEVERITY_PILL[i.severity]}`}>{SEVERITY_LABEL[i.severity]}</span>}
-                flag={blocks > 0 ? { text: `Blocks ${blocks} ${blocks === 1 ? "task" : "tasks"}`, bad: i.status !== "resolved" } : null}
-                date={fmtMoment(i.created_at, null, { dayOnly: true })}
-                dateLabel="Logged"
-                control={
-                  <select aria-label="Status"
-                    className={`status-select status-select-${i.status}`}
-                    value={i.status}
-                    onChange={(e) => setStatus(i.id, e.target.value as Issue["status"])}
-                  >
+<QuickAddForm
+            storageKey="issues"
+            hasRows={issues.length > 0}
+            startExpanded={false}
+            onSubmit={addIssue}
+            quick={
+              <>
+                <label htmlFor="f-projecthome-1595" className="sr-only">Issue</label>
+                <input id="f-projecthome-1595" ref={issueTitleRef} className="quick-add-title" aria-required="true" placeholder="What's the issue?" value={title} onChange={(e) => setTitle(e.target.value)} />
+                <select aria-label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value as Issue["severity"])}>
+                  {Object.entries(SEVERITY_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>{label} severity</option>
+                  ))}
+                </select>
+                <button className="btn btn-primary">Log issue</button>
+              </>
+            }
+            more={
+              <>
+                <label htmlFor="f-projecthome-1597">Description (optional)</label>
+                <textarea id="f-projecthome-1597" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
+                <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
+                  <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
+                  <select value={newStatus} onChange={(e) => setNewStatus(e.target.value as Issue["status"])} title="Status" aria-label="Status">
                     {Object.entries(ISSUE_STATUS_LABEL).map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
                     ))}
                   </select>
-                }
-                actions={
-                  <>
-                    <button className="btn-link" type="button" onClick={() => openDrawer(i)}>Details</button>
-                    <RowActionsMenu
-                      label={`More actions for ${i.title}`}
-                      items={[{ label: "Delete", danger: true, onSelect: () => removeIssue(i.id, i.title) }]}
-                    />
-                  </>
-                }
+                </div>
+              </>
+            }
+          />
+      {error && <p className="form-error">{error}</p>}
+
+      {issues.length === 0 ? (
+        <>
+          <TeachEmpty title="No issues logged yet" body="Log one when something goes wrong or gets in the way. An issue is a problem that is already here; a risk that has not happened yet belongs in Risks." actionLabel="Log an issue" onAction={() => { issueTitleRef.current?.scrollIntoView({ block: "center" }); issueTitleRef.current?.focus(); }} article="issues" />
+        </>
+      ) : (
+        <div className="tk-work">
+          <section className="tk-panel" aria-label="Issues">
+            <div className="tk-toolbar">
+              <input
+                className="tk-search"
+                type="search"
+                placeholder="Search issues"
+                aria-label="Search issues"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
-            );
-          })}
-        </ul>
-      )}
-      </>
-      )}
-
-      <Drawer
-        open={!!drawerIssue}
-        onClose={closeDrawer}
-        eyebrow="Issue"
-        title={drawerIssue?.title || ""}
-        footer={
-          <>
-            <button className="btn btn-primary" type="button" onClick={saveDrawer}>Save</button>
-            <button className="btn btn-ghost" type="button" onClick={closeDrawer}>Cancel</button>
-          </>
-        }
-      >
-        {drawerIssue && (
-          <>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-1722">Title</label>
-              <input id="f-projecthome-1722" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-1726">Description</label>
-              <textarea id="f-projecthome-1726" rows={4} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
-            </div>
-            <div className="drawer-field-row">
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-1731">Severity</label>
-                <select id="f-projecthome-1731" value={editSeverity} onChange={(e) => setEditSeverity(e.target.value as Issue["severity"])}>
-                  {Object.entries(SEVERITY_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="drawer-field">
-                <label htmlFor="f-projecthome-1739">Owner</label>
-                <input id="f-projecthome-1739" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} placeholder="Unassigned" />
-              </div>
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-1744">Status</label>
-              <select id="f-projecthome-1744"
-                className={`status-select status-select-${drawerIssue.status}`}
-                value={drawerIssue.status}
-                onChange={(e) => setStatus(drawerIssue.id, e.target.value as Issue["status"])}
-              >
-                {Object.entries(ISSUE_STATUS_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+              <div className="tk-chips" role="group" aria-label="Filter issues">
+                {([["all", "All"], ["open", "Open"], ["in_progress", "In progress"], ["resolved", "Resolved"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
                 ))}
-              </select>
-            </div>
-            <div className="drawer-field">
-              <label htmlFor="f-projecthome-1756">Resolution</label>
-              <textarea id="f-projecthome-1756" rows={2} value={editResolution} onChange={(e) => setEditResolution(e.target.value)} placeholder="How was this resolved?" />
+              </div>
+              <div className="tk-seg" role="group" aria-label="View">
+                {([["list", "List"], ["board", "Board"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={view === key ? "on" : ""} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>
+                ))}
+              </div>
             </div>
 
-            <div className="drawer-section">
-              <h4>Blocks tasks</h4>
-              {linkedTasksForDrawer.length === 0 ? (
-                <p className="muted" style={{ fontSize: 13 }}>Not linked to any task yet.</p>
-              ) : (
-                <div className="link-chip-list">
-                  {linkedTasksForDrawer.map((l) => (
-                    <div key={l.id} className="link-chip">
-                      <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.task_id)}>
-                        <span>{l.task_title}</span>
-                      </button>
-                      <button className="link-chip-remove" type="button" onClick={() => removeTaskLink(l.id)} title="Unlink" aria-label="Unlink">&times;</button>
+            {view === "board" ? (
+              <div className="kanban-board kanban-board-3">
+                {(Object.keys(ISSUE_STATUS_LABEL) as Issue["status"][]).map((status) => (
+                  <div
+                    key={status}
+                    className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
+                    onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
+                    onDragLeave={() => setDragOverStatus(null)}
+                    onDrop={(e) => onDropOnColumn(e, status)}
+                  >
+                    <div className="kanban-column-head">
+                      {ISSUE_STATUS_LABEL[status]}
+                      <span className="kanban-column-count">{issues.filter((i) => i.status === status).length}</span>
                     </div>
-                  ))}
-                </div>
-              )}
-              {unlinkedTasksForDrawer.length > 0 && (
-                <div className="link-add-row">
-                  <select aria-label="Linked task" value={linkTaskId} onChange={(e) => setLinkTaskId(e.target.value)}>
-                    <option value="">Link a task...</option>
-                    {unlinkedTasksForDrawer.map((t) => (
-                      <option key={t.id} value={t.id}>{t.title}</option>
+                    {issues.filter((i) => i.status === status).map((i) => (
+                      <div
+                        key={i.id}
+                        className="kanban-card"
+                        draggable
+                        onDragStart={(e) => e.dataTransfer.setData("text/plain", i.id)}
+                        onClick={() => { setSelId(i.id); setEditField(null); }}
+                      >
+                        <span className={`pill ${SEVERITY_PILL[i.severity]}`} style={{ marginBottom: 6, display: "inline-block" }}>
+                          {SEVERITY_LABEL[i.severity]}
+                        </span>
+                        <div>{i.title}</div>
+                        <div className="muted">{i.owner_name || "unassigned"}</div>
+                      </div>
                     ))}
-                  </select>
-                  <button className="btn btn-ghost" type="button" onClick={addTaskLink} disabled={!linkTaskId}>Link</button>
-                </div>
-              )}
+                    {issues.filter((i) => i.status === status).length === 0 && (
+                      <div className="muted kanban-empty">Drop issues here</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : visibleIssues.length === 0 ? (
+              <p className="tk-empty">
+                No issues match.{" "}
+                <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+              </p>
+            ) : (
+              <ul className="tk-list">
+                {visibleIssues.map((i) => {
+                  const blocks = issueLinks.filter((l) => l.issue_id === i.id).length;
+                  return (
+                    <li
+                      key={i.id}
+                      className={`tk-row${sel?.id === i.id ? " tk-row-selected" : ""}`}
+                      ref={(el) => setRowRef(i.id, el)}
+                    >
+                      <button type="button" className="tk-row-title" aria-current={sel?.id === i.id || undefined} onClick={() => { setSelId(i.id); setEditField(null); }}>
+                        {i.title}
+                      </button>
+                      <span className="tk-row-meta">
+                        {i.owner_name || "No owner"}
+                        {i.status === "resolved" && i.resolution ? ` · Resolved: ${i.resolution}` : ""}
+                        {blocks > 0 ? ` · Blocks ${blocks} ${blocks === 1 ? "task" : "tasks"}` : ""}
+                      </span>
+                      <span className={`pill ${SEVERITY_PILL[i.severity]}`}>{SEVERITY_LABEL[i.severity]}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <div className="tk-foot">
+              <span className="muted">Showing {view === "board" ? issues.length : visibleIssues.length} of {issues.length}</span>
             </div>
-          </>
-        )}
-      </Drawer>
-    </div>
+          </section>
+
+          <section className="tk-panel tk-detail" aria-label="Issue detail">
+            <p className="tk-eyebrow">Issue detail</p>
+            {!sel ? (
+              <p className="tk-empty">Pick an issue and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+            ) : (
+              <>
+                {editField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Issue title" value={dTitle} onChange={(e) => setDTitle(e.target.value)} autoFocus />
+                    <button className="btn btn-primary btn-small" type="button" disabled={!dTitle.trim()} onClick={() => saveField(sel, "title")}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <h2 className="tk-detail-title">
+                    {sel.title}{" "}
+                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                  </h2>
+                )}
+
+                {fieldRow(
+                  "Status",
+                  ISSUE_STATUS_LABEL[sel.status],
+                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  statusEditing && (
+                    <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Issue["status"]); setStatusEditing(false); }}>
+                      {Object.entries(ISSUE_STATUS_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Severity",
+                  SEVERITY_LABEL[sel.severity],
+                  <button type="button" className="tk-action" onClick={() => setSeverityEditing(!severityEditing)}>Change</button>,
+                  severityEditing && (
+                    <select aria-label="Severity" value={sel.severity} onChange={async (e) => { await changeSeverity(sel.id, e.target.value as Issue["severity"]); setSeverityEditing(false); }}>
+                      {Object.entries(SEVERITY_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  editField === "owner" && (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "owner")}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Description",
+                  sel.description ? sel.description : <span className="tk-notset">No description</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("description", sel)}>{sel.description ? "Edit" : "Add"}</button>,
+                  editField === "description" && (
+                    <span className="tk-field-edit tk-field-edit-block">
+                      <textarea aria-label="Description" rows={4} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
+                      <span className="tk-field-edit">
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "description")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Resolution",
+                  sel.resolution ? sel.resolution : <span className="tk-notset">Not written yet</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("resolution", sel)}>{sel.resolution ? "Edit" : "Add"}</button>,
+                  editField === "resolution" && (
+                    <span className="tk-field-edit tk-field-edit-block">
+                      <textarea aria-label="Resolution" rows={2} value={dResolution} onChange={(e) => setDResolution(e.target.value)} placeholder="How was this resolved?" />
+                      <span className="tk-field-edit">
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "resolution")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Blocks tasks",
+                  selLinks.length === 0
+                    ? <span className="tk-notset">Not linked to any task yet</span>
+                    : `${selLinks.length} linked task${selLinks.length === 1 ? "" : "s"}`,
+                  null,
+                  (selLinks.length > 0 || selUnlinked.length > 0) && (
+                    <>
+                      {selLinks.length > 0 && (
+                        <div className="link-chip-list">
+                          {selLinks.map((l) => (
+                            <div key={l.id} className="link-chip">
+                              <button type="button" className="link-chip-label link-chip-label-btn" onClick={() => jumpToTask(l.task_id)}>
+                                <span>{l.task_title}</span>
+                              </button>
+                              <button className="link-chip-remove" type="button" onClick={() => removeTaskLink(l.id)} title="Unlink" aria-label="Unlink">&times;</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {selUnlinked.length > 0 && (
+                        <span className="link-add-row">
+                          <select aria-label="Task to link" value={linkTaskId} onChange={(e) => setLinkTaskId(e.target.value)}>
+                            <option value="">Link a task...</option>
+                            {selUnlinked.map((t) => (
+                              <option key={t.id} value={t.id}>{t.title}</option>
+                            ))}
+                          </select>
+                          <button className="btn btn-ghost btn-small" type="button" onClick={() => addTaskLink(sel.id)} disabled={!linkTaskId}>Link</button>
+                        </span>
+                      )}
+                    </>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null,
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeIssue(sel)}>Delete issue</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>“{undo.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndo(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
+      )}
+    </section>
   );
 }
-
 function RisksTab({ projectId, projectName, highlightId }: { projectId: string; projectName: string; highlightId?: string | null }) {
   const confirmDialog = useConfirm();
   // v163: the Delight layer notes ride the Delight toggle like every egg.

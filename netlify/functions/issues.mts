@@ -91,13 +91,22 @@ export default withSentry(async (req: Request) => {
     const hasResolution = "resolution" in body;
     const nextResolution: string | null = hasResolution ? (body.resolution ?? null) : null;
 
+    // v190 (Phase 5): description and owner_name get the same
+    // set-or-clear treatment -- the panel's correction path clears them
+    // with an explicit null, and the COALESCE below made that a no-op,
+    // so a description or owner, once typed, could never be removed.
+    const hasDescription = "description" in body;
+    const nextDescription: string | null = hasDescription ? (body.description ?? null) : null;
+    const hasOwner = "ownerName" in body;
+    const nextOwner: string | null = hasOwner ? (body.ownerName ?? null) : null;
+
     const [issue] = await database.sql`
       UPDATE issues SET
         title = COALESCE(${body.title ?? null}, title),
-        description = COALESCE(${body.description ?? null}, description),
+        description = CASE WHEN ${hasDescription} THEN ${nextDescription} ELSE description END,
         severity = COALESCE(${body.severity ?? null}, severity),
         status = COALESCE(${body.status ?? null}, status),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
+        owner_name = CASE WHEN ${hasOwner} THEN ${nextOwner} ELSE owner_name END,
         resolution = CASE WHEN ${hasResolution} THEN ${nextResolution} ELSE resolution END,
         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
         updated_at = now()
@@ -106,8 +115,8 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      title: body.title, description: body.description, severity: body.severity,
-      status: body.status, owner_name: body.ownerName, resolution: hasResolution ? nextResolution : undefined,
+      title: body.title, description: hasDescription ? nextDescription : undefined, severity: body.severity,
+      status: body.status, owner_name: hasOwner ? nextOwner : undefined, resolution: hasResolution ? nextResolution : undefined,
     }, ISSUE_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "issue", entityId: id, entityTitle: issue.title, action: "updated", summary });
 

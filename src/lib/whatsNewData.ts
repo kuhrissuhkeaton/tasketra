@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v190",
+    date: "Dec 3, 2026",
+    title: "Issues, rebuilt",
+    body: "The Issues tab now leads with the plain count and how many are still open, over the same three summary cards as before. Clicking an issue opens it in a panel beside the list — status, severity, owner, description, resolution, and the tasks it blocks — each changeable in place, and the description, owner, and resolution can be cleared too. One list with search and filters (Open, In progress, Resolved) sits beside the board, which still takes drag and drop, and deleting an issue offers a 10-second Undo, the same as tasks, risks, and decisions.",
+  },
+  {
     version: "v189",
     date: "Dec 3, 2026",
     title: "Decisions, rebuilt",
