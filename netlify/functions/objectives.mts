@@ -108,12 +108,20 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid status." }, { status: 400 });
     }
 
+    // v196: description, owner and target date are set-or-clear by key
+    // presence (the M5 rider pattern) -- an absent key leaves the stored
+    // value alone, an explicit null clears it. Before this, all three
+    // were COALESCE and could never be cleared from the detail panel.
+    const hasDescription = "description" in body;
+    const hasOwner = "ownerName" in body;
+    const hasTargetDate = "targetDate" in body;
+
     const [objective] = await database.sql`
       UPDATE objectives SET
         title = COALESCE(${body.title ?? null}, title),
-        description = COALESCE(${body.description ?? null}, description),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
-        target_date = COALESCE(${body.targetDate ?? null}, target_date),
+        description = CASE WHEN ${hasDescription} THEN ${body.description ?? null} ELSE description END,
+        owner_name = CASE WHEN ${hasOwner} THEN ${body.ownerName ?? null} ELSE owner_name END,
+        target_date = CASE WHEN ${hasTargetDate} THEN ${body.targetDate ?? null} ELSE target_date END,
         status = COALESCE(${body.status ?? null}, status),
         updated_at = now()
       WHERE id = ${id}

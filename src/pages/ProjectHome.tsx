@@ -440,7 +440,7 @@ export default function ProjectHome() {
             onOpenTab={(t) => setParams({ tab: t })}
           />
         )}
-        {tab === "okrs" && <OkrsTab projectId={id} />}
+        {tab === "okrs" && <OkrsTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "issues" && <IssuesTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "issues" ? highlightId : null} />}
         {tab === "risks" && <RisksTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "risks" ? highlightId : null} />}
         {tab === "assumptions" && <AssumptionsTab projectId={id} projectName={project?.name || "Project"} />}
@@ -4086,8 +4086,7 @@ function fmtKeyResultValue(kr: Pick<KeyResult, "metric_type" | "unit">, value: n
   return kr.unit ? `${value} ${kr.unit}` : `${value}`;
 }
 
-function OkrsTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function OkrsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [objectives, setObjectives] = useState<Objective[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -4098,12 +4097,20 @@ function OkrsTab({ projectId }: { projectId: string }) {
   const [targetDate, setTargetDate] = useState("");
   const [status, setStatus] = useState<Objective["status"]>("on_track");
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | Objective["status"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editOwnerName, setEditOwnerName] = useState("");
   const [editTargetDate, setEditTargetDate] = useState("");
+  const [statusEditing, setStatusEditing] = useState(false);
+
+  const [deleted, setDeleted] = useState<{ kind: "objective" | "key result"; id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
 
   const [krTitle, setKrTitle] = useState("");
   const [krMetricType, setKrMetricType] = useState<KeyResult["metric_type"]>("percent");
@@ -4116,7 +4123,10 @@ function OkrsTab({ projectId }: { projectId: string }) {
 
   const [editingKrId, setEditingKrId] = useState<string | null>(null);
   const [editKrTitle, setEditKrTitle] = useState("");
+  const [editKrStart, setEditKrStart] = useState("0");
   const [editKrCurrent, setEditKrCurrent] = useState("0");
+  const [editKrTarget, setEditKrTarget] = useState("0");
+  const [editKrUnit, setEditKrUnit] = useState("");
 
   async function load() {
     const { objectives } = await api.listObjectives(projectId);
@@ -4129,12 +4139,28 @@ function OkrsTab({ projectId }: { projectId: string }) {
     load();
   }, [projectId]);
 
+  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+        {fieldError && editor ? <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p> : null}
+      </div>
+    );
+  }
+
   async function addObjective(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
     setError("");
     try {
-      await api.createObjective(projectId, title.trim(), {
+      const { objective } = await api.createObjective(projectId, title.trim(), {
         description: description || undefined, ownerName: ownerName || undefined,
         targetDate: targetDate || undefined, status,
       });
@@ -4144,58 +4170,51 @@ function OkrsTab({ projectId }: { projectId: string }) {
       setTargetDate("");
       setStatus("on_track");
       announce("Objective added.");
-      load();
+      setSelId(objective.id);
+      setChip("all");
+      setQuery("");
+      await load();
     } catch (err: any) {
       setError(err.message || "Couldn't add that objective.");
     }
   }
 
-  async function setObjectiveStatus(id: string, nextStatus: Objective["status"]) {
-    await api.updateObjective(id, { status: nextStatus });
-    load();
+  async function saveField(patch: Parameters<typeof api.updateObjective>[1]) {
+    if (!sel) return;
+    setFieldError("");
+    try {
+      await api.updateObjective(sel.id, patch);
+      setEditingField(null);
+      setStatusEditing(false);
+      await load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
+    }
   }
 
-  function startEdit(o: Objective) {
-    setEditingId(o.id);
-    setEditTitle(o.title);
-    setEditDescription(o.description || "");
-    setEditOwnerName(o.owner_name || "");
-    setEditTargetDate(o.target_date ? o.target_date.slice(0, 10) : "");
-  }
-
-  async function saveEdit(id: string) {
-    if (!editTitle.trim()) return;
-    await api.updateObjective(id, {
-      title: editTitle.trim(), description: editDescription || undefined,
-      owner_name: editOwnerName || undefined, target_date: editTargetDate || undefined,
-    } as any);
-    setEditingId(null);
-    load();
+  function armUndo(kind: "objective" | "key result", id: string, label: string) {
+    window.clearTimeout(undoTimer.current);
+    setDeleted({ kind, id, label });
+    undoTimer.current = window.setTimeout(() => setDeleted(null), 10000);
   }
 
   async function removeObjective(o: Objective) {
-    if (!(await confirmDialog(`Delete objective "${o.title}"? Its key results go with it. You can restore both from Trash.`))) return;
     await api.deleteObjective(o.id);
     announce("Deleted.");
-    if (expandedId === o.id) setExpandedId(null);
-    load();
+    if (selId === o.id) setSelId(null);
+    armUndo("objective", o.id, o.title);
+    await load();
   }
 
-  function toggleExpand(o: Objective) {
-    if (expandedId === o.id) {
-      setExpandedId(null);
-      return;
-    }
-    setExpandedId(o.id);
-    setKrTitle("");
-    setKrMetricType("percent");
-    setKrStart("0");
-    setKrCurrent("0");
-    setKrTarget("100");
-    setKrUnit("");
-    setKrAchieved(false);
-    setKrError("");
-    setEditingKrId(null);
+  async function undoDelete() {
+    if (!deleted) return;
+    const d = deleted;
+    setDeleted(null);
+    window.clearTimeout(undoTimer.current);
+    if (d.kind === "objective") await api.restoreObjective(d.id);
+    else await api.restoreKeyResult(d.id);
+    announce("Restored.");
+    await load();
   }
 
   async function addKeyResult(objectiveId: string) {
@@ -4219,7 +4238,7 @@ function OkrsTab({ projectId }: { projectId: string }) {
       setKrTarget("100");
       setKrUnit("");
       setKrAchieved(false);
-      load();
+      await load();
     } catch (err: any) {
       setKrError(err.message || "Couldn't add that key result.");
     }
@@ -4228,211 +4247,375 @@ function OkrsTab({ projectId }: { projectId: string }) {
   function startEditKr(kr: KeyResult) {
     setEditingKrId(kr.id);
     setEditKrTitle(kr.title);
+    setEditKrStart(String(kr.start_value));
     setEditKrCurrent(String(kr.current_value));
+    setEditKrTarget(String(kr.target_value));
+    setEditKrUnit(kr.unit || "");
+    setKrError("");
   }
 
   async function saveEditKr(kr: KeyResult) {
     if (!editKrTitle.trim()) return;
-    await api.updateKeyResult(kr.id, {
-      title: editKrTitle.trim(),
-      current_value: kr.metric_type === "boolean" ? (Number(editKrCurrent) >= 1 ? 1 : 0) : Number(editKrCurrent),
-    } as any);
-    setEditingKrId(null);
-    load();
+    setKrError("");
+    try {
+      await api.updateKeyResult(kr.id, {
+        title: editKrTitle.trim(),
+        start_value: kr.metric_type === "boolean" ? undefined : Number(editKrStart) || 0,
+        current_value: kr.metric_type === "boolean" ? (Number(editKrCurrent) >= 1 ? 1 : 0) : Number(editKrCurrent) || 0,
+        target_value: kr.metric_type === "boolean" ? undefined : Number(editKrTarget) || 0,
+        unit: kr.metric_type === "number" ? (editKrUnit.trim() || null) : undefined,
+      } as any);
+      setEditingKrId(null);
+      await load();
+    } catch (err: any) {
+      setKrError(err.message || "Couldn't save that key result.");
+    }
   }
 
   async function removeKeyResult(kr: KeyResult) {
-    if (!(await confirmDialog(`Delete key result "${kr.title}"?`))) return;
     await api.deleteKeyResult(kr.id);
     announce("Deleted.");
-    load();
+    if (editingKrId === kr.id) setEditingKrId(null);
+    armUndo("key result", kr.id, kr.title);
+    await load();
   }
+
+  const onTrack = objectives.filter((o) => o.status === "on_track");
+  const atRisk = objectives.filter((o) => o.status === "at_risk");
+  const offTrack = objectives.filter((o) => o.status === "off_track");
+  const achieved = objectives.filter((o) => o.status === "achieved");
+  const totalKrs = objectives.reduce((t, o) => t + o.key_results.length, 0);
+  const needAttention = atRisk.length + offTrack.length;
+
+  const q = query.trim().toLowerCase();
+  const visibleObjectives = objectives.filter((o) =>
+    (chip === "all" || o.status === chip) &&
+    (!q || o.title.toLowerCase().includes(q) || (o.description || "").toLowerCase().includes(q) || (o.owner_name || "").toLowerCase().includes(q))
+  );
+  const sel = objectives.find((o) => o.id === selId) ?? visibleObjectives[0] ?? null;
+
+  const headline = `${objectives.length} objective${objectives.length === 1 ? "" : "s"}${needAttention > 0 ? `, ${needAttention} need attention` : achieved.length > 0 ? `, ${achieved.length} achieved` : ""}`;
+  const subParts: string[] = [];
+  if (onTrack.length > 0) subParts.push(`${onTrack.length} on track`);
+  if (atRisk.length > 0) subParts.push(`${atRisk.length} at risk`);
+  if (offTrack.length > 0) subParts.push(`${offTrack.length} off track`);
+  if (achieved.length > 0) subParts.push(`${achieved.length} achieved`);
+  if (totalKrs > 0) subParts.push(`${totalKrs} key result${totalKrs === 1 ? "" : "s"}`);
+  if (objectives.length > 0 && totalKrs === 0) subParts.push("no key results yet");
+
+  const STATUS_PILL: Record<Objective["status"], string> = {
+    on_track: "pill pill-green",
+    at_risk: "pill pill-gold",
+    off_track: "pill pill-red",
+    achieved: "pill pill-navy",
+  };
+
+  const CHIPS: { id: "all" | Objective["status"]; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "on_track", label: "On track" },
+    { id: "at_risk", label: "At risk" },
+    { id: "off_track", label: "Off track" },
+    { id: "achieved", label: "Achieved" },
+  ];
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
     <div>
-      <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
-        The handful of outcomes this project is actually driving toward, each broken into measurable key results.
-      </p>
-      <HowItWorks label="How OKRs work" article="okrs">
-        OKRs sit apart from the day-to-day work in Tasks: objectives say where the project is going,
-        key results say whether it is getting there. Charter objectives can become OKRs in one click
-        from the Charter, and progress rolls up onto the portfolio Dashboard across every project.
-      </HowItWorks>
+      <section className="tk-panel">
+        <p className="tk-eyebrow">{projectName} · Plan · Goals (OKRs)</p>
+        <h1 className="tk-headline">{headline}</h1>
+        {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
+        <div style={{ marginBottom: 16 }}>
+          <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
+            The handful of outcomes this project is actually driving toward, each broken into measurable key results.
+          </p>
+          <HowItWorks label="How OKRs work" article="okrs">
+            OKRs sit apart from the day-to-day work in Tasks: objectives say where the project is going,
+            key results say whether it is getting there. Charter objectives can become OKRs in one click
+            from the Charter, and progress rolls up onto the portfolio Dashboard across every project.
+          </HowItWorks>
+        </div>
 
-      <QuickAddForm
-        storageKey="objectives"
-        hasRows={objectives.length > 0}
-        startExpanded={false}
-        onSubmit={addObjective}
-        quick={
-          <>
-            <label htmlFor="f-projecthome-3353" className="sr-only">Objective</label>
-            <input id="f-projecthome-3353" className="quick-add-title" aria-required="true" placeholder="What outcome are you driving toward?" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <span className="quick-add-datefield">
-              <span className="quick-add-datefield-label" aria-hidden="true">Target date</span>
-              <DateField title="Target date" ariaLabel="Target date" value={targetDate} onChange={setTargetDate} />
-            </span>
-            <button className="btn btn-primary">Add objective</button>
-          </>
-        }
-        more={
-          <>
-            <label htmlFor="f-projecthome-3355">Description (optional)</label>
-            <textarea id="f-projecthome-3355" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
-            <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-              <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
-              <select value={status} onChange={(e) => setStatus(e.target.value as Objective["status"])} title="Status" aria-label="Status">
-                {Object.entries(OBJECTIVE_STATUS_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </div>
-          </>
-        }
-      />
-      {error && <p className="form-error">{error}</p>}
+        <QuickAddForm
+          storageKey="objectives"
+          hasRows={objectives.length > 0}
+          startExpanded={false}
+          onSubmit={addObjective}
+          quick={
+            <>
+              <label htmlFor="f-projecthome-3353" className="sr-only">Objective</label>
+              <input id="f-projecthome-3353" className="quick-add-title" aria-required="true" placeholder="What outcome are you driving toward?" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <span className="quick-add-datefield">
+                <span className="quick-add-datefield-label" aria-hidden="true">Target date</span>
+                <DateField title="Target date" ariaLabel="Target date" value={targetDate} onChange={setTargetDate} />
+              </span>
+              <button className="btn btn-primary">Add objective</button>
+            </>
+          }
+          more={
+            <>
+              <label htmlFor="f-projecthome-3355">Description (optional)</label>
+              <textarea id="f-projecthome-3355" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
+              <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
+                <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
+                <select value={status} onChange={(e) => setStatus(e.target.value as Objective["status"])} title="Status" aria-label="Status">
+                  {Object.entries(OBJECTIVE_STATUS_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          }
+        />
+        {error && <p className="form-error">{error}</p>}
+      </section>
 
-      <div style={{ marginTop: 20 }}>
-        {objectives.map((o) => (
-          <div key={o.id} className="settings-card" style={{ marginBottom: 14 }}>
-            {editingId === o.id ? (
-              <div>
-                <label>Objective</label>
-                <input aria-label="Objective" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-                <label>Description</label>
-                <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={2} />
-                <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-                  <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={editOwnerName} onChange={(e) => setEditOwnerName(e.target.value)} />
-                  <DateField title="Target date" ariaLabel="Target date" value={editTargetDate} onChange={setEditTargetDate} />
-                  <button className="btn btn-primary" type="button" onClick={() => saveEdit(o.id)}>Save</button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
+      {objectives.length === 0 ? (
+        <section className="tk-panel" aria-label="Objectives">
+          <p className="tk-empty">No objectives yet. Add one above to start tracking what this project is actually driving toward.</p>
+        </section>
+      ) : (
+        <>
+          <StatCards>
+            <StatCard label="Objectives" value={String(objectives.length)} />
+            <StatCard label="On track" value={String(onTrack.length)} />
+            <StatCard label="Achieved" value={String(achieved.length)} />
+          </StatCards>
+
+          <div className="tk-work">
+            <section className="tk-panel" aria-label="Objectives">
+              <div className="tk-toolbar">
+                <input
+                  className="tk-search"
+                  type="search"
+                  placeholder="Search objectives"
+                  aria-label="Search objectives"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="tk-chips">
+                  {CHIPS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={chip === c.id ? "tk-chip on" : "tk-chip"}
+                      aria-pressed={chip === c.id}
+                      onClick={() => setChip(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-            ) : (
-              <>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>{o.title}</div>
-                    {o.description && <div className="muted" style={{ marginTop: 2 }}>{o.description}</div>}
-                    <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
-                      {o.owner_name || "Unassigned"}
-                      {o.target_date && <> &middot; Target {fmtDay(o.target_date)}</>}
-                    </div>
+
+              {visibleObjectives.length === 0 ? (
+                <p className="tk-empty">
+                  Nothing matches that search and filter.{" "}
+                  <button type="button" className="tk-action" onClick={() => { setQuery(""); setChip("all"); }}>
+                    Clear the search and filters
+                  </button>
+                </p>
+              ) : (
+                <ul className="tk-list">
+                  {visibleObjectives.map((o) => (
+                    <li key={o.id} className={sel && sel.id === o.id ? "tk-row tk-row-selected" : "tk-row"}>
+                      <button type="button" className="tk-row-title" onClick={() => { setSelId(o.id); setEditingField(null); setStatusEditing(false); setEditingKrId(null); }}>
+                        {o.title}
+                      </button>
+                      <span className="tk-row-meta">
+                        {o.owner_name || "No owner"}
+                        {o.target_date && <> · Target {fmtDay(o.target_date)}</>}
+                        {` · ${o.key_results.length} key result${o.key_results.length === 1 ? "" : "s"}`}
+                        {o.progress !== null && o.progress !== undefined && <> · {o.progress}% average</>}
+                      </span>
+                      <span className={STATUS_PILL[o.status]}>{OBJECTIVE_STATUS_LABEL[o.status]}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="tk-foot">
+                <span>Showing {visibleObjectives.length} of {objectives.length}</span>
+              </div>
+            </section>
+
+            {sel && (
+              <section className="tk-panel tk-detail">
+                <p className="tk-eyebrow">Objective detail</p>
+                {editingField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Objective" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                    <button type="button" className="btn btn-primary btn-small" onClick={() => { if (editTitle.trim()) saveField({ title: editTitle.trim() }); }}>Save</button>
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    {fieldError && <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p>}
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <select aria-label="Status"
-                      className={`status-select status-select-${o.status}`}
-                      value={o.status}
-                      onChange={(e) => setObjectiveStatus(o.id, e.target.value as Objective["status"])}
-                    >
+                ) : (
+                  <div className="tk-field-val" style={{ marginBottom: 4 }}>
+                    <h2 className="tk-detail-title">{sel.title}</h2>
+                    <button type="button" className="tk-action" onClick={() => { setEditTitle(sel.title); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                  </div>
+                )}
+
+                {fieldRow(
+                  "Status",
+                  OBJECTIVE_STATUS_LABEL[sel.status],
+                  <button type="button" className="tk-action" onClick={() => { setFieldError(""); setStatusEditing(!statusEditing); }}>Change</button>,
+                  statusEditing ? (
+                    <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={(e) => saveField({ status: e.target.value as Objective["status"] })}>
                       {Object.entries(OBJECTIVE_STATUS_LABEL).map(([value, label]) => (
                         <option key={value} value={value}>{label}</option>
                       ))}
                     </select>
-                    <button className="btn-link" type="button" onClick={() => startEdit(o)}>Edit</button>
-                    <RowActionsMenu
-                    label={`More actions for ${o.title}`}
-                    items={[{ label: "Delete", danger: true, onSelect: () => removeObjective(o) }]}
-                  />
-                  </div>
+                  ) : null
+                )}
+
+                <div className="tk-field">
+                  <div className="tk-field-lab">Progress</div>
+                  {sel.progress === null || sel.progress === undefined ? (
+                    <span className="tk-notset">No key results yet — add some below</span>
+                  ) : (
+                    <div style={{ maxWidth: 320 }}>
+                      <div className="progress-track">
+                        <div className={`progress-fill ${OBJECTIVE_PROGRESS_FILL[sel.status]}`} style={{ width: `${sel.progress}%` }} />
+                      </div>
+                      <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                        {sel.progress}% average across {sel.key_results.length} key result{sel.key_results.length === 1 ? "" : "s"}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {o.progress === null || o.progress === undefined ? (
-                  <p className="muted" style={{ fontSize: 13, margin: "10px 0 0" }}>No key results yet -- break this down to track real progress.</p>
-                ) : (
-                  <div style={{ marginTop: 10, maxWidth: 420 }}>
-                    <div className="progress-track">
-                      <div className={`progress-fill ${OBJECTIVE_PROGRESS_FILL[o.status]}`} style={{ width: `${o.progress}%` }} />
-                    </div>
-                    <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                      {o.progress}% average across {o.key_results.length} key result{o.key_results.length === 1 ? "" : "s"}
-                    </div>
-                  </div>
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditOwnerName(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}>{sel.owner_name ? "Edit" : "Add"}</button>,
+                  editingField === "owner" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={editOwnerName} onChange={(e) => setEditOwnerName(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ owner_name: editOwnerName.trim() || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
                 )}
 
-                <button className="btn-link" type="button" style={{ marginTop: 10 }} onClick={() => toggleExpand(o)}>
-                  {expandedId === o.id ? "Hide key results" : `${o.key_results.length ? "Manage" : "Add"} key results`}
-                </button>
+                {fieldRow(
+                  "Target date",
+                  sel.target_date ? fmtDay(sel.target_date) : <span className="tk-notset">No target date</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditTargetDate(sel.target_date ? sel.target_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "target" ? null : "target"); }}>{sel.target_date ? "Edit" : "Add"}</button>,
+                  editingField === "target" ? (
+                    <span className="tk-field-edit">
+                      <DateField title="Target date" ariaLabel="Target date" value={editTargetDate} onChange={setEditTargetDate} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ target_date: editTargetDate || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
 
-                {expandedId === o.id && (
-                  <div style={{ marginTop: 10, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-                    {o.key_results.map((kr) => (
-                      <div key={kr.id} style={{ marginBottom: 12 }}>
-                        {editingKrId === kr.id ? (
-                          <div className="inline-form" style={{ marginBottom: 0 }}>
-                            <input aria-label="Key result" value={editKrTitle} onChange={(e) => setEditKrTitle(e.target.value)} style={{ flex: 1 }} />
-                            {kr.metric_type === "boolean" ? (
-                              <select aria-label="Key result current value" value={editKrCurrent} onChange={(e) => setEditKrCurrent(e.target.value)}>
-                                <option value="0">Not yet</option>
-                                <option value="1">Achieved</option>
-                              </select>
-                            ) : (
-                              <input aria-label="Key result current value" type="number" value={editKrCurrent} onChange={(e) => setEditKrCurrent(e.target.value)} style={{ width: 100 }} />
-                            )}
-                            <button className="btn btn-primary" type="button" onClick={() => saveEditKr(kr)}>Save</button>
-                            <button className="btn btn-ghost" type="button" onClick={() => setEditingKrId(null)}>Cancel</button>
-                          </div>
-                        ) : (
-                          <>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                              <div style={{ flex: 1 }}>{kr.title}</div>
-                              <div className="muted" style={{ fontSize: 13, whiteSpace: "nowrap" }}>
-                                {kr.metric_type === "boolean"
-                                  ? fmtKeyResultValue(kr, kr.current_value)
-                                  : `${fmtKeyResultValue(kr, kr.current_value)} of ${fmtKeyResultValue(kr, kr.target_value)}`}
-                              </div>
-                              <button className="btn-link" type="button" onClick={() => startEditKr(kr)}>Edit</button>
-                              <RowActionsMenu
-                    label={`More actions for ${kr.title}`}
-                    items={[{ label: "Delete", danger: true, onSelect: () => removeKeyResult(kr) }]}
-                  />
-                            </div>
-                            <div className="progress-track" style={{ marginTop: 6 }}>
-                              <div className={`progress-fill ${OBJECTIVE_PROGRESS_FILL[o.status]}`} style={{ width: `${kr.progress ?? 0}%` }} />
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ))}
-                    {o.key_results.length === 0 && <p className="muted" style={{ margin: "0 0 12px" }}>No key results yet.</p>}
+                {fieldRow(
+                  "Description",
+                  sel.description ? sel.description : <span className="tk-notset">Not written yet</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditDescription(sel.description || ""); setFieldError(""); setEditingField(editingField === "description" ? null : "description"); }}>{sel.description ? "Edit" : "Add"}</button>,
+                  editingField === "description" ? (
+                    <span className="tk-field-edit-block">
+                      <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={3} />
+                      <span style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                        <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ description: editDescription.trim() || null })}>Save</button>
+                        <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ) : null
+                )}
 
-                    <div className="inline-form" style={{ marginTop: 4, marginBottom: 0, flexWrap: "wrap" }}>
-                      <input aria-label="New key result" placeholder="New key result" value={krTitle} onChange={(e) => setKrTitle(e.target.value)} style={{ flex: 1, minWidth: 160 }} />
-                      <select aria-label="Key result type" value={krMetricType} onChange={(e) => setKrMetricType(e.target.value as KeyResult["metric_type"])}>
-                        {Object.entries(METRIC_TYPE_LABEL).map(([value, label]) => (
-                          <option key={value} value={value}>{label}</option>
-                        ))}
-                      </select>
-                      {krMetricType === "boolean" ? (
-                        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
-                          <input type="checkbox" checked={krAchieved} onChange={(e) => setKrAchieved(e.target.checked)} />
-                          Already achieved
-                        </label>
+                <div className="tk-field">
+                  <div className="tk-field-lab">Key results</div>
+                  {sel.key_results.length === 0 && <p className="muted" style={{ margin: "0 0 10px" }}>No key results yet.</p>}
+                  {sel.key_results.map((kr) => (
+                    <div key={kr.id} style={{ marginBottom: 12 }}>
+                      {editingKrId === kr.id ? (
+                        <div className="inline-form" style={{ marginBottom: 0, flexWrap: "wrap" }}>
+                          <input aria-label="Key result" value={editKrTitle} onChange={(e) => setEditKrTitle(e.target.value)} style={{ flex: 1, minWidth: 160 }} />
+                          {kr.metric_type === "boolean" ? (
+                            <select aria-label="Key result current value" value={editKrCurrent} onChange={(e) => setEditKrCurrent(e.target.value)}>
+                              <option value="0">Not yet</option>
+                              <option value="1">Achieved</option>
+                            </select>
+                          ) : (
+                            <>
+                              <input aria-label="Start" type="number" value={editKrStart} onChange={(e) => setEditKrStart(e.target.value)} style={{ width: 80 }} />
+                              <input aria-label="Current" type="number" value={editKrCurrent} onChange={(e) => setEditKrCurrent(e.target.value)} style={{ width: 80 }} />
+                              <input aria-label="Target" type="number" value={editKrTarget} onChange={(e) => setEditKrTarget(e.target.value)} style={{ width: 80 }} />
+                              {kr.metric_type === "number" && (
+                                <input aria-label="Unit" placeholder="Unit" value={editKrUnit} onChange={(e) => setEditKrUnit(e.target.value)} style={{ width: 90 }} />
+                              )}
+                            </>
+                          )}
+                          <button className="btn btn-primary" type="button" onClick={() => saveEditKr(kr)}>Save</button>
+                          <button className="btn btn-ghost" type="button" onClick={() => setEditingKrId(null)}>Cancel</button>
+                        </div>
                       ) : (
                         <>
-                          <input aria-label="Start" type="number" placeholder="Start" value={krStart} onChange={(e) => setKrStart(e.target.value)} style={{ width: 80 }} />
-                          <input aria-label="Current" type="number" placeholder="Current" value={krCurrent} onChange={(e) => setKrCurrent(e.target.value)} style={{ width: 80 }} />
-                          <input aria-label="Target" type="number" placeholder="Target" value={krTarget} onChange={(e) => setKrTarget(e.target.value)} style={{ width: 80 }} />
-                          {krMetricType === "number" && (
-                            <input aria-label="Unit" placeholder="Unit" value={krUnit} onChange={(e) => setKrUnit(e.target.value)} style={{ width: 90 }} />
-                          )}
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                            <div style={{ flex: 1 }}>{kr.title}</div>
+                            <div className="muted" style={{ fontSize: 13, whiteSpace: "nowrap" }}>
+                              {kr.metric_type === "boolean"
+                                ? fmtKeyResultValue(kr, kr.current_value)
+                                : `${fmtKeyResultValue(kr, kr.current_value)} of ${fmtKeyResultValue(kr, kr.target_value)}`}
+                            </div>
+                            <button className="tk-action" type="button" onClick={() => startEditKr(kr)}>Edit</button>
+                            <button className="tk-action" type="button" onClick={() => removeKeyResult(kr)}>Delete</button>
+                          </div>
+                          <div className="progress-track" style={{ marginTop: 6 }}>
+                            <div className={`progress-fill ${OBJECTIVE_PROGRESS_FILL[sel.status]}`} style={{ width: `${kr.progress ?? 0}%` }} />
+                          </div>
                         </>
                       )}
-                      <button className="btn btn-ghost" type="button" onClick={() => addKeyResult(o.id)}>Add</button>
                     </div>
-                    {krError && <p className="form-error" style={{ marginTop: 6 }}>{krError}</p>}
+                  ))}
+
+                  <div className="inline-form" style={{ marginTop: 4, marginBottom: 0, flexWrap: "wrap" }}>
+                    <input aria-label="New key result" placeholder="New key result" value={krTitle} onChange={(e) => setKrTitle(e.target.value)} style={{ flex: 1, minWidth: 160 }} />
+                    <select aria-label="Key result type" value={krMetricType} onChange={(e) => setKrMetricType(e.target.value as KeyResult["metric_type"])}>
+                      {Object.entries(METRIC_TYPE_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                    {krMetricType === "boolean" ? (
+                      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
+                        <input type="checkbox" checked={krAchieved} onChange={(e) => setKrAchieved(e.target.checked)} />
+                        Already achieved
+                      </label>
+                    ) : (
+                      <>
+                        <input aria-label="Start" type="number" placeholder="Start" value={krStart} onChange={(e) => setKrStart(e.target.value)} style={{ width: 80 }} />
+                        <input aria-label="Current" type="number" placeholder="Current" value={krCurrent} onChange={(e) => setKrCurrent(e.target.value)} style={{ width: 80 }} />
+                        <input aria-label="Target" type="number" placeholder="Target" value={krTarget} onChange={(e) => setKrTarget(e.target.value)} style={{ width: 80 }} />
+                        {krMetricType === "number" && (
+                          <input aria-label="Unit" placeholder="Unit" value={krUnit} onChange={(e) => setKrUnit(e.target.value)} style={{ width: 90 }} />
+                        )}
+                      </>
+                    )}
+                    <button className="btn btn-ghost" type="button" onClick={() => addKeyResult(sel.id)}>Add</button>
                   </div>
-                )}
-              </>
+                  {krError && <p className="form-error" style={{ marginTop: 6 }}>{krError}</p>}
+                </div>
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeObjective(sel)}>Delete objective</button>
+                  <span>Its key results go with it · restorable</span>
+                </div>
+              </section>
             )}
           </div>
-        ))}
-        {objectives.length === 0 && (
-          <p className="muted">No objectives yet. Add one above to start tracking what this project is actually driving toward.</p>
-        )}
-      </div>
+        </>
+      )}
+
+      {deleted && (
+        <div className="tk-undo" role="status">
+          <span>“{deleted.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setDeleted(null); window.clearTimeout(undoTimer.current); }}>×</button>
+        </div>
+      )}
     </div>
   );
 }

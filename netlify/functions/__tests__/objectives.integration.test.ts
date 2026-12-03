@@ -152,5 +152,37 @@ describe("objectives", () => {
       );
       expect(res.status).toBe(400);
     });
+
+    // v196: description, owner and target date are set-or-clear by key
+    // presence -- an explicit null clears, an absent key leaves the
+    // stored value alone.
+    it("clears description, owner and target date on explicit null, and keeps them when the keys are absent", async () => {
+      const owner = await createTestUser("o-clear@example.com");
+      const project = await createTestProject(owner.id);
+      const create = await objectivesHandler(
+        asUser(owner, { method: "POST", url: "https://tasketra.com/api/objectives", body: { projectId: project.id, title: "Clear me", description: "Why it matters", ownerName: "Pat", targetDate: "2027-03-01" } })
+      );
+      const { objective } = await jsonBody<{ objective: any }>(create);
+      expect(objective.description).toBe("Why it matters");
+      expect(objective.owner_name).toBe("Pat");
+      expect(String(objective.target_date).slice(0, 10)).toBe("2027-03-01");
+
+      const keep = await objectivesHandler(
+        asUser(owner, { method: "PATCH", url: "https://tasketra.com/api/objectives", body: { id: objective.id, status: "at_risk" } })
+      );
+      const { objective: kept } = await jsonBody<{ objective: any }>(keep);
+      expect(kept.description).toBe("Why it matters");
+      expect(kept.owner_name).toBe("Pat");
+      expect(String(kept.target_date).slice(0, 10)).toBe("2027-03-01");
+
+      const cleared = await objectivesHandler(
+        asUser(owner, { method: "PATCH", url: "https://tasketra.com/api/objectives", body: { id: objective.id, description: null, ownerName: null, targetDate: null } })
+      );
+      expect(cleared.status).toBe(200);
+      const { objective: after } = await jsonBody<{ objective: any }>(cleared);
+      expect(after.description).toBeNull();
+      expect(after.owner_name).toBeNull();
+      expect(after.target_date).toBeNull();
+    });
   });
 });

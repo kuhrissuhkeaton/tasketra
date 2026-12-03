@@ -82,8 +82,11 @@ describe("row actions pattern (static)", () => {
     // removeLesson leaves it too.
     // v195: removeStakeholder left this list the same way -- the
     // Stakeholders panel deletes through its own tk-delete button.
+    // v196: objectives and key results followed -- both delete from
+    // the Goals (OKRs) detail panel now, so NO register delete rides a
+    // row menu anymore; pin that both names stay out of one.
     for (const fn of ["removeObjective", "removeKeyResult"]) {
-      expect(projectHome).toMatch(new RegExp(`label=\\{\`More actions for[^\\n]*\\n\\s*items=\\{\\[\\{ label: "Delete", danger: true, onSelect: \\(\\) => ${fn}\\(`));
+      expect(projectHome).not.toMatch(new RegExp(`label=\\{\`More actions for[^\\n]*\\n\\s*items=\\{\\[\\{ label: "Delete", danger: true, onSelect: \\(\\) => ${fn}\\(`));
     }
   });
   it("sub-task and decision forms mark their required fields", () => {

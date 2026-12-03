@@ -85,6 +85,12 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid metric type." }, { status: 400 });
     }
 
+    // v196: unit is set-or-clear by key presence (the M5 rider pattern)
+    // -- an absent key leaves the stored unit alone, an explicit null
+    // clears it. The numeric values keep COALESCE: null is not a
+    // meaningful number for them.
+    const hasUnit = "unit" in body;
+
     const [keyResult] = await database.sql`
       UPDATE key_results SET
         title = COALESCE(${body.title ?? null}, title),
@@ -92,7 +98,7 @@ export default withSentry(async (req: Request) => {
         start_value = COALESCE(${body.startValue ?? null}, start_value),
         current_value = COALESCE(${body.currentValue ?? null}, current_value),
         target_value = COALESCE(${body.targetValue ?? null}, target_value),
-        unit = COALESCE(${body.unit ?? null}, unit),
+        unit = CASE WHEN ${hasUnit} THEN ${body.unit ?? null} ELSE unit END,
         updated_at = now()
       WHERE id = ${id}
       RETURNING id, objective_id, title, metric_type, start_value, current_value, target_value, unit, created_at, updated_at

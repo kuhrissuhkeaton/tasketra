@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v196",
+    date: "Dec 3, 2026",
+    title: "Goals (OKRs), rebuilt",
+    body: "The Goals (OKRs) tab now works like the other registers: your objectives in one list with search and status filters on the left, and the selected objective in a panel on the right. Status, owner, target date and description can each be changed or cleared in the panel, progress shows as a bar with the average across its key results, and key results are managed right in the panel — add them, edit their start, current and target values, or delete them with a 10-second Undo. Deleting an objective offers Undo too, and brings its key results back with it.",
+  },
+  {
     version: "v195",
     date: "Dec 3, 2026",
     title: "Stakeholders, rebuilt",

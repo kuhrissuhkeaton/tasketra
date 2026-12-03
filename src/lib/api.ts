@@ -1779,6 +1779,8 @@ export const api = {
       body: JSON.stringify({ id, title: patch.title, description: patch.description, ownerName: patch.owner_name, targetDate: patch.target_date, status: patch.status }),
     }),
   deleteObjective: (id: string) => request<{ ok: true }>(`/objectives?id=${id}`, { method: "DELETE" }),
+  restoreObjective: (id: string) =>
+    request<{ ok: true }>("/objectives", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   createKeyResult: (
     objectiveId: string, title: string,
@@ -1800,6 +1802,8 @@ export const api = {
       }),
     }),
   deleteKeyResult: (id: string) => request<{ ok: true }>(`/key-results?id=${id}`, { method: "DELETE" }),
+  restoreKeyResult: (id: string) =>
+    request<{ ok: true }>("/key-results", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listMembers: (projectId: string) =>
     request<{ owner: { id: string; email: string }; members: ProjectMember[] }>(`/members?projectId=${projectId}`),

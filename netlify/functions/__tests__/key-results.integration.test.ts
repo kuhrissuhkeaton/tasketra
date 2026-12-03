@@ -148,6 +148,32 @@ describe("key-results", () => {
       );
       expect(res.status).toBe(404);
     });
+
+    // v196: unit is set-or-clear by key presence -- an explicit null
+    // clears it, an absent key leaves the stored unit alone.
+    it("clears the unit on explicit null, and keeps it when the key is absent", async () => {
+      const owner = await createTestUser("kr-unit@example.com");
+      const project = await createTestProject(owner.id);
+      const objective = await createObjective(owner, project.id);
+      const create = await keyResultsHandler(
+        asUser(owner, { method: "POST", url: "https://tasketra.com/api/key-results", body: { objectiveId: objective.id, title: "Tickets closed", metricType: "number", startValue: 0, targetValue: 40, unit: "tickets" } })
+      );
+      const { keyResult } = await jsonBody<{ keyResult: any }>(create);
+      expect(keyResult.unit).toBe("tickets");
+
+      const keep = await keyResultsHandler(
+        asUser(owner, { method: "PATCH", url: "https://tasketra.com/api/key-results", body: { id: keyResult.id, currentValue: 10 } })
+      );
+      const { keyResult: kept } = await jsonBody<{ keyResult: any }>(keep);
+      expect(kept.unit).toBe("tickets");
+
+      const cleared = await keyResultsHandler(
+        asUser(owner, { method: "PATCH", url: "https://tasketra.com/api/key-results", body: { id: keyResult.id, unit: null } })
+      );
+      expect(cleared.status).toBe(200);
+      const { keyResult: after } = await jsonBody<{ keyResult: any }>(cleared);
+      expect(after.unit).toBeNull();
+    });
   });
 
   describe("DELETE /api/key-results", () => {
