@@ -443,7 +443,7 @@ export default function ProjectHome() {
         {tab === "okrs" && <OkrsTab projectId={id} />}
         {tab === "issues" && <IssuesTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "issues" ? highlightId : null} />}
         {tab === "risks" && <RisksTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "risks" ? highlightId : null} />}
-        {tab === "assumptions" && <AssumptionsTab projectId={id} />}
+        {tab === "assumptions" && <AssumptionsTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "dependencies" && <DependenciesTab projectId={id} />}
         {tab === "quality" && <QualityTab projectId={id} />}
         {tab === "compliance" && <ComplianceTab projectId={id} />}
@@ -3195,8 +3195,7 @@ const ASSUMPTION_STATUS_LABEL: Record<Assumption["status"], string> = {
   invalidated: "Invalidated",
 };
 
-function AssumptionsTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function AssumptionsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [assumptions, setAssumptions] = useState<Assumption[]>([]);
   const [statement, setStatement] = useState("");
   const [notes, setNotes] = useState("");
@@ -3205,13 +3204,22 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
   const [newStatus, setNewStatus] = useState<Assumption["status"]>("unconfirmed");
   const [view, setView] = useState<"list" | "board">("list");
   const [dragOverStatus, setDragOverStatus] = useState<Assumption["status"] | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editStatement, setEditStatement] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [editOwner, setEditOwner] = useState("");
-  const [editCheckBy, setEditCheckBy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // v191 (Phase 5): the panel-template state -- search + chips over one
+  // list, the selected assumption in the detail panel, per-field
+  // editors, and delete with the 10-second Undo.
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | Assumption["status"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<null | "statement" | "notes" | "owner" | "checkby">(null);
+  const [statusEditing, setStatusEditing] = useState(false);
+  const [dStatement, setDStatement] = useState("");
+  const [dNotes, setDNotes] = useState("");
+  const [dOwner, setDOwner] = useState("");
+  const [dCheckBy, setDCheckBy] = useState("");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const { assumptions } = await api.listAssumptions(projectId);
@@ -3254,35 +3262,111 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
     if (assumptionId) setStatus(assumptionId, status);
   }
 
-  function startEdit(a: Assumption) {
-    setEditingId(a.id);
-    setEditStatement(a.statement);
-    setEditNotes(a.notes || "");
-    setEditOwner(a.owner_name || "");
-    setEditCheckBy(a.check_by ? a.check_by.slice(0, 10) : "");
+  // v191: per-field saves from the panel. Notes, owner, and check-by
+  // clear with an explicit null (assumptions.mts is set-or-clear for
+  // all three as of v191).
+  function beginEdit(field: NonNullable<typeof editField>, a: Assumption) {
+    if (field === "statement") setDStatement(a.statement);
+    if (field === "notes") setDNotes(a.notes || "");
+    if (field === "owner") setDOwner(a.owner_name || "");
+    if (field === "checkby") setDCheckBy(a.check_by ? a.check_by.slice(0, 10) : "");
+    setEditField(editField === field ? null : field);
   }
 
-  async function saveEdit(id: string) {
-    if (!editStatement.trim()) return;
-    await api.updateAssumption(id, {
-      statement: editStatement.trim(), notes: editNotes || undefined, owner_name: editOwner || undefined,
-      check_by: editCheckBy || undefined,
-    } as any);
-    setEditingId(null);
-    load();
+  async function saveField(a: Assumption, field: NonNullable<typeof editField>) {
+    try {
+      if (field === "statement") {
+        if (!dStatement.trim()) return;
+        await api.updateAssumption(a.id, { statement: dStatement.trim() });
+      } else if (field === "notes") {
+        await api.updateAssumption(a.id, { notes: dNotes.trim() || null });
+      } else if (field === "owner") {
+        await api.updateAssumption(a.id, { owner_name: dOwner.trim() || null });
+      } else if (field === "checkby") {
+        await api.updateAssumption(a.id, { check_by: dCheckBy || null });
+      }
+      setEditField(null);
+      announce("Assumption updated.");
+      noteProjectChanged(projectId);
+      load();
+    } catch {
+      setError("Could not save that change. Try again.");
+    }
   }
 
-  async function removeAssumption(id: string, label: string) {
-    if (!(await confirmDialog(`Delete assumption "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteAssumption(id);
+  // v191: delete is immediate, with the 10-second Undo (the app-wide
+  // standard from Phase 4).
+  async function removeAssumption(a: Assumption) {
+    try {
+      await api.deleteAssumption(a.id);
+    } catch {
+      setError("Could not delete that assumption. Try again.");
+      return;
+    }
+    setAssumptions((cur) => cur.filter((x) => x.id !== a.id));
+    if (selId === a.id) setSelId(null);
+    setUndo({ id: a.id, label: a.statement });
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
     announce("Deleted.");
-    load();
   }
+
+  async function undoDelete() {
+    if (!undo) return;
+    const target = undo;
+    setUndo(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    try {
+      await api.restoreAssumption(target.id);
+      announce("Restored.");
+      load();
+    } catch {
+      setError("Could not restore that assumption. It is still in Trash.");
+    }
+  }
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+      </div>
+    );
+  }
+
+  const toCheck = assumptions.filter((a) => a.status === "unconfirmed");
+  const pastDue = assumptions.filter((a) => a.status === "unconfirmed" && (daysUntil(a.check_by) ?? 1) < 0);
+  const confirmed = assumptions.filter((a) => a.status === "confirmed");
+  const invalidated = assumptions.filter((a) => a.status === "invalidated");
+  const q = query.trim().toLowerCase();
+  const visible = assumptions.filter((a) =>
+    (chip === "all" || a.status === chip) &&
+    (!q || a.statement.toLowerCase().includes(q) || (a.notes || "").toLowerCase().includes(q) || (a.owner_name || "").toLowerCase().includes(q))
+  );
+  const sel = assumptions.find((a) => a.id === selId) ?? visible[0] ?? null;
+
+  const headline = `${assumptions.length} assumption${assumptions.length === 1 ? "" : "s"}${toCheck.length > 0 ? `, ${toCheck.length} to check` : ""}`;
+  const subParts: string[] = [];
+  if (toCheck.length > 0) subParts.push(`${toCheck.length} still to check`);
+  if (pastDue.length > 0) subParts.push(`${pastDue.length} past their check date`);
+  if (confirmed.length > 0) subParts.push(`${confirmed.length} confirmed`);
+  if (invalidated.length > 0) subParts.push(`${invalidated.length} invalidated`);
+  if (assumptions.length > 0 && toCheck.length === 0) subParts.push("nothing waiting on a check");
+
+  const statusPill = (s: Assumption["status"]) =>
+    s === "confirmed" ? "pill pill-green" : s === "invalidated" ? "pill pill-red" : "pill pill-gold";
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
-    <div>
+    <section className="tk-panel">
+      <p className="tk-eyebrow">{projectName} · Plan · Assumptions</p>
+      <h1 className="tk-headline">{headline}</h1>
+      {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
       <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
         Things you're treating as true for planning purposes. Write them down so the plan gets
         revisited if one turns out wrong.
@@ -3290,6 +3374,15 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
       <HowItWorks label="How assumptions work" article="assumptions">
         Each assumption gets a check date, the day someone confirms it still holds. When one turns out wrong, revisit the plan in the same sitting, because it usually moves dates, money, or scope.
       </HowItWorks>
+
+      {assumptions.length > 0 && (
+        <StatCards>
+          <StatCard label="To check" value={String(assumptions.filter((a) => a.status === "unconfirmed").length)} />
+          <StatCard label="Past check date" value={String(assumptions.filter((a) => a.status === "unconfirmed" && (daysUntil(a.check_by) ?? 1) < 0).length)} tone={assumptions.some((a) => a.status === "unconfirmed" && (daysUntil(a.check_by) ?? 1) < 0) ? "warn" : undefined} />
+          <StatCard label="Confirmed" value={String(assumptions.filter((a) => a.status === "confirmed").length)} />
+        </StatCards>
+      )}
+
       <QuickAddForm
         storageKey="assumptions"
         hasRows={assumptions.length > 0}
@@ -3320,118 +3413,198 @@ function AssumptionsTab({ projectId }: { projectId: string }) {
       />
       {error && <p className="form-error">{error}</p>}
 
-      <div className="view-toggle">
-        <button
-          className={view === "list" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("list")}
-        >
-          List
-        </button>
-        <button
-          className={view === "board" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("board")}
-        >
-          Board
-        </button>
-      </div>
-
-      {view === "board" ? (
-        <div className="kanban-board">
-          {(Object.keys(ASSUMPTION_STATUS_LABEL) as Assumption["status"][]).map((status) => (
-            <div
-              key={status}
-              className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
-              onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
-              onDragLeave={() => setDragOverStatus(null)}
-              onDrop={(e) => onDropOnColumn(e, status)}
-            >
-              <div className="kanban-column-head">
-                {ASSUMPTION_STATUS_LABEL[status]}
-                <span className="kanban-column-count">{assumptions.filter((a) => a.status === status).length}</span>
-              </div>
-              {assumptions.filter((a) => a.status === status).map((a) => (
-                <div
-                  key={a.id}
-                  className="kanban-card"
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", a.id)}
-                >
-                  <div>{a.statement}</div>
-                  <div className="muted">
-                    {a.owner_name || "unassigned"}{a.check_by ? ` -- ${fmtDay(a.check_by)}` : ""}
-                  </div>
-                </div>
-              ))}
-              {assumptions.filter((a) => a.status === status).length === 0 && (
-                <div className="muted kanban-empty">Drop assumptions here</div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-      <>
-      <StatCards>
-        <StatCard label="To check" value={String(assumptions.filter((a) => a.status === "unconfirmed").length)} />
-        <StatCard label="Past check date" value={String(assumptions.filter((a) => a.status === "unconfirmed" && (daysUntil(a.check_by) ?? 1) < 0).length)} tone={assumptions.some((a) => a.status === "unconfirmed" && (daysUntil(a.check_by) ?? 1) < 0) ? "warn" : undefined} />
-        <StatCard label="Confirmed" value={String(assumptions.filter((a) => a.status === "confirmed").length)} />
-      </StatCards>
       {assumptions.length === 0 ? (
         <TeachEmpty title="No assumptions logged yet" body="Add one above to track what you are taking for granted. Give each assumption a check date so it gets re-tested before it quietly becomes a problem." article="assumptions" />
       ) : (
-        <ul className="rg-list" aria-label="Assumptions">
-          {assumptions.map((a) => (
-            editingId === a.id ? (
-              <li key={a.id} className="rg-edit">
-                <div className="rg-edit-fields">
-                  <input aria-label="Statement" value={editStatement} onChange={(e) => setEditStatement(e.target.value)} />
-                  <textarea aria-label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} rows={2} placeholder="Notes" />
-                  <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
-                  <DateField ariaLabel="Check by" value={editCheckBy} onChange={setEditCheckBy} />
-                </div>
-                <div className="rg-edit-actions">
-                  <span className="muted">{ASSUMPTION_STATUS_LABEL[a.status]}</span>
-                  <button className="btn btn-primary" type="button" onClick={() => saveEdit(a.id)}>Save</button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
-                </div>
-              </li>
-            ) : (
-              <RegisterRow
-                key={a.id}
-                title={a.statement}
-                meta={<>{a.owner_name || "No owner"}{a.notes ? ` \u00b7 ${a.notes}` : ""}</>}
-                flag={lateFlag(a.check_by, a.status === "unconfirmed")}
-                date={a.check_by ? fmtDay(a.check_by) : null}
-                dateLabel="Check by"
-                control={
-                  <select aria-label="Status"
-                    className={`status-select status-select-${a.status}`}
-                    value={a.status}
-                    onChange={(e) => setStatus(a.id, e.target.value as Assumption["status"])}
-                  >
-                    {Object.entries(ASSUMPTION_STATUS_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                }
-                actions={
-                  <>
-                    <button className="btn-link" type="button" onClick={() => startEdit(a)}>Edit</button>
-                    <RowActionsMenu
-                      label={`More actions for ${a.statement}`}
-                      items={[{ label: "Delete", danger: true, onSelect: () => removeAssumption(a.id, a.statement) }]}
-                    />
-                  </>
-                }
+        <div className="tk-work">
+          <section className="tk-panel" aria-label="Assumptions">
+            <div className="tk-toolbar">
+              <input
+                className="tk-search"
+                type="search"
+                placeholder="Search assumptions"
+                aria-label="Search assumptions"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
-            )
-          ))}
-        </ul>
+              <div className="tk-chips" role="group" aria-label="Filter assumptions">
+                {([["all", "All"], ["unconfirmed", "Unconfirmed"], ["confirmed", "Confirmed"], ["invalidated", "Invalidated"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
+                ))}
+              </div>
+              <div className="tk-seg" role="group" aria-label="View">
+                {([["list", "List"], ["board", "Board"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={view === key ? "on" : ""} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            {view === "board" ? (
+              <div className="kanban-board kanban-board-3">
+                {(Object.keys(ASSUMPTION_STATUS_LABEL) as Assumption["status"][]).map((status) => (
+                  <div
+                    key={status}
+                    className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
+                    onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
+                    onDragLeave={() => setDragOverStatus(null)}
+                    onDrop={(e) => onDropOnColumn(e, status)}
+                  >
+                    <div className="kanban-column-head">
+                      {ASSUMPTION_STATUS_LABEL[status]}
+                      <span className="kanban-column-count">{assumptions.filter((a) => a.status === status).length}</span>
+                    </div>
+                    {assumptions.filter((a) => a.status === status).map((a) => (
+                      <div
+                        key={a.id}
+                        className="kanban-card"
+                        draggable
+                        onDragStart={(e) => e.dataTransfer.setData("text/plain", a.id)}
+                        onClick={() => { setSelId(a.id); setEditField(null); }}
+                      >
+                        <div>{a.statement}</div>
+                        <div className="muted">
+                          {a.owner_name || "unassigned"}{a.check_by ? ` -- ${fmtDay(a.check_by)}` : ""}
+                        </div>
+                      </div>
+                    ))}
+                    {assumptions.filter((a) => a.status === status).length === 0 && (
+                      <div className="muted kanban-empty">Drop assumptions here</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : visible.length === 0 ? (
+              <p className="tk-empty">
+                No assumptions match.{" "}
+                <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+              </p>
+            ) : (
+              <ul className="tk-list">
+                {visible.map((a) => {
+                  const flag = lateFlag(a.check_by, a.status === "unconfirmed");
+                  return (
+                    <li
+                      key={a.id}
+                      className={`tk-row${sel?.id === a.id ? " tk-row-selected" : ""}`}
+                    >
+                      <button type="button" className="tk-row-title" aria-current={sel?.id === a.id || undefined} onClick={() => { setSelId(a.id); setEditField(null); }}>
+                        {a.statement}
+                      </button>
+                      <span className="tk-row-meta">
+                        {a.owner_name || "No owner"}
+                        {a.notes ? ` · ${a.notes}` : ""}
+                        {flag ? ` · ${flag.text}` : ""}
+                      </span>
+                      <span className={statusPill(a.status)}>{ASSUMPTION_STATUS_LABEL[a.status]}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <div className="tk-foot">
+              <span className="muted">Showing {view === "board" ? assumptions.length : visible.length} of {assumptions.length}</span>
+            </div>
+          </section>
+
+          <section className="tk-panel tk-detail" aria-label="Assumption detail">
+            <p className="tk-eyebrow">Assumption detail</p>
+            {!sel ? (
+              <p className="tk-empty">Pick an assumption and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+            ) : (
+              <>
+                {editField === "statement" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Assumption statement" value={dStatement} onChange={(e) => setDStatement(e.target.value)} autoFocus />
+                    <button className="btn btn-primary btn-small" type="button" disabled={!dStatement.trim()} onClick={() => saveField(sel, "statement")}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <h2 className="tk-detail-title">
+                    {sel.statement}{" "}
+                    <button type="button" className="tk-action" onClick={() => beginEdit("statement", sel)}>Edit</button>
+                  </h2>
+                )}
+
+                {fieldRow(
+                  "Status",
+                  ASSUMPTION_STATUS_LABEL[sel.status],
+                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  statusEditing && (
+                    <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Assumption["status"]); setStatusEditing(false); }}>
+                      {Object.entries(ASSUMPTION_STATUS_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  editField === "owner" && (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "owner")}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Check by",
+                  sel.check_by ? fmtDay(sel.check_by) : <span className="tk-notset">No check date</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("checkby", sel)}>{sel.check_by ? "Change" : "Set"}</button>,
+                  editField === "checkby" && (
+                    <span className="tk-field-edit">
+                      <DateField ariaLabel="Check by" value={dCheckBy} onChange={setDCheckBy} />
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "checkby")}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Notes",
+                  sel.notes ? sel.notes : <span className="tk-notset">No notes</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("notes", sel)}>{sel.notes ? "Edit" : "Add"}</button>,
+                  editField === "notes" && (
+                    <span className="tk-field-edit tk-field-edit-block">
+                      <textarea aria-label="Notes" rows={3} value={dNotes} onChange={(e) => setDNotes(e.target.value)} />
+                      <span className="tk-field-edit">
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "notes")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null,
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeAssumption(sel)}>Delete assumption</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
       )}
-      </>
+
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>“{undo.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndo(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
       )}
-    </div>
+    </section>
   );
 }
 const DEPENDENCY_STATUS_LABEL: Record<Dependency["status"], string> = {

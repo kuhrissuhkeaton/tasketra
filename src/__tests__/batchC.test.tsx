@@ -74,7 +74,9 @@ describe("row actions pattern (static)", () => {
     expect(inline).toEqual(["remove", "removeDocument", "removeMeeting", "removeResponse"]);
   });
   it("the converted rows put Delete in a labelled row menu", () => {
-    for (const fn of ["removeAssumption", "removeDependency", "removeObjective", "removeKeyResult", "removeStakeholder", "removeChangeRequest", "removeLesson"]) {
+    // v191: assumptions delete from the detail panel's tk-delete now
+    // (the register pattern), so removeAssumption leaves this list.
+    for (const fn of ["removeDependency", "removeObjective", "removeKeyResult", "removeStakeholder", "removeChangeRequest", "removeLesson"]) {
       expect(projectHome).toMatch(new RegExp(`label=\\{\`More actions for[^\\n]*\\n\\s*items=\\{\\[\\{ label: "Delete", danger: true, onSelect: \\(\\) => ${fn}\\(`));
     }
   });

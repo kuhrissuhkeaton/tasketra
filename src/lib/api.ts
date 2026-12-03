@@ -1682,6 +1682,8 @@ export const api = {
       method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name, checkBy: patch.check_by }),
     }),
   deleteAssumption: (id: string) => request<{ ok: true }>(`/assumptions?id=${id}`, { method: "DELETE" }),
+  restoreAssumption: (id: string) =>
+    request<{ ok: true }>("/assumptions", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listDependencies: (projectId: string) => request<{ dependencies: Dependency[] }>(`/dependencies?projectId=${projectId}`),
   createDependency: (

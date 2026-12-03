@@ -77,13 +77,24 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid status." }, { status: 400 });
     }
 
+    // v191 (Phase 5): notes, owner_name, and check_by are set-or-clear --
+    // an explicit null clears, a value sets, an absent key leaves the
+    // stored value alone. They rode COALESCE before (the M5 rider
+    // pattern), so once typed they could never be removed.
+    const hasNotes = "notes" in body;
+    const nextNotes: string | null = hasNotes ? (body.notes ?? null) : null;
+    const hasOwner = "ownerName" in body;
+    const nextOwner: string | null = hasOwner ? (body.ownerName ?? null) : null;
+    const hasCheckBy = "checkBy" in body;
+    const nextCheckBy: string | null = hasCheckBy ? (body.checkBy ?? null) : null;
+
     const [assumption] = await database.sql`
       UPDATE assumptions SET
         statement = COALESCE(${body.statement ?? null}, statement),
-        notes = COALESCE(${body.notes ?? null}, notes),
+        notes = CASE WHEN ${hasNotes} THEN ${nextNotes} ELSE notes END,
         status = COALESCE(${body.status ?? null}, status),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
-        check_by = COALESCE(${body.checkBy ?? null}, check_by),
+        owner_name = CASE WHEN ${hasOwner} THEN ${nextOwner} ELSE owner_name END,
+        check_by = CASE WHEN ${hasCheckBy} THEN ${nextCheckBy} ELSE check_by END,
         validated_at = CASE WHEN ${body.status ?? null} IN ('confirmed','invalidated') THEN now() ELSE validated_at END,
         updated_at = now()
       WHERE id = ${id}
@@ -91,7 +102,7 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      statement: body.statement, notes: body.notes, status: body.status, owner_name: body.ownerName, check_by: body.checkBy,
+      statement: body.statement, notes: hasNotes ? nextNotes : undefined, status: body.status, owner_name: hasOwner ? nextOwner : undefined, check_by: hasCheckBy ? nextCheckBy : undefined,
     }, ASSUMPTION_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "assumption", entityId: id, entityTitle: assumption.statement, action: "updated", summary });
 

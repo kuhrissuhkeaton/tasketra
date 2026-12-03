@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v191",
+    date: "Dec 3, 2026",
+    title: "Assumptions, rebuilt",
+    body: "The Assumptions tab now leads with the plain count and how many still need checking, over the same three summary cards as before. Clicking an assumption opens it in a panel beside the list — status, owner, check-by date, and notes — each changeable in place, and the owner, check-by date, and notes can be cleared too. One list with search and filters (Unconfirmed, Confirmed, Invalidated) sits beside the board, which still takes drag and drop, and deleting an assumption offers a 10-second Undo, the same as tasks, risks, decisions, and issues.",
+  },
+  {
     version: "v190",
     date: "Dec 3, 2026",
     title: "Issues, rebuilt",
