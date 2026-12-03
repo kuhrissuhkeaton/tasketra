@@ -21,6 +21,15 @@ export function initials(nameOrEmail: string): string {
   const namePart = trimmed.includes("@") ? trimmed.split("@")[0] : trimmed;
   const parts = namePart.split(/[\s._-]+/).filter(Boolean);
   if (parts.length === 0) return trimmed[0]?.toUpperCase() || "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
+  // v195.1: initials are letters only -- a word that starts with
+  // punctuation (a parenthetical like "(Clinic)") used to put that
+  // character in the circle ("S(" for "Sponsor (Clinic)").
+  const firstLetter = (s: string) => s.match(/[A-Za-z]/)?.[0]?.toUpperCase() || "";
+  if (parts.length === 1) {
+    const letters = parts[0].replace(/[^A-Za-z]/g, "");
+    return letters.slice(0, 2).toUpperCase() || "?";
+  }
+  const letters = parts.map(firstLetter).filter(Boolean);
+  if (letters.length === 0) return "?";
+  return (letters[0] + (letters[1] || "")).slice(0, 2);
 }

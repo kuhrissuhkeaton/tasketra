@@ -215,6 +215,16 @@ describe("StakeholdersTab (v195 panel template)", () => {
     expect(patch?.body).toMatchObject({ id: "sh-1", role: null });
   });
 
+  it("keeps the email note behind the help circle, not under the field (v195.1)", async () => {
+    await mount();
+    expect(host.textContent).not.toContain("Adding an email does not send anything");
+    const helpBtn = [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Help: Email");
+    expect(helpBtn).toBeTruthy();
+    await click(helpBtn);
+    expect(host.textContent).toContain("Adding an email does not send anything");
+    expect(host.textContent).toContain("Invites go out only when you choose Send invite.");
+  });
+
   it("deletes with the Undo bar and restores on Undo", async () => {
     await mount();
     await click(host.querySelector(".tk-delete"));
