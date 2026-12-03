@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v193",
+    date: "Dec 3, 2026",
+    title: "Change requests, rebuilt",
+    body: "Change requests (under Decisions) now lead with the plain count and how many are still proposed, over three summary cards. Clicking a request opens it in a panel beside the list — status, requested by, description, reason, schedule and budget impact, and decided by — each changeable in place, and all of them can be cleared too. Change control board sign-off lives in the panel when your project uses it. One list carries search and filters (Proposed, Approved, Rejected, Implemented), and deleting a request offers a 10-second Undo, the same as the other registers.",
+  },
+  {
     version: "v192",
     date: "Dec 3, 2026",
     title: "Dependencies, rebuilt",

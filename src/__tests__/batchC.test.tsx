@@ -77,8 +77,9 @@ describe("row actions pattern (static)", () => {
     // v191: assumptions delete from the detail panel's tk-delete now
     // (the register pattern), so removeAssumption leaves this list.
     // v192: dependencies followed (same pattern), so removeDependency
-    // leaves it too.
-    for (const fn of ["removeObjective", "removeKeyResult", "removeStakeholder", "removeChangeRequest", "removeLesson"]) {
+    // leaves it too. v193: change requests followed, so
+    // removeChangeRequest leaves it too.
+    for (const fn of ["removeObjective", "removeKeyResult", "removeStakeholder", "removeLesson"]) {
       expect(projectHome).toMatch(new RegExp(`label=\\{\`More actions for[^\\n]*\\n\\s*items=\\{\\[\\{ label: "Delete", danger: true, onSelect: \\(\\) => ${fn}\\(`));
     }
   });

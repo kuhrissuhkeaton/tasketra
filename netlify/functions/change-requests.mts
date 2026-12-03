@@ -122,16 +122,34 @@ export default withSentry(async (req: Request) => {
       }
     }
 
+    // v193 (Phase 5): description, reason, requested_by, decided_by,
+    // schedule_impact_days, and budget_impact are set-or-clear -- an
+    // explicit null clears, a value sets, an absent key leaves the
+    // stored value alone. They rode COALESCE before (the M5 rider
+    // pattern), so once typed they could never be removed.
+    const hasDescription = "description" in body;
+    const nextDescription: string | null = hasDescription ? (body.description ?? null) : null;
+    const hasReason = "reason" in body;
+    const nextReason: string | null = hasReason ? (body.reason ?? null) : null;
+    const hasSchedule = "scheduleImpactDays" in body;
+    const nextSchedule: number | null = hasSchedule ? (body.scheduleImpactDays ?? null) : null;
+    const hasBudget = "budgetImpact" in body;
+    const nextBudget: number | null = hasBudget ? (body.budgetImpact ?? null) : null;
+    const hasRequestedBy = "requestedBy" in body;
+    const nextRequestedBy: string | null = hasRequestedBy ? (body.requestedBy ?? null) : null;
+    const hasDecidedBy = "decidedBy" in body;
+    const nextDecidedBy: string | null = hasDecidedBy ? (body.decidedBy ?? null) : null;
+
     const [changeRequest] = await database.sql`
       UPDATE change_requests SET
         title = COALESCE(${body.title ?? null}, title),
-        description = COALESCE(${body.description ?? null}, description),
-        reason = COALESCE(${body.reason ?? null}, reason),
-        schedule_impact_days = COALESCE(${body.scheduleImpactDays ?? null}, schedule_impact_days),
-        budget_impact = COALESCE(${body.budgetImpact ?? null}, budget_impact),
+        description = CASE WHEN ${hasDescription} THEN ${nextDescription} ELSE description END,
+        reason = CASE WHEN ${hasReason} THEN ${nextReason} ELSE reason END,
+        schedule_impact_days = CASE WHEN ${hasSchedule} THEN ${nextSchedule} ELSE schedule_impact_days END,
+        budget_impact = CASE WHEN ${hasBudget} THEN ${nextBudget} ELSE budget_impact END,
         status = COALESCE(${body.status ?? null}, status),
-        requested_by = COALESCE(${body.requestedBy ?? null}, requested_by),
-        decided_by = COALESCE(${body.decidedBy ?? null}, decided_by),
+        requested_by = CASE WHEN ${hasRequestedBy} THEN ${nextRequestedBy} ELSE requested_by END,
+        decided_by = CASE WHEN ${hasDecidedBy} THEN ${nextDecidedBy} ELSE decided_by END,
         decided_at = CASE WHEN ${body.status ?? null} IN ('approved','rejected') THEN now() ELSE decided_at END,
         updated_at = now()
       WHERE id = ${id}
@@ -140,9 +158,9 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      title: body.title, description: body.description, reason: body.reason,
-      schedule_impact_days: body.scheduleImpactDays, budget_impact: body.budgetImpact,
-      status: body.status, requested_by: body.requestedBy, decided_by: body.decidedBy,
+      title: body.title, description: hasDescription ? nextDescription : undefined, reason: hasReason ? nextReason : undefined,
+      schedule_impact_days: hasSchedule ? nextSchedule : undefined, budget_impact: hasBudget ? nextBudget : undefined,
+      status: body.status, requested_by: hasRequestedBy ? nextRequestedBy : undefined, decided_by: hasDecidedBy ? nextDecidedBy : undefined,
     }, CR_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "change_request", entityId: id, entityTitle: changeRequest.title, action: "updated", summary });
 

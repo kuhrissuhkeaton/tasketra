@@ -6492,7 +6492,7 @@ function DecisionsTab({ projectId, projectName }: { projectId: string; projectNa
         </button>
       </div>
       {view === "decisions" && <StakeholderDecisionsTab projectId={projectId} projectName={projectName} />}
-      {view === "change_requests" && <ChangeRequestsTab projectId={projectId} />}
+      {view === "change_requests" && <ChangeRequestsTab projectId={projectId} projectName={projectName} />}
     </div>
   );
 }
@@ -7312,8 +7312,7 @@ function fmtSignedDays(n: number | null): string {
   return `${sign}${Math.abs(n)}d`;
 }
 
-function ChangeRequestsTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function ChangeRequestsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const { user } = useAuth();
   const [items, setItems] = useState<ChangeRequest[]>([]);
   const [ccbEnabled, setCcbEnabled] = useState(false);
@@ -7326,14 +7325,22 @@ function ChangeRequestsTab({ projectId }: { projectId: string }) {
   const [scheduleImpactDays, setScheduleImpactDays] = useState("");
   const [budgetImpact, setBudgetImpact] = useState("");
   const [requestedBy, setRequestedBy] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editReason, setEditReason] = useState("");
-  const [editDecidedBy, setEditDecidedBy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
+  // v193 (Phase 5): the panel-template state -- search + chips over
+  // one list, the selected request in the detail panel, per-field
+  // editors, and delete with the 10-second Undo.
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | ChangeRequest["status"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<null | "title" | "description" | "reason" | "requestedby" | "decidedby" | "schedule" | "budget">(null);
+  const [statusEditing, setStatusEditing] = useState(false);
+  const [dTitle, setDTitle] = useState("");
+  const [dText, setDText] = useState("");
+  const [dNum, setDNum] = useState("");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const [{ changeRequests }, { project }, { members }] = await Promise.all([
@@ -7398,35 +7405,151 @@ function ChangeRequestsTab({ projectId }: { projectId: string }) {
     }
   }
 
-  function startEdit(c: ChangeRequest) {
-    setEditingId(c.id);
-    setEditTitle(c.title);
-    setEditDescription(c.description || "");
-    setEditReason(c.reason || "");
-    setEditDecidedBy(c.decided_by || "");
+  // v193: per-field saves from the panel. Description, reason,
+  // requested-by, decided-by, and both impacts clear with an explicit
+  // null (change-requests.mts is set-or-clear for them as of v193).
+  function beginEdit(field: NonNullable<typeof editField>, c: ChangeRequest) {
+    if (field === "title") setDTitle(c.title);
+    if (field === "description") setDText(c.description || "");
+    if (field === "reason") setDText(c.reason || "");
+    if (field === "requestedby") setDText(c.requested_by || "");
+    if (field === "decidedby") setDText(c.decided_by || "");
+    if (field === "schedule") setDNum(c.schedule_impact_days === null || c.schedule_impact_days === undefined ? "" : String(c.schedule_impact_days));
+    if (field === "budget") setDNum(c.budget_impact === null || c.budget_impact === undefined ? "" : String(c.budget_impact));
+    setEditField(editField === field ? null : field);
   }
 
-  async function saveEdit(id: string) {
-    if (!editTitle.trim()) return;
-    await api.updateChangeRequest(id, {
-      title: editTitle.trim(), description: editDescription || undefined, reason: editReason || undefined,
-      decided_by: editDecidedBy || undefined,
-    } as any);
-    setEditingId(null);
-    load();
+  async function saveField(c: ChangeRequest, field: NonNullable<typeof editField>) {
+    try {
+      if (field === "title") {
+        if (!dTitle.trim()) return;
+        await api.updateChangeRequest(c.id, { title: dTitle.trim() });
+      } else if (field === "description") {
+        await api.updateChangeRequest(c.id, { description: dText.trim() || null });
+      } else if (field === "reason") {
+        await api.updateChangeRequest(c.id, { reason: dText.trim() || null });
+      } else if (field === "requestedby") {
+        await api.updateChangeRequest(c.id, { requested_by: dText.trim() || null });
+      } else if (field === "decidedby") {
+        await api.updateChangeRequest(c.id, { decided_by: dText.trim() || null });
+      } else if (field === "schedule") {
+        await api.updateChangeRequest(c.id, { schedule_impact_days: dNum.trim() === "" ? null : Number(dNum) });
+      } else if (field === "budget") {
+        await api.updateChangeRequest(c.id, { budget_impact: dNum.trim() === "" ? null : Number(dNum) });
+      }
+      setEditField(null);
+      announce("Change request updated.");
+      noteProjectChanged(projectId);
+      load();
+    } catch {
+      setError("Could not save that change. Try again.");
+    }
   }
 
-  async function removeChangeRequest(id: string, label: string) {
-    if (!(await confirmDialog(`Delete change request "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteChangeRequest(id);
+  // v193: delete is immediate, with the 10-second Undo (the app-wide
+  // standard from Phase 4).
+  async function removeChangeRequest(c: ChangeRequest) {
+    try {
+      await api.deleteChangeRequest(c.id);
+    } catch {
+      setError("Could not delete that change request. Try again.");
+      return;
+    }
+    setItems((cur) => cur.filter((x) => x.id !== c.id));
+    if (selId === c.id) setSelId(null);
+    setUndo({ id: c.id, label: c.title });
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
     announce("Deleted.");
-    load();
   }
+
+  async function undoDelete() {
+    if (!undo) return;
+    const target = undo;
+    setUndo(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    try {
+      await api.restoreChangeRequest(target.id);
+      announce("Restored.");
+      load();
+    } catch {
+      setError("Could not restore that change request. It is still in Trash.");
+    }
+  }
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+      </div>
+    );
+  }
+
+  function textEditor(c: ChangeRequest, field: "description" | "reason" | "requestedby" | "decidedby", label: string, block: boolean) {
+    if (editField !== field) return null;
+    const input = block ? (
+      <textarea aria-label={label} rows={3} value={dText} onChange={(e) => setDText(e.target.value)} />
+    ) : (
+      <input aria-label={label} value={dText} onChange={(e) => setDText(e.target.value)} />
+    );
+    return (
+      <span className={block ? "tk-field-edit tk-field-edit-block" : "tk-field-edit"}>
+        {input}
+        <span className="tk-field-edit">
+          <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(c, field)}>Save</button>
+          <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+        </span>
+      </span>
+    );
+  }
+
+  function numEditor(c: ChangeRequest, field: "schedule" | "budget", label: string) {
+    if (editField !== field) return null;
+    return (
+      <span className="tk-field-edit">
+        <input aria-label={label} type="number" value={dNum} onChange={(e) => setDNum(e.target.value)} />
+        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(c, field)}>Save</button>
+        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+      </span>
+    );
+  }
+
+  const proposed = items.filter((c) => c.status === "proposed");
+  const approved = items.filter((c) => c.status === "approved");
+  const rejected = items.filter((c) => c.status === "rejected");
+  const implemented = items.filter((c) => c.status === "implemented");
+  const q = query.trim().toLowerCase();
+  const visible = items.filter((c) =>
+    (chip === "all" || c.status === chip) &&
+    (!q || c.title.toLowerCase().includes(q) || (c.description || "").toLowerCase().includes(q) || (c.reason || "").toLowerCase().includes(q) || (c.requested_by || "").toLowerCase().includes(q))
+  );
+  const sel = items.find((c) => c.id === selId) ?? visible[0] ?? null;
+
+  const headline = `${items.length} change request${items.length === 1 ? "" : "s"}${proposed.length > 0 ? `, ${proposed.length} proposed` : ""}`;
+  const subParts: string[] = [];
+  if (proposed.length > 0) subParts.push(`${proposed.length} awaiting a decision`);
+  if (approved.length > 0) subParts.push(`${approved.length} approved`);
+  if (rejected.length > 0) subParts.push(`${rejected.length} rejected`);
+  if (implemented.length > 0) subParts.push(`${implemented.length} implemented`);
+  if (items.length > 0 && proposed.length === 0) subParts.push("nothing awaiting a decision");
+
+  const statusPill = (s: ChangeRequest["status"]) =>
+    s === "approved" ? "pill pill-green" : s === "rejected" ? "pill pill-red" : s === "implemented" ? "pill pill-navy" : "pill pill-gold";
+  const canSign = (c: ChangeRequest) =>
+    ccbEnabled && reviewers.length > 0 && c.ccb_approvals.length < reviewers.length && isReviewer && !c.ccb_approvals.some((a) => a.email === user?.email);
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
-    <div>
+    <section className="tk-panel">
+      <p className="tk-eyebrow">{projectName} · Track · Change requests</p>
+      <h1 className="tk-headline">{headline}</h1>
+      {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
       <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
         Scope changes worth a paper trail -- what's changing, why, who asked for it, and what it
         does to schedule and budget.
@@ -7434,6 +7557,15 @@ function ChangeRequestsTab({ projectId }: { projectId: string }) {
       <HowItWorks label="How change requests work" article="change-requests">
         The assessment is the point: writing down the schedule and budget effect before approval turns a casual yes into an informed one, and the record stays whether the answer is yes or no.
       </HowItWorks>
+
+      {items.length > 0 && (
+        <StatCards>
+          <StatCard label="Proposed" value={String(items.filter((c) => c.status === "proposed").length)} />
+          <StatCard label="Approved" value={String(items.filter((c) => c.status === "approved").length)} />
+          <StatCard label="Implemented" value={String(items.filter((c) => c.status === "implemented").length)} />
+        </StatCards>
+      )}
+
       <QuickAddForm
         storageKey="change-requests"
         hasRows={items.length > 0}
@@ -7469,88 +7601,170 @@ function ChangeRequestsTab({ projectId }: { projectId: string }) {
       {error && <p className="form-error">{error}</p>}
       {statusError && <p className="form-error">{statusError}</p>}
 
-      <ul className="rg-list" aria-label="Change requests">
-        {items.map((c) => (
-          editingId === c.id ? (
-            <li key={c.id} className="rg-edit">
-              <div className="rg-edit-fields">
-                <input aria-label="Title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-                <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={2} placeholder="Description" />
-                <textarea aria-label="Reason" value={editReason} onChange={(e) => setEditReason(e.target.value)} rows={2} placeholder="Reason" />
-                <input aria-label="Decided by"
-                  value={editDecidedBy} onChange={(e) => setEditDecidedBy(e.target.value)}
-                  placeholder="Decided by"
-                />
-              </div>
-              <div className="rg-edit-actions">
-                <span className="muted">{CR_STATUS_LABEL[c.status]} · Schedule {fmtSignedDays(c.schedule_impact_days)} · Budget {fmtSignedMoney(c.budget_impact)}</span>
-                <button className="btn btn-primary" type="button" onClick={() => saveEdit(c.id)}>Save</button>
-                <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
-              </div>
-            </li>
-          ) : (
-            <RegisterRow
-              key={c.id}
-              title={c.title}
-              meta={
-                <>
-                  {c.requested_by ? `Requested by ${c.requested_by}` : "No requester"}
-                  {c.reason ? ` \u00b7 ${c.reason}` : ""}
-                  {c.decided_by ? ` \u00b7 Decided by ${c.decided_by}` : ""}
-                  {ccbEnabled && (
-                    <span style={{ display: "block", marginTop: 4, fontSize: 13 }}>
-                      CCB: {c.ccb_approvals.length}/{reviewers.length} signed
-                      {reviewers.length > 0 && c.ccb_approvals.length < reviewers.length && isReviewer && !c.ccb_approvals.some((a) => a.email === user?.email) && (
-                        <>
-                          {" · "}
-                          <button
-                            className="btn-link"
-                            type="button"
-                            disabled={signingId === c.id}
-                            onClick={() => signOff(c.id)}
-                          >
-                            {signingId === c.id ? "Signing..." : "Sign off"}
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  )}
-                </>
-              }
-              pill={<span className="rg-amount"><span className="sr-only">Schedule impact </span>{fmtSignedDays(c.schedule_impact_days)}</span>}
-              date={<span className="rg-amount">{fmtSignedMoney(c.budget_impact)}</span>}
-              dateLabel="Budget impact"
-              control={
-                <select aria-label="Status"
-                  className={`status-select status-select-${c.status}`}
-                  value={c.status}
-                  onChange={(e) => setStatus(c.id, e.target.value as ChangeRequest["status"])}
-                >
-                  {Object.entries(CR_STATUS_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              }
-              actions={
-                <>
-                  <button className="btn-link" type="button" onClick={() => startEdit(c)}>Edit</button>
-                  <RowActionsMenu
-                    label={`More actions for ${c.title}`}
-                    items={[{ label: "Delete", danger: true, onSelect: () => removeChangeRequest(c.id, c.title) }]}
-                  />
-                </>
-              }
-            />
-          )
-        ))}
-      </ul>
-      {items.length === 0 && (
+      {items.length === 0 ? (
         <TeachEmpty title="No change requests logged yet" body="Add one above if scope shifts. A change request records what is changing, why, who asked for it, and what it does to schedule and budget." article="change-requests" />
+      ) : (
+        <div className="tk-work">
+          <section className="tk-panel" aria-label="Change requests">
+            <div className="tk-toolbar">
+              <input
+                className="tk-search"
+                type="search"
+                placeholder="Search change requests"
+                aria-label="Search change requests"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div className="tk-chips" role="group" aria-label="Filter change requests">
+                {([["all", "All"], ["proposed", "Proposed"], ["approved", "Approved"], ["rejected", "Rejected"], ["implemented", "Implemented"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            {visible.length === 0 ? (
+              <p className="tk-empty">
+                No change requests match.{" "}
+                <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+              </p>
+            ) : (
+              <ul className="tk-list">
+                {visible.map((c) => (
+                  <li
+                    key={c.id}
+                    className={`tk-row${sel?.id === c.id ? " tk-row-selected" : ""}`}
+                  >
+                    <button type="button" className="tk-row-title" aria-current={sel?.id === c.id || undefined} onClick={() => { setSelId(c.id); setEditField(null); }}>
+                      {c.title}
+                    </button>
+                    <span className="tk-row-meta">
+                      {c.requested_by ? `Requested by ${c.requested_by}` : "No requester"}
+                      {c.reason ? ` · ${c.reason}` : ""}
+                      {c.decided_by ? ` · Decided by ${c.decided_by}` : ""}
+                      {c.schedule_impact_days !== null && c.schedule_impact_days !== undefined ? ` · Schedule ${fmtSignedDays(c.schedule_impact_days)}` : ""}
+                      {c.budget_impact !== null && c.budget_impact !== undefined ? ` · Budget ${fmtSignedMoney(c.budget_impact)}` : ""}
+                    </span>
+                    <span className={statusPill(c.status)}>{CR_STATUS_LABEL[c.status]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="tk-foot">
+              <span className="muted">Showing {visible.length} of {items.length}</span>
+            </div>
+          </section>
+
+          <section className="tk-panel tk-detail" aria-label="Change request detail">
+            <p className="tk-eyebrow">Change request detail</p>
+            {!sel ? (
+              <p className="tk-empty">Pick a change request and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+            ) : (
+              <>
+                {editField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Change request title" value={dTitle} onChange={(e) => setDTitle(e.target.value)} autoFocus />
+                    <button className="btn btn-primary btn-small" type="button" disabled={!dTitle.trim()} onClick={() => saveField(sel, "title")}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <h2 className="tk-detail-title">
+                    {sel.title}{" "}
+                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                  </h2>
+                )}
+
+                {fieldRow(
+                  "Status",
+                  CR_STATUS_LABEL[sel.status],
+                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  statusEditing && (
+                    <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as ChangeRequest["status"]); setStatusEditing(false); }}>
+                      {Object.entries(CR_STATUS_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ),
+                )}
+
+                {ccbEnabled && fieldRow(
+                  "Change control board",
+                  `${sel.ccb_approvals.length} of ${reviewers.length} signed`,
+                  canSign(sel) ? (
+                    <button type="button" className="tk-action" disabled={signingId === sel.id} onClick={() => signOff(sel.id)}>{signingId === sel.id ? "Signing..." : "Sign off"}</button>
+                  ) : null,
+                  null,
+                )}
+
+                {fieldRow(
+                  "Requested by",
+                  sel.requested_by ? sel.requested_by : <span className="tk-notset">No requester</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("requestedby", sel)}>{sel.requested_by ? "Change" : "Add"}</button>,
+                  textEditor(sel, "requestedby", "Requested by", false),
+                )}
+
+                {fieldRow(
+                  "Description",
+                  sel.description ? sel.description : <span className="tk-notset">No description</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("description", sel)}>{sel.description ? "Edit" : "Add"}</button>,
+                  textEditor(sel, "description", "Description", true),
+                )}
+
+                {fieldRow(
+                  "Reason",
+                  sel.reason ? sel.reason : <span className="tk-notset">No reason given</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("reason", sel)}>{sel.reason ? "Edit" : "Add"}</button>,
+                  textEditor(sel, "reason", "Reason", true),
+                )}
+
+                {fieldRow(
+                  "Schedule impact",
+                  sel.schedule_impact_days !== null && sel.schedule_impact_days !== undefined ? fmtSignedDays(sel.schedule_impact_days) : <span className="tk-notset">Not recorded</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("schedule", sel)}>{sel.schedule_impact_days !== null && sel.schedule_impact_days !== undefined ? "Change" : "Record"}</button>,
+                  numEditor(sel, "schedule", "Schedule impact (days)"),
+                )}
+
+                {fieldRow(
+                  "Budget impact",
+                  sel.budget_impact !== null && sel.budget_impact !== undefined ? fmtSignedMoney(sel.budget_impact) : <span className="tk-notset">Not recorded</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("budget", sel)}>{sel.budget_impact !== null && sel.budget_impact !== undefined ? "Change" : "Record"}</button>,
+                  numEditor(sel, "budget", "Budget impact ($)"),
+                )}
+
+                {fieldRow(
+                  "Decided by",
+                  sel.decided_by ? sel.decided_by : <span className="tk-notset">Not decided yet</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("decidedby", sel)}>{sel.decided_by ? "Change" : "Add"}</button>,
+                  textEditor(sel, "decidedby", "Decided by", false),
+                )}
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null,
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeChangeRequest(sel)}>Delete change request</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
       )}
-    </div>
+
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>“{undo.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndo(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
+      )}
+    </section>
   );
 }
-
 type WorkloadRow = {
   owner: string;
   open: number;

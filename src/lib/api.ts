@@ -1660,6 +1660,8 @@ export const api = {
       }),
     }),
   deleteChangeRequest: (id: string) => request<{ ok: true }>(`/change-requests?id=${id}`, { method: "DELETE" }),
+  restoreChangeRequest: (id: string) =>
+    request<{ ok: true }>("/change-requests", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listLessons: (projectId: string) => request<{ lessons: Lesson[] }>(`/lessons?projectId=${projectId}`),
   createLesson: (projectId: string, summary: string, category?: Lesson["category"], details?: string, ownerName?: string) =>
