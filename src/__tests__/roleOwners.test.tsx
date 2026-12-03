@@ -219,7 +219,7 @@ describe("role owners in the project page (v162)", () => {
     expect(errors, errors.join("\n---\n")).toEqual([]);
   });
 
-  it("Decisions: the card shows its owner and the create form offers the owner picker", async () => {
+  it("Decisions: the panel shows its owner and the create form offers the owner picker", async () => {
     await mount("decisions", (url) => {
       if (/\/api\/decisions\?projectId=/.test(url)) {
         return {
@@ -235,15 +235,15 @@ describe("role owners in the project page (v162)", () => {
       if (/\/api\/stakeholders\?projectId=/.test(url)) return { stakeholders: [BOARD] };
       return undefined;
     });
-    await settle(() => !!host.querySelector(".decision-card"));
+    await settle(() => !!host.querySelector(".tk-detail"));
 
-    const card = host.querySelector(".decision-card");
-    expect(card).toBeTruthy();
-    // The v160 lead line is untouched; the owner is its own line.
-    expect(card!.querySelector(".decision-wait")?.textContent).toContain("Waiting on");
-    expect(card!.querySelector(".decision-owner")?.textContent).toContain("Owner:");
-    expect(card!.querySelector(".decision-owner")?.textContent).toContain("Change control board");
-    expect(card!.querySelector(".decision-owner")?.textContent).toContain("Approvals");
+    const panel = host.querySelector(".tk-detail");
+    expect(panel).toBeTruthy();
+    // The v160 lead line is untouched; the owner is its own field.
+    expect(panel!.querySelector(".decision-wait")?.textContent).toContain("Waiting on");
+    const ownerField = [...panel!.querySelectorAll(".tk-field-lab")].find((n) => n.textContent === "Owner")?.closest(".tk-field");
+    expect(ownerField?.textContent).toContain("Change control board");
+    expect(ownerField?.textContent).toContain("Approvals");
 
     const newButton = [...host.querySelectorAll("button")].find((b) => b.textContent === "New decision request")!;
     await act(async () => { newButton.dispatchEvent(new MouseEvent("click", { bubbles: true })); });

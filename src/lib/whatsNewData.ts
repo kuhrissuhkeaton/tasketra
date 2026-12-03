@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v189",
+    date: "Dec 3, 2026",
+    title: "Decisions, rebuilt",
+    body: "The Decisions tab now leads with the plain count and how many are waiting, over the same Waiting and Decided summary cards as before. Clicking a decision opens it in a panel beside the list: who it is waiting on and for how long stays at the top, and the send-to list, owner, context, options, and deadline can each be changed or cleared in place. Responses still collect in the panel, ready to confirm as the decision, the share link and Nudge work as before, and deleting a decision offers a 10-second Undo, the same as tasks and risks.",
+  },
+  {
     version: "v188",
     date: "Dec 2, 2026",
     title: "Risks, rebuilt",

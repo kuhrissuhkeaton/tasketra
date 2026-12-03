@@ -332,7 +332,7 @@ describe("project page smoke test", () => {
     expect(host.querySelectorAll(".side-nav .side-tab[data-tour^='tab-']").length).toBeGreaterThan(0);
   });
 
-  it("decision cards lead with the wait, and Nudge copies a ready reminder (v160, F-16)", async () => {
+  it("decisions lead with the wait in the panel, and Nudge copies a ready reminder (v160, F-16; panel v189)", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const fiveDaysAgo = new Date(Date.now() - 5 * 86400000).toISOString();
@@ -356,16 +356,18 @@ describe("project page smoke test", () => {
       if (/\/api\/stakeholders\?projectId=/.test(url)) return { stakeholders: [] };
       return undefined;
     });
-    const cards = [...host.querySelectorAll(".decision-card")];
-    expect(cards).toHaveLength(2);
-    const wait = cards[0].querySelector(".decision-wait")?.textContent ?? "";
+    const rows = [...host.querySelectorAll("li.tk-row")];
+    expect(rows).toHaveLength(2);
+    // The first (waiting) decision is selected; the panel leads with the wait.
+    const panel = host.querySelector(".tk-detail")!;
+    const wait = panel.querySelector(".decision-wait")?.textContent ?? "";
     expect(wait).toContain("Waiting on");
     expect(wait).toContain("Sponsor (VP Customer Success)");
     expect(wait).toContain("waiting 5 days");
     expect(wait).toContain("Needed by");
     expect(host.textContent).not.toContain("Asked:");
     // Copy link is the primary button; Nudge sits beside it.
-    const actions = cards[0].querySelector(".decision-actions")!;
+    const actions = panel.querySelector(".decision-actions")!;
     expect(actions.querySelector(".btn-primary")?.textContent).toBe("Copy link");
     const nudge = [...actions.querySelectorAll("button")].find((b) => b.textContent === "Nudge")!;
     expect(nudge).toBeTruthy();
@@ -376,12 +378,14 @@ describe("project page smoke test", () => {
     expect(copied).toContain("/d/tok123");
     expect(nudge.textContent).toBe("Nudge copied");
     // The unsent decision says so in its lead line and offers no Nudge.
-    expect(cards[1].querySelector(".decision-wait")?.textContent).toContain("Not sent to anyone yet");
-    expect(cards[1].querySelector(".decision-actions")?.textContent).not.toContain("Nudge");
+    const row2 = rows.find((r) => r.textContent?.includes("Pick the venue"))!;
+    await act(async () => row2.querySelector<HTMLButtonElement>("button.tk-row-title")!.click());
+    expect(panel.querySelector(".decision-wait")?.textContent).toContain("Not sent to anyone yet");
+    expect(panel.querySelector(".decision-actions")?.textContent).not.toContain("Nudge");
     expect(errors, errors.join("\n---\n")).toEqual([]);
   });
 
-  it("decided requests drop into a collapsed Decided group below the waiting ones (v172)", async () => {
+  it("waiting decisions lead the list; the Decided chip filters to the decided ones (v172 order; panel v189)", async () => {
     clearApiCache();
     const now = new Date().toISOString();
     await mountProject("full", "decisions", (url) => {
@@ -405,18 +409,17 @@ describe("project page smoke test", () => {
       if (/\/api\/stakeholders\?projectId=/.test(url)) return { stakeholders: [] };
       return undefined;
     });
-    // Only the waiting card renders; the decided one waits behind the group.
-    const cards = [...host.querySelectorAll(".decision-card")];
-    expect(cards).toHaveLength(1);
-    expect(cards[0].textContent).toContain("Approve the charter");
-    const toggle = host.querySelector<HTMLButtonElement>("button.layer-group-btn")!;
-    expect(toggle).toBeTruthy();
-    expect(toggle.textContent).toContain("Decided");
-    await act(async () => { toggle.click(); });
-    const all = [...host.querySelectorAll(".decision-card")];
-    expect(all).toHaveLength(2);
-    expect(all[1].textContent).toContain("Pick the venue");
-    expect(all[1].textContent).toContain("Decided:");
+    // One list, waiting first (v172's lead), decided after.
+    const rows = [...host.querySelectorAll("li.tk-row")];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("Approve the charter");
+    expect(rows[1].textContent).toContain("Pick the venue");
+    const chipBtn = [...host.querySelectorAll(".tk-chip")].find((c) => c.textContent === "Decided")!;
+    await act(async () => { chipBtn.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const filtered = [...host.querySelectorAll("li.tk-row")];
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].textContent).toContain("Pick the venue");
+    expect(host.querySelector(".tk-detail")?.textContent).toContain("Decided:");
     expect(errors, errors.join("\n---\n")).toEqual([]);
   });
 });

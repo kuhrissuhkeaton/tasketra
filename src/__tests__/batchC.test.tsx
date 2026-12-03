@@ -69,7 +69,9 @@ const projectHome = Object.values(sources)[0] as string;
 describe("row actions pattern (static)", () => {
   it("only the single-action rows keep an inline Delete link", () => {
     const inline = [...projectHome.matchAll(/<button className="btn-link btn-link-danger"[^>]*onClick=\{\(\) => (\w+)\(/g)].map((m) => m[1]).sort();
-    expect(inline).toEqual(["remove", "removeDecision", "removeDocument", "removeMeeting", "removeResponse"]);
+    // v189: decisions delete from the detail panel's tk-delete now (the
+    // register pattern), so removeDecision leaves this list.
+    expect(inline).toEqual(["remove", "removeDocument", "removeMeeting", "removeResponse"]);
   });
   it("the converted rows put Delete in a labelled row menu", () => {
     for (const fn of ["removeAssumption", "removeDependency", "removeObjective", "removeKeyResult", "removeStakeholder", "removeChangeRequest", "removeLesson"]) {

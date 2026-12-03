@@ -267,9 +267,9 @@ describe("the Decisions tab off switch (v175)", () => {
         </MemoryRouter>
       );
     });
-    await settle(() => !!host.querySelector(".decision-card"));
+    await settle(() => !!host.querySelector(".tk-detail"));
 
-    const card = host.querySelector(".decision-card")!;
+    const card = host.querySelector(".tk-detail")!;
     expect(card.textContent).toContain("Anyone with this link can see the decision's title, context, and options, and the decider's name once it's decided.");
     const shareInput = card.querySelector('input[aria-label="Decision share link"]') as HTMLInputElement;
     expect(shareInput.value).toContain("/d/tok1");

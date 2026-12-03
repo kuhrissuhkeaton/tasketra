@@ -452,7 +452,7 @@ export default function ProjectHome() {
         {tab === "documents" && <DocumentsTab projectId={id} />}
         {tab === "stakeholders" && <StakeholdersTab projectId={id} />}
         {tab === "raci" && <RaciTab projectId={id} />}
-        {tab === "decisions" && <DecisionsTab projectId={id} />}
+        {tab === "decisions" && <DecisionsTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "team" && <TeamTab projectId={id} isOwner={project?.is_owner ?? false} onSetupChange={(patch) => setProject((p) => (p ? { ...p, ...patch } : p))} />}
         {tab === "procurement" && <ProcurementTab projectId={id} />}
         {tab === "comms" && <CommsPlanTab projectId={id} />}
@@ -5979,7 +5979,7 @@ function StakeholdersTab({ projectId }: { projectId: string }) {
   );
 }
 
-function DecisionsTab({ projectId }: { projectId: string }) {
+function DecisionsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [view, setView] = useState<"decisions" | "change_requests">("decisions");
   return (
     <div>
@@ -5999,13 +5999,13 @@ function DecisionsTab({ projectId }: { projectId: string }) {
           Change requests
         </button>
       </div>
-      {view === "decisions" && <StakeholderDecisionsTab projectId={projectId} />}
+      {view === "decisions" && <StakeholderDecisionsTab projectId={projectId} projectName={projectName} />}
       {view === "change_requests" && <ChangeRequestsTab projectId={projectId} />}
     </div>
   );
 }
 
-function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
+function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const confirmDialog = useConfirm();
   // v163: Egg 7 (answered within the hour) rides the Delight toggle.
   const { enabled: delight } = useDelight();
@@ -6024,18 +6024,25 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [nudgedId, setNudgedId] = useState<string | null>(null);
   const [ownOption, setOwnOption] = useState<Record<string, string>>({});
-  // Wave 2 (M1/M2): the in-place edit of an open decision -- the create
-  // form's fields, prefilled -- plus reopen and per-response removal.
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editContext, setEditContext] = useState("");
-  const [editOptions, setEditOptions] = useState("");
-  const [editDeadline, setEditDeadline] = useState("");
-  const [editRecipients, setEditRecipients] = useState<string[]>([]);
-  const [editOwner, setEditOwner] = useState("");
-  const [editError, setEditError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // v189 (Phase 5): the panel-template state -- search + chips over one
+  // list, the selected decision in the detail panel, per-field editors
+  // (the server's edit action is key-presence based, so each field saves
+  // on its own), and delete with the 10-second Undo.
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | "waiting" | "decided">("all");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<null | "title" | "context" | "options" | "deadline" | "recipients" | "owner">(null);
+  const [dTitle, setDTitle] = useState("");
+  const [dContext, setDContext] = useState("");
+  const [dOptions, setDOptions] = useState("");
+  const [dDeadline, setDDeadline] = useState("");
+  const [dRecipients, setDRecipients] = useState<string[]>([]);
+  const [dOwner, setDOwner] = useState("");
+  const [fieldError, setFieldError] = useState("");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const [d, s] = await Promise.all([api.listDecisions(projectId), api.listStakeholders(projectId)]);
@@ -6073,7 +6080,7 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
   }
 
   // v175: "Stop sharing" rotates the public token. The link already sent
-  // out dies immediately; the card updates in place to the fresh one, so
+  // out dies immediately; the panel updates in place to the fresh one, so
   // sharing can resume whenever the owner copies it again.
   async function stopSharing(d: Decision) {
     if (!(await confirmDialog("Stop sharing this decision? The link you have already sent out will stop working right away. The decision itself stays as it is, with a new link.", "Stop sharing"))) return;
@@ -6149,6 +6156,7 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
         owner: decision.owner ?? (ownerFill ? { id: ownerFill.id, name: ownerFill.name, role: ownerFill.role } : null),
       };
       setDecisions((cur) => (cur.some((d) => d.id === withRecipients.id) ? cur : [withRecipients, ...cur]));
+      setSelId(withRecipients.id);
       noteProjectChanged(projectId);
       setTitle("");
       setContext("");
@@ -6164,54 +6172,35 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
     }
   }
 
-  async function removeDecision(id: string, label: string) {
-    if (!(await confirmDialog(`Delete decision "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteDecision(id);
-    announce("Deleted.");
-    load();
-  }
-
-  // Wave 2 (M1): open the edit form prefilled from the decision. The
-  // public link is untouched by an edit -- that is the point of having one.
-  function startEditDecision(d: Decision) {
-    setEditingId(d.id);
-    setEditTitle(d.title);
-    setEditContext(d.context || "");
-    setEditOptions((d.options ?? []).join(", "));
-    setEditDeadline((d.deadline || "").slice(0, 10));
-    setEditRecipients((d.recipients ?? []).map((r) => r.id));
-    setEditOwner(d.owner_stakeholder_id || "");
-    setEditError("");
-  }
-
-  async function saveEditDecision(d: Decision) {
-    const opts = editOptions.split(",").map((o) => o.trim()).filter(Boolean);
-    if (!editTitle.trim()) {
-      setEditError("A title is required.");
-      return;
-    }
-    if (opts.length < 2) {
-      setEditError("Add at least two options, separated by commas.");
-      return;
-    }
-    setEditError("");
+  // v189: delete is immediate, with the 10-second Undo (the app-wide
+  // standard from Phase 4) -- the soft delete means Undo restores the
+  // decision with its responses intact.
+  async function removeDecision(d: Decision) {
     try {
-      await api.updateDecision(d.id, {
-        title: editTitle.trim(),
-        context: editContext.trim() || null,
-        options: opts,
-        deadline: editDeadline || null,
-        stakeholderIds: editRecipients,
-        ownerStakeholderId: editOwner || null,
-      });
-      setEditingId(null);
-      announce("Decision updated.");
-      noteProjectChanged(projectId);
+      await api.deleteDecision(d.id);
+    } catch {
+      setError("Could not delete that decision. Try again.");
+      return;
+    }
+    setDecisions((cur) => cur.filter((x) => x.id !== d.id));
+    if (selId === d.id) setSelId(null);
+    setUndo({ id: d.id, label: d.title });
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
+    announce("Deleted.");
+  }
+
+  async function undoDelete() {
+    if (!undo) return;
+    const target = undo;
+    setUndo(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    try {
+      await api.restoreDecision(target.id);
+      announce("Restored.");
       load();
-    } catch (err: any) {
-      // The server's plain messages land here -- e.g. an option that
-      // already has a response can't be removed or renamed.
-      setEditError(err.message || "Couldn't save those changes. Try again.");
+    } catch {
+      setError("Could not restore that decision. It is still in Trash.");
     }
   }
 
@@ -6244,208 +6233,107 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
     }
   }
 
-  // The edit form: the create form's exact fields, prefilled. Rendered in
-  // place of the decision's card while it is being edited.
-  const editDecisionForm = (d: Decision) => (
-    <AddForm className="stacked-form" onSubmit={(e) => { e.preventDefault(); saveEditDecision(d); }}>
-      <label htmlFor={`f-decision-edit-title-${d.id}`}>Title</label>
-      <input id={`f-decision-edit-title-${d.id}`} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} aria-required="true" autoFocus />
-      <label htmlFor={`f-decision-edit-context-${d.id}`}>Context</label>
-      <textarea id={`f-decision-edit-context-${d.id}`} value={editContext} onChange={(e) => setEditContext(e.target.value)} rows={3} />
-      <label htmlFor={`f-decision-edit-options-${d.id}`}>Options (comma separated)</label>
-      <input id={`f-decision-edit-options-${d.id}`} value={editOptions} onChange={(e) => { setEditOptions(e.target.value); if (editError) setEditError(""); }} aria-required="true" />
-      <p className="muted" style={{ fontSize: 13 }}>
-        An option that already has a response can't be removed or renamed -- remove that response first, or keep the option.
-      </p>
-      <label htmlFor={`f-decision-edit-deadline-${d.id}`}>Deadline (optional)</label>
-      <DateField id={`f-decision-edit-deadline-${d.id}`} value={editDeadline} onChange={setEditDeadline} />
-      <label>Send to</label>
-      <div className="checkbox-list">
-        {stakeholders.map((s) => (
-          <label key={s.id} className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={editRecipients.includes(s.id)}
-              onChange={(e) => {
-                setEditRecipients((prev) =>
-                  e.target.checked ? [...prev, s.id] : prev.filter((id) => id !== s.id)
-                );
-              }}
-            />
-            {s.name}
-          </label>
-        ))}
-        {stakeholders.length === 0 && <p className="muted">Add stakeholders first to route this to someone.</p>}
-      </div>
-      <label htmlFor={`f-decision-edit-owner-${d.id}`}>Decision owner (optional)</label>
-      <select id={`f-decision-edit-owner-${d.id}`} value={editOwner} onChange={(e) => setEditOwner(e.target.value)}>
-        <option value="">No owner</option>
-        {stakeholders.map((s) => (
-          <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
-        ))}
-      </select>
-      <div>
-        <button className="btn btn-primary" type="submit">Save changes</button>{" "}
-        <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
-      </div>
-      {editError && <p className="form-error" role="alert">{editError}</p>}
-    </AddForm>
-  );
+  // v189: per-field editing in the panel. The server's edit action reads
+  // each field by key presence, so one field saves at a time and an
+  // explicit empty value clears it -- the same contract the create form's
+  // bundled save used, split per field.
+  function beginEdit(field: NonNullable<typeof editField>, d: Decision) {
+    setFieldError("");
+    if (field === "title") setDTitle(d.title);
+    if (field === "context") setDContext(d.context || "");
+    if (field === "options") setDOptions((d.options ?? []).join(", "));
+    if (field === "deadline") setDDeadline((d.deadline || "").slice(0, 10));
+    if (field === "recipients") setDRecipients((d.recipients ?? []).map((r) => r.id));
+    if (field === "owner") setDOwner(d.owner_stakeholder_id || "");
+    setEditField(editField === field ? null : field);
+  }
 
-  // v172 (Plan A): the list leads with what is still waiting; decided
-  // requests drop into a collapsed Decided group below it. decisionCard
-  // is the one card renderer both lists share.
-  const openDecisions = decisions.filter((d) => d.status === "open");
-  const decidedDecisions = decisions.filter((d) => d.status !== "open");
-  const decisionCard = (d: Decision) => (
-    editingId === d.id ? (
-      <div key={d.id} className={`decision-card ${d.status}`}>
-        {editDecisionForm(d)}
+  async function saveField(d: Decision, field: NonNullable<typeof editField>) {
+    let patch: Parameters<typeof api.updateDecision>[1] | null = null;
+    if (field === "title") {
+      if (!dTitle.trim()) { setFieldError("A title is required."); return; }
+      patch = { title: dTitle.trim() };
+    } else if (field === "context") {
+      patch = { context: dContext.trim() || null };
+    } else if (field === "options") {
+      const opts = dOptions.split(",").map((o) => o.trim()).filter(Boolean);
+      if (opts.length < 2) { setFieldError("Add at least two options, separated by commas."); return; }
+      patch = { options: opts };
+    } else if (field === "deadline") {
+      patch = { deadline: dDeadline || null };
+    } else if (field === "recipients") {
+      patch = { stakeholderIds: dRecipients };
+    } else if (field === "owner") {
+      patch = { ownerStakeholderId: dOwner || null };
+    }
+    if (!patch) return;
+    setFieldError("");
+    try {
+      await api.updateDecision(d.id, patch);
+      setEditField(null);
+      announce("Decision updated.");
+      noteProjectChanged(projectId);
+      load();
+    } catch (err: any) {
+      // The server's plain messages land here -- e.g. an option that
+      // already has a response can't be removed or renamed.
+      setFieldError(err.message || "Couldn't save those changes. Try again.");
+    }
+  }
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
       </div>
-    ) : (
-          <div key={d.id} className={`decision-card ${d.status}`}>
-            <div className="decision-card-head">
-              <h4>{d.title}</h4>
-              <span className={`pill ${d.status === "open" ? "pill-gold" : "pill-green"}`}>
-                {d.status === "open" ? "Awaiting response" : "Decided"}
-              </span>
-            </div>
-            {d.status === "open" && (
-              // v160 (F-16): the card leads with who the decision is waiting
-              // on, how long they have had it, and the needed-by date --
-              // the facts a PM chases -- instead of a muted "Asked:" line
-              // under the options.
-              <p className="decision-wait">
-                {d.recipients?.length
-                  ? <>Waiting on <strong>{d.recipients.map((r) => r.name).join(", ")}</strong> · {waitWords(d.created_at)}</>
-                  : "Not sent to anyone yet — copy the link to ask."}
-                {d.deadline && <> · Needed by {fmtDay(d.deadline)}</>}
-              </p>
-            )}
-            {d.context && <p className="muted">{d.context}</p>}
-            {/* v162 (F-11): the accountable owner, when the request named
-                one. Its own line, below the v160 lead: the lead stays
-                about who is being waited on, this says whose call it is. */}
-            {d.owner && (
-              <p className="muted decision-owner">
-                Owner: <strong>{d.owner.name}</strong>
-                {d.owner.role && d.owner.role !== d.owner.name ? ` (${d.owner.role})` : ""}
-              </p>
-            )}
-            {/* v163, Egg 7: a first answer inside the hour earns one
-                quiet line. records are oldest first, so records[0] is
-                the answer that beat the clock. */}
-            {delight && (() => {
-              const fast = fastAnswerMinutes(d.created_at, d.records?.[0]?.responded_at);
-              return fast !== null ? (
-                <p className="muted decision-fast">
-                  Answered in {fast} {fast === 1 ? "minute" : "minutes"}. A record worth framing.
-                </p>
-              ) : null;
-            })()}
-            {d.options?.length > 0 && (
-              <div className="decision-options" aria-label="Options">
-                {d.options.map((o) => (
-                  <span key={o} className="pill pill-neutral">{o}</span>
-                ))}
-              </div>
-            )}
-            {d.status === "open" ? (
-              <>
-                {/* v160 (F-16): the PM's next actions are the primary
-                    buttons on the card. Recording a decision yourself
-                    stays below, as the secondary path it is -- it is for
-                    decisions the user themselves must make. */}
-                <div className="decision-actions">
-                  <button className="btn btn-primary" type="button" onClick={() => copyShareLink(d)}>
-                    {copiedId === d.id ? "Copied" : "Copy link"}
-                  </button>
-                  {d.recipients?.length ? (
-                    <button className="btn btn-ghost" type="button" onClick={() => copyNudge(d)}>
-                      {nudgedId === d.id ? "Nudge copied" : "Nudge"}
-                    </button>
-                  ) : null}
-                </div>
-                {(d.records ?? []).length > 0 && (
-                  <div className="decision-responses">
-                    <p className="muted">Responses so far. Confirm one to make it the decision:</p>
-                    <ul className="decision-response-list">
-                      {(d.records ?? []).map((r) => (
-                        <li key={r.id}>
-                          <strong>{r.chosen_option}</strong> · {r.responder_name}{" "}
-                          <button className="btn-link" type="button" onClick={() => confirmResponse(d, r.id)}>Confirm as the decision</button>{" "}
-                          <button className="btn-link btn-link-danger" type="button" onClick={() => removeResponse(d, r)}>Remove</button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <div className="decision-confirm-own">
-                  <label className="muted" htmlFor={`own-option-${d.id}`}>Or record the decision yourself:</label>{" "}
-                  <select
-                    id={`own-option-${d.id}`}
-                    value={ownOption[d.id] ?? d.options[0] ?? ""}
-                    onChange={(e) => setOwnOption((cur) => ({ ...cur, [d.id]: e.target.value }))}
-                  >
-                    {d.options.map((o) => (
-                      <option key={o} value={o}>{o}</option>
-                    ))}
-                  </select>{" "}
-                  <button className="btn-link" type="button" onClick={() => confirmOwnOption(d)}>Record as the decision</button>
-                </div>
-                <div className="share-row">
-                  <input
-                    className="share-url"
-                    type="text"
-                    readOnly
-                    value={`${window.location.origin}/d/${d.public_token}`}
-                    onFocus={(e) => e.target.select()}
-                    aria-label="Decision share link"
-                  />
-                </div>
-                <p className="muted decision-share-note">
-                  Anyone with this link can see the decision's title, context, and options, and the decider's name once it's decided.
-                </p>
-                <div className="row-actions">
-                  <button className="btn-link" type="button" onClick={() => stopSharing(d)}>Stop sharing</button>
-                </div>
-              </>
-            ) : (
-              <div className="decision-record">
-                {d.outcome_confirmed_at ? (
-                  <>
-                    <strong>Decided:</strong> {d.chosen_option} · response by <strong>{d.responder_name}</strong>
-                    <br />
-                    <span className="muted">Confirmed {fmtMoment(d.outcome_confirmed_at)}</span>
-                  </>
-                ) : (
-                  <>
-                    <strong>Decided:</strong> {d.chosen_option} · decided by <strong>{d.responder_name}</strong>
-                    <br />
-                    <span className="muted">{d.responded_at && fmtMoment(d.responded_at)}</span>
-                  </>
-                )}
-              </div>
-            )}
-            <div className="row-actions" style={{ marginTop: 10 }}>
-              {d.status === "open" ? (
-                <button className="btn-link" type="button" onClick={() => startEditDecision(d)}>Edit</button>
-              ) : (
-                <button className="btn-link" type="button" onClick={() => reopenDecision(d)}>Reopen decision</button>
-              )}
-              <button className="btn-link btn-link-danger" type="button" onClick={() => removeDecision(d.id, d.title)}>Delete</button>
-            </div>
-          </div>
-    )
+    );
+  }
+
+  const waitingDecisions = decisions.filter((d) => d.status === "open");
+  const decidedDecisions = decisions.filter((d) => d.status !== "open");
+  const q = query.trim().toLowerCase();
+  const matchesQuery = (d: Decision) =>
+    !q || d.title.toLowerCase().includes(q) || (d.context || "").toLowerCase().includes(q) ||
+    (d.recipients ?? []).some((r) => r.name.toLowerCase().includes(q));
+  // The list leads with what is still waiting (v172's order, kept):
+  // waiting first, then decided, each in the API's order.
+  const visibleDecisions = [...waitingDecisions, ...decidedDecisions].filter(
+    (d) => (chip === "all" || (chip === "waiting" ? d.status === "open" : d.status !== "open")) && matchesQuery(d)
   );
+  const sel = decisions.find((d) => d.id === selId) ?? visibleDecisions[0] ?? null;
+
+  const headline = `${decisions.length} decision${decisions.length === 1 ? "" : "s"}${waitingDecisions.length > 0 ? `, ${waitingDecisions.length} waiting` : ""}`;
+  const subParts: string[] = [];
+  if (waitingDecisions.length > 0) subParts.push(`${waitingDecisions.length} awaiting a response`);
+  if (decidedDecisions.length > 0) subParts.push(`${decidedDecisions.length} decided`);
+  if (waitingDecisions.length > 0) {
+    const oldest = waitingDecisions.reduce((a, b) => (a.created_at <= b.created_at ? a : b));
+    const waited = daysAgo(oldest.created_at);
+    subParts.push(waited <= 0 ? "the oldest was sent today" : `the oldest has waited ${waited} day${waited === 1 ? "" : "s"}`);
+  }
+
+  const selFast = sel && delight ? fastAnswerMinutes(sel.created_at, sel.records?.[0]?.responded_at) : null;
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
-    <div>
-      <button className="btn btn-primary" onClick={() => setShowForm((v) => !v)} type="button">
-        {showForm ? "Cancel" : "New decision request"}
-      </button>
+    <section className="tk-panel">
+      <p className="tk-eyebrow">{projectName} · Track · Decisions</p>
+      <h1 className="tk-headline">{headline}</h1>
+      {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
+
+      <div style={{ margin: "4px 0 14px" }}>
+        <button className="btn btn-primary" onClick={() => setShowForm((v) => !v)} type="button">
+          {showForm ? "Cancel" : "New decision request"}
+        </button>
+      </div>
+
+      {error && <p id="decision-error" className="form-error" role="alert">{error}</p>}
 
       {lastShareUrl && (
         <div className="callout">
@@ -6533,7 +6421,6 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
             </p>
           </div>
           <button className="btn btn-primary" type="submit">Create decision request</button>
-          {error && <p id="decision-error" className="form-error" role="alert">{error}</p>}
         </AddForm>
       )}
 
@@ -6560,25 +6447,360 @@ function StakeholderDecisionsTab({ projectId }: { projectId: string }) {
           </StatCards>
         </div>
       )}
-      <div className="decision-list">
-        {openDecisions.map(decisionCard)}
-        {decisions.length === 0 && (
-          <TeachEmpty
-            title="No decisions requested yet"
-            body="Use New decision request above to ask for one. A decision request names who decides, what the options are, and when you need the answer, so approvals stop living in chat threads."
-            article="decisions"
-          />
-        )}
-      </div>
-      {decidedDecisions.length > 0 && (
-        <LayerGroup id="decisions-decided" title="Decided" count={decidedDecisions.length} defaultOpen={false}>
-          <div className="decision-list">{decidedDecisions.map(decisionCard)}</div>
-        </LayerGroup>
+
+      {decisions.length === 0 ? (
+        <TeachEmpty
+          title="No decisions requested yet"
+          body="Use New decision request above to ask for one. A decision request names who decides, what the options are, and when you need the answer, so approvals stop living in chat threads."
+          article="decisions"
+        />
+      ) : (
+        <div className="tk-work">
+          <section className="tk-panel" aria-label="Decisions list">
+            <div className="tk-toolbar">
+              <input
+                className="tk-search"
+                type="search"
+                placeholder="Search decisions"
+                aria-label="Search decisions"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div className="tk-chips" role="group" aria-label="Filter decisions">
+                {([["all", "All"], ["waiting", "Waiting"], ["decided", "Decided"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            {visibleDecisions.length === 0 ? (
+              <p className="tk-empty">
+                No decisions match.{" "}
+                <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+              </p>
+            ) : (
+              <ul className="tk-list">
+                {visibleDecisions.map((d) => (
+                  <li key={d.id} className={`tk-row${sel?.id === d.id ? " tk-row-selected" : ""}`}>
+                    <button type="button" className="tk-row-title" aria-current={sel?.id === d.id || undefined} onClick={() => { setSelId(d.id); setEditField(null); }}>
+                      {d.title}
+                    </button>
+                    <span className="tk-row-meta">
+                      {d.status === "open"
+                        ? (d.recipients?.length ? `Waiting on ${d.recipients.map((r) => r.name).join(", ")}` : "Not sent to anyone yet")
+                        : `Decided: ${d.chosen_option ?? ""}${d.responder_name ? ` · ${d.responder_name}` : ""}`}
+                      {d.status === "open" && d.deadline ? ` · Needed by ${fmtDay(d.deadline)}` : ""}
+                    </span>
+                    <span className={`pill ${d.status === "open" ? "pill-gold" : "pill-green"}`}>
+                      {d.status === "open" ? "Awaiting response" : "Decided"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="tk-foot">
+              <span className="muted">Showing {visibleDecisions.length} of {decisions.length}</span>
+            </div>
+          </section>
+
+          <section className="tk-panel tk-detail" aria-label="Decision detail">
+            <p className="tk-eyebrow">Decision detail</p>
+            {!sel ? (
+              <p className="tk-empty">Pick a decision and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+            ) : (
+              <>
+                {editField === "title" && sel.status === "open" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Decision title" value={dTitle} onChange={(e) => setDTitle(e.target.value)} autoFocus />
+                    <button className="btn btn-primary btn-small" type="button" disabled={!dTitle.trim()} onClick={() => saveField(sel, "title")}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <h2 className="tk-detail-title">
+                    {sel.title}{" "}
+                    {sel.status === "open" && (
+                      <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                    )}
+                  </h2>
+                )}
+                {fieldError && editField === "title" && <p className="form-error" role="alert">{fieldError}</p>}
+
+                {sel.status === "open" && (
+                  // v160 (F-16): the panel leads with who the decision is
+                  // waiting on, how long they have had it, and the
+                  // needed-by date -- the facts a PM chases.
+                  <p className="decision-wait">
+                    {sel.recipients?.length
+                      ? <>Waiting on <strong>{sel.recipients.map((r) => r.name).join(", ")}</strong> · {waitWords(sel.created_at)}</>
+                      : "Not sent to anyone yet — copy the link to ask."}
+                    {sel.deadline && <> · Needed by {fmtDay(sel.deadline)}</>}
+                  </p>
+                )}
+                {/* v163, Egg 7: a first answer inside the hour earns one
+                    quiet line. records are oldest first, so records[0] is
+                    the answer that beat the clock. */}
+                {selFast !== null && (
+                  <p className="muted decision-fast">
+                    Answered in {selFast} {selFast === 1 ? "minute" : "minutes"}. A record worth framing.
+                  </p>
+                )}
+
+                {sel.status === "open" && (
+                  <div className="decision-actions">
+                    <button className="btn btn-primary" type="button" onClick={() => copyShareLink(sel)}>
+                      {copiedId === sel.id ? "Copied" : "Copy link"}
+                    </button>
+                    {sel.recipients?.length ? (
+                      <button className="btn btn-ghost" type="button" onClick={() => copyNudge(sel)}>
+                        {nudgedId === sel.id ? "Nudge copied" : "Nudge"}
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+
+                {fieldRow(
+                  "Status",
+                  sel.status === "open" ? "Awaiting response" : "Decided",
+                  null,
+                  null,
+                )}
+
+                {sel.status !== "open" && fieldRow(
+                  "Outcome",
+                  sel.outcome_confirmed_at ? (
+                    <>
+                      <strong>Decided:</strong> {sel.chosen_option} · response by <strong>{sel.responder_name}</strong>
+                      <br />
+                      <span className="muted">Confirmed {fmtMoment(sel.outcome_confirmed_at)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Decided:</strong> {sel.chosen_option} · decided by <strong>{sel.responder_name}</strong>
+                      <br />
+                      <span className="muted">{sel.responded_at && fmtMoment(sel.responded_at)}</span>
+                    </>
+                  ),
+                  null,
+                  null,
+                )}
+
+                {sel.status === "open" ? (
+                  <>
+                    {fieldRow(
+                      "Send to",
+                      sel.recipients?.length ? sel.recipients.map((r) => r.name).join(", ") : <span className="tk-notset">Not sent to anyone yet</span>,
+                      <button type="button" className="tk-action" onClick={() => beginEdit("recipients", sel)}>Change</button>,
+                      editField === "recipients" && (
+                        <span className="tk-field-edit tk-field-edit-block">
+                          <span className="checkbox-list">
+                            {stakeholders.map((s) => (
+                              <label key={s.id} className="checkbox-row">
+                                <input
+                                  type="checkbox"
+                                  checked={dRecipients.includes(s.id)}
+                                  onChange={(e) => {
+                                    setDRecipients((prev) =>
+                                      e.target.checked ? [...prev, s.id] : prev.filter((id) => id !== s.id)
+                                    );
+                                  }}
+                                />
+                                {s.name}
+                              </label>
+                            ))}
+                            {stakeholders.length === 0 && <span className="muted">Add stakeholders first to route this to someone.</span>}
+                          </span>
+                          <span className="tk-field-edit">
+                            <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "recipients")}>Save</button>
+                            <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                          </span>
+                          {fieldError && <span className="form-error" role="alert">{fieldError}</span>}
+                        </span>
+                      ),
+                    )}
+
+                    {fieldRow(
+                      "Owner",
+                      sel.owner
+                        ? `${sel.owner.name}${sel.owner.role && sel.owner.role !== sel.owner.name ? ` (${sel.owner.role})` : ""}`
+                        : <span className="tk-notset">No owner</span>,
+                      <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner ? "Change" : "Assign"}</button>,
+                      editField === "owner" && (
+                        <span className="tk-field-edit">
+                          <select aria-label="Decision owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)}>
+                            <option value="">No owner</option>
+                            {stakeholders.map((s) => (
+                              <option key={s.id} value={s.id}>{stakeholderOptionLabel(s)}</option>
+                            ))}
+                          </select>
+                          <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "owner")}>Save</button>
+                          <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                        </span>
+                      ),
+                    )}
+
+                    {fieldRow(
+                      "Context",
+                      sel.context ? sel.context : <span className="tk-notset">No context</span>,
+                      <button type="button" className="tk-action" onClick={() => beginEdit("context", sel)}>{sel.context ? "Edit" : "Add"}</button>,
+                      editField === "context" && (
+                        <span className="tk-field-edit tk-field-edit-block">
+                          <textarea aria-label="Context" rows={3} value={dContext} onChange={(e) => setDContext(e.target.value)} />
+                          <span className="tk-field-edit">
+                            <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "context")}>Save</button>
+                            <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                          </span>
+                        </span>
+                      ),
+                    )}
+
+                    {fieldRow(
+                      "Options",
+                      (
+                        <span className="decision-options">
+                          {(sel.options ?? []).map((o) => (
+                            <span key={o} className="pill pill-neutral">{o}</span>
+                          ))}
+                        </span>
+                      ),
+                      <button type="button" className="tk-action" onClick={() => beginEdit("options", sel)}>Change</button>,
+                      editField === "options" && (
+                        <>
+                          <span className="tk-field-edit">
+                            <input aria-label="Options (comma separated)" value={dOptions} onChange={(e) => { setDOptions(e.target.value); if (fieldError) setFieldError(""); }} />
+                            <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "options")}>Save</button>
+                            <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                          </span>
+                          <p className="tk-note">
+                            An option that already has a response can't be removed or renamed -- remove that response first, or keep the option.
+                          </p>
+                          {fieldError && <p className="form-error" role="alert">{fieldError}</p>}
+                        </>
+                      ),
+                    )}
+
+                    {fieldRow(
+                      "Deadline",
+                      sel.deadline ? fmtDay(sel.deadline) : <span className="tk-notset">No deadline</span>,
+                      <button type="button" className="tk-action" onClick={() => beginEdit("deadline", sel)}>Change</button>,
+                      editField === "deadline" && (
+                        <span className="tk-field-edit">
+                          <DateField id="f-decision-panel-deadline" value={dDeadline} onChange={setDDeadline} />
+                          <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "deadline")}>Save</button>
+                          <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                        </span>
+                      ),
+                    )}
+
+                    {(sel.records ?? []).length > 0 && fieldRow(
+                      "Responses",
+                      `${(sel.records ?? []).length} so far`,
+                      null,
+                      (
+                        <div className="decision-responses">
+                          <p className="muted">Responses so far. Confirm one to make it the decision:</p>
+                          <ul className="decision-response-list">
+                            {(sel.records ?? []).map((r) => (
+                              <li key={r.id}>
+                                <strong>{r.chosen_option}</strong> · {r.responder_name}{" "}
+                                <button className="btn-link" type="button" onClick={() => confirmResponse(sel, r.id)}>Confirm as the decision</button>{" "}
+                                <button className="btn-link btn-link-danger" type="button" onClick={() => removeResponse(sel, r)}>Remove</button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ),
+                    )}
+
+                    {fieldRow(
+                      "Record it yourself",
+                      "Pick the final call and record it now.",
+                      null,
+                      (
+                        <span className="tk-field-edit">
+                          <select
+                            id={`own-option-${sel.id}`}
+                            aria-label="Your recorded option"
+                            value={ownOption[sel.id] ?? sel.options[0] ?? ""}
+                            onChange={(e) => setOwnOption((cur) => ({ ...cur, [sel.id]: e.target.value }))}
+                          >
+                            {sel.options.map((o) => (
+                              <option key={o} value={o}>{o}</option>
+                            ))}
+                          </select>
+                          <button className="btn-link" type="button" onClick={() => confirmOwnOption(sel)}>Record as the decision</button>
+                        </span>
+                      ),
+                    )}
+
+                    {fieldRow(
+                      "Share link",
+                      (
+                        <input
+                          className="share-url"
+                          type="text"
+                          readOnly
+                          value={`${window.location.origin}/d/${sel.public_token}`}
+                          onFocus={(e) => e.target.select()}
+                          aria-label="Decision share link"
+                        />
+                      ),
+                      <button type="button" className="tk-action" onClick={() => stopSharing(sel)}>Stop sharing</button>,
+                      <p className="muted decision-share-note">
+                        Anyone with this link can see the decision's title, context, and options, and the decider's name once it's decided.
+                      </p>,
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {sel.context && fieldRow("Context", sel.context, null, null)}
+                    {fieldRow(
+                      "Options",
+                      (
+                        <span className="decision-options">
+                          {(sel.options ?? []).map((o) => (
+                            <span key={o} className="pill pill-neutral">{o}</span>
+                          ))}
+                        </span>
+                      ),
+                      null,
+                      null,
+                    )}
+                    {sel.owner && fieldRow(
+                      "Owner",
+                      `${sel.owner.name}${sel.owner.role && sel.owner.role !== sel.owner.name ? ` (${sel.owner.role})` : ""}`,
+                      null,
+                      null,
+                    )}
+                    {fieldRow(
+                      "Reopen",
+                      "Accept responses again at the same link. The confirmed outcome is cleared.",
+                      <button type="button" className="tk-action" onClick={() => reopenDecision(sel)}>Reopen decision</button>,
+                      null,
+                    )}
+                  </>
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeDecision(sel)}>Delete decision</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
       )}
-    </div>
+
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>“{undo.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndo(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
+      )}
+    </section>
   );
 }
-
 const CR_STATUS_LABEL: Record<ChangeRequest["status"], string> = {
   proposed: "Proposed",
   approved: "Approved",
