@@ -444,7 +444,7 @@ export default function ProjectHome() {
         {tab === "issues" && <IssuesTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "issues" ? highlightId : null} />}
         {tab === "risks" && <RisksTab projectId={id} projectName={project?.name || "Project"} highlightId={tab === "risks" ? highlightId : null} />}
         {tab === "assumptions" && <AssumptionsTab projectId={id} projectName={project?.name || "Project"} />}
-        {tab === "dependencies" && <DependenciesTab projectId={id} />}
+        {tab === "dependencies" && <DependenciesTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "quality" && <QualityTab projectId={id} />}
         {tab === "compliance" && <ComplianceTab projectId={id} />}
         {tab === "budget" && <BudgetTab projectId={id} onOpenTab={(t) => setParams({ tab: t })} />}
@@ -3618,8 +3618,7 @@ const DEPENDENCY_DIRECTION_LABEL: Record<Dependency["direction"], string> = {
   external: "External",
 };
 
-function DependenciesTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function DependenciesTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -3629,14 +3628,23 @@ function DependenciesTab({ projectId }: { projectId: string }) {
   const [newStatus, setNewStatus] = useState<Dependency["status"]>("blocked");
   const [view, setView] = useState<"list" | "board">("list");
   const [dragOverStatus, setDragOverStatus] = useState<Dependency["status"] | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editDirection, setEditDirection] = useState<Dependency["direction"]>("internal");
-  const [editOwner, setEditOwner] = useState("");
-  const [editNeededBy, setEditNeededBy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // v192 (Phase 5): the panel-template state -- search + chips over one
+  // list, the selected dependency in the detail panel, per-field
+  // editors, and delete with the 10-second Undo.
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | Dependency["status"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<null | "title" | "description" | "owner" | "neededby">(null);
+  const [statusEditing, setStatusEditing] = useState(false);
+  const [directionEditing, setDirectionEditing] = useState(false);
+  const [dTitle, setDTitle] = useState("");
+  const [dDesc, setDDesc] = useState("");
+  const [dOwner, setDOwner] = useState("");
+  const [dNeededBy, setDNeededBy] = useState("");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const { dependencies } = await api.listDependencies(projectId);
@@ -3673,6 +3681,11 @@ function DependenciesTab({ projectId }: { projectId: string }) {
     load();
   }
 
+  async function changeDirection(id: string, next: Dependency["direction"]) {
+    await api.updateDependency(id, { direction: next });
+    load();
+  }
+
   function onDropOnColumn(e: React.DragEvent, status: Dependency["status"]) {
     e.preventDefault();
     setDragOverStatus(null);
@@ -3680,36 +3693,106 @@ function DependenciesTab({ projectId }: { projectId: string }) {
     if (dependencyId) setStatus(dependencyId, status);
   }
 
-  function startEdit(d: Dependency) {
-    setEditingId(d.id);
-    setEditTitle(d.title);
-    setEditDescription(d.description || "");
-    setEditDirection(d.direction);
-    setEditOwner(d.owner_name || "");
-    setEditNeededBy(d.needed_by ? d.needed_by.slice(0, 10) : "");
+  // v192: per-field saves from the panel. Description, owner, and
+  // needed-by clear with an explicit null (dependencies.mts is
+  // set-or-clear for all three as of v192).
+  function beginEdit(field: NonNullable<typeof editField>, d: Dependency) {
+    if (field === "title") setDTitle(d.title);
+    if (field === "description") setDDesc(d.description || "");
+    if (field === "owner") setDOwner(d.owner_name || "");
+    if (field === "neededby") setDNeededBy(d.needed_by ? d.needed_by.slice(0, 10) : "");
+    setEditField(editField === field ? null : field);
   }
 
-  async function saveEdit(id: string) {
-    if (!editTitle.trim()) return;
-    await api.updateDependency(id, {
-      title: editTitle.trim(), description: editDescription || undefined, direction: editDirection,
-      owner_name: editOwner || undefined, needed_by: editNeededBy || undefined,
-    } as any);
-    setEditingId(null);
-    load();
+  async function saveField(d: Dependency, field: NonNullable<typeof editField>) {
+    try {
+      if (field === "title") {
+        if (!dTitle.trim()) return;
+        await api.updateDependency(d.id, { title: dTitle.trim() });
+      } else if (field === "description") {
+        await api.updateDependency(d.id, { description: dDesc.trim() || null });
+      } else if (field === "owner") {
+        await api.updateDependency(d.id, { owner_name: dOwner.trim() || null });
+      } else if (field === "neededby") {
+        await api.updateDependency(d.id, { needed_by: dNeededBy || null });
+      }
+      setEditField(null);
+      announce("Dependency updated.");
+      noteProjectChanged(projectId);
+      load();
+    } catch {
+      setError("Could not save that change. Try again.");
+    }
   }
 
-  async function removeDependency(id: string, label: string) {
-    if (!(await confirmDialog(`Delete dependency "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteDependency(id);
+  // v192: delete is immediate, with the 10-second Undo (the app-wide
+  // standard from Phase 4).
+  async function removeDependency(d: Dependency) {
+    try {
+      await api.deleteDependency(d.id);
+    } catch {
+      setError("Could not delete that dependency. Try again.");
+      return;
+    }
+    setDependencies((cur) => cur.filter((x) => x.id !== d.id));
+    if (selId === d.id) setSelId(null);
+    setUndo({ id: d.id, label: d.title });
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
     announce("Deleted.");
-    load();
   }
+
+  async function undoDelete() {
+    if (!undo) return;
+    const target = undo;
+    setUndo(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    try {
+      await api.restoreDependency(target.id);
+      announce("Restored.");
+      load();
+    } catch {
+      setError("Could not restore that dependency. It is still in Trash.");
+    }
+  }
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+      </div>
+    );
+  }
+
+  const waiting = dependencies.filter((d) => d.status !== "resolved");
+  const late = dependencies.filter((d) => d.status !== "resolved" && (daysUntil(d.needed_by) ?? 1) < 0);
+  const cleared = dependencies.filter((d) => d.status === "resolved");
+  const q = query.trim().toLowerCase();
+  const visible = dependencies.filter((d) =>
+    (chip === "all" || d.status === chip) &&
+    (!q || d.title.toLowerCase().includes(q) || (d.description || "").toLowerCase().includes(q) || (d.owner_name || "").toLowerCase().includes(q))
+  );
+  const sel = dependencies.find((d) => d.id === selId) ?? visible[0] ?? null;
+
+  const headline = `${dependencies.length} dependenc${dependencies.length === 1 ? "y" : "ies"}${waiting.length > 0 ? `, ${waiting.length} waiting` : ""}`;
+  const subParts: string[] = [];
+  if (waiting.length > 0) subParts.push(`${waiting.length} still waiting`);
+  if (late.length > 0) subParts.push(`${late.length} late`);
+  if (cleared.length > 0) subParts.push(`${cleared.length} cleared`);
+  if (dependencies.length > 0 && waiting.length === 0) subParts.push("nothing waiting");
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
-    <div>
+    <section className="tk-panel">
+      <p className="tk-eyebrow">{projectName} · Plan · Dependencies</p>
+      <h1 className="tk-headline">{headline}</h1>
+      {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
       <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
         Work that can't start or finish until something else does -- internal (another task) or
         external (a vendor, client, or regulatory step).
@@ -3717,6 +3800,15 @@ function DependenciesTab({ projectId }: { projectId: string }) {
       <HowItWorks label="How dependencies work" article="dependencies">
         Log what you are waiting on and the date you need it by. A dependency drifting past that date shows up as late in the counts before it stops the work, while there is still time to chase it.
       </HowItWorks>
+
+      {dependencies.length > 0 && (
+        <StatCards>
+          <StatCard label="Waiting" value={String(dependencies.filter((d) => d.status !== "resolved").length)} />
+          <StatCard label="Late" value={String(dependencies.filter((d) => d.status !== "resolved" && (daysUntil(d.needed_by) ?? 1) < 0).length)} tone={dependencies.some((d) => d.status !== "resolved" && (daysUntil(d.needed_by) ?? 1) < 0) ? "bad" : undefined} />
+          <StatCard label="Resolved" value={String(dependencies.filter((d) => d.status === "resolved").length)} />
+        </StatCards>
+      )}
+
       <QuickAddForm
         storageKey="dependencies"
         hasRows={dependencies.length > 0}
@@ -3752,130 +3844,216 @@ function DependenciesTab({ projectId }: { projectId: string }) {
       />
       {error && <p className="form-error">{error}</p>}
 
-      <div className="view-toggle">
-        <button
-          className={view === "list" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("list")}
-        >
-          List
-        </button>
-        <button
-          className={view === "board" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("board")}
-        >
-          Board
-        </button>
-      </div>
-
-      {view === "board" ? (
-        <div className="kanban-board">
-          {(Object.keys(DEPENDENCY_STATUS_LABEL) as Dependency["status"][]).map((status) => (
-            <div
-              key={status}
-              className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
-              onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
-              onDragLeave={() => setDragOverStatus(null)}
-              onDrop={(e) => onDropOnColumn(e, status)}
-            >
-              <div className="kanban-column-head">
-                {DEPENDENCY_STATUS_LABEL[status]}
-                <span className="kanban-column-count">{dependencies.filter((d) => d.status === status).length}</span>
-              </div>
-              {dependencies.filter((d) => d.status === status).map((d) => (
-                <div
-                  key={d.id}
-                  className="kanban-card"
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", d.id)}
-                >
-                  <span className="pill pill-navy" style={{ marginBottom: 6, display: "inline-block" }}>
-                    {DEPENDENCY_DIRECTION_LABEL[d.direction]}
-                  </span>
-                  <div>{d.title}</div>
-                  <div className="muted">
-                    {d.owner_name || "unassigned"}{d.needed_by ? ` -- ${fmtDay(d.needed_by)}` : ""}
-                  </div>
-                </div>
-              ))}
-              {dependencies.filter((d) => d.status === status).length === 0 && (
-                <div className="muted kanban-empty">Drop dependencies here</div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-      <>
-      <StatCards>
-        <StatCard label="Waiting" value={String(dependencies.filter((d) => d.status !== "resolved").length)} />
-        <StatCard label="Late" value={String(dependencies.filter((d) => d.status !== "resolved" && (daysUntil(d.needed_by) ?? 1) < 0).length)} tone={dependencies.some((d) => d.status !== "resolved" && (daysUntil(d.needed_by) ?? 1) < 0) ? "bad" : undefined} />
-        <StatCard label="Resolved" value={String(dependencies.filter((d) => d.status === "resolved").length)} />
-      </StatCards>
       {dependencies.length === 0 ? (
         <TeachEmpty title="No dependencies logged yet" body="Add one above if this project is waiting on something. Mark what you are waiting on and when you need it by, so a late arrival is visible before it stops the work." article="dependencies" />
       ) : (
-        <ul className="rg-list" aria-label="Dependencies">
-          {dependencies.map((d) => (
-            editingId === d.id ? (
-              <li key={d.id} className="rg-edit">
-                <div className="rg-edit-fields">
-                  <input aria-label="Title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-                  <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={2} placeholder="Description" />
-                  <select aria-label="Direction" value={editDirection} onChange={(e) => setEditDirection(e.target.value as Dependency["direction"])}>
-                    {Object.entries(DEPENDENCY_DIRECTION_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                  <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
-                  <DateField ariaLabel="Needed by" value={editNeededBy} onChange={setEditNeededBy} />
-                </div>
-                <div className="rg-edit-actions">
-                  <span className="muted">{DEPENDENCY_STATUS_LABEL[d.status]}</span>
-                  <button className="btn btn-primary" type="button" onClick={() => saveEdit(d.id)}>Save</button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
-                </div>
-              </li>
-            ) : (
-              <RegisterRow
-                key={d.id}
-                title={d.title}
-                meta={<>{d.owner_name || "No owner"}{d.description ? ` \u00b7 ${d.description}` : ""}</>}
-                pill={<span className="pill pill-navy">{DEPENDENCY_DIRECTION_LABEL[d.direction]}</span>}
-                flag={lateFlag(d.needed_by, d.status !== "resolved")}
-                date={d.needed_by ? fmtDay(d.needed_by) : null}
-                dateLabel="Needed by"
-                control={
-                  <select aria-label="Status"
-                    className={`status-select status-select-${d.status}`}
-                    value={d.status}
-                    onChange={(e) => setStatus(d.id, e.target.value as Dependency["status"])}
-                  >
-                    {Object.entries(DEPENDENCY_STATUS_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                }
-                actions={
-                  <>
-                    <button className="btn-link" type="button" onClick={() => startEdit(d)}>Edit</button>
-                    <RowActionsMenu
-                      label={`More actions for ${d.title}`}
-                      items={[{ label: "Delete", danger: true, onSelect: () => removeDependency(d.id, d.title) }]}
-                    />
-                  </>
-                }
+        <div className="tk-work">
+          <section className="tk-panel" aria-label="Dependencies">
+            <div className="tk-toolbar">
+              <input
+                className="tk-search"
+                type="search"
+                placeholder="Search dependencies"
+                aria-label="Search dependencies"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
-            )
-          ))}
-        </ul>
+              <div className="tk-chips" role="group" aria-label="Filter dependencies">
+                {([["all", "All"], ["blocked", "Waiting"], ["in_progress", "In progress"], ["resolved", "Cleared"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
+                ))}
+              </div>
+              <div className="tk-seg" role="group" aria-label="View">
+                {([["list", "List"], ["board", "Board"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={view === key ? "on" : ""} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            {view === "board" ? (
+              <div className="kanban-board kanban-board-3">
+                {(Object.keys(DEPENDENCY_STATUS_LABEL) as Dependency["status"][]).map((status) => (
+                  <div
+                    key={status}
+                    className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
+                    onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
+                    onDragLeave={() => setDragOverStatus(null)}
+                    onDrop={(e) => onDropOnColumn(e, status)}
+                  >
+                    <div className="kanban-column-head">
+                      {DEPENDENCY_STATUS_LABEL[status]}
+                      <span className="kanban-column-count">{dependencies.filter((d) => d.status === status).length}</span>
+                    </div>
+                    {dependencies.filter((d) => d.status === status).map((d) => (
+                      <div
+                        key={d.id}
+                        className="kanban-card"
+                        draggable
+                        onDragStart={(e) => e.dataTransfer.setData("text/plain", d.id)}
+                        onClick={() => { setSelId(d.id); setEditField(null); }}
+                      >
+                        <span className="pill pill-navy" style={{ marginBottom: 6, display: "inline-block" }}>
+                          {DEPENDENCY_DIRECTION_LABEL[d.direction]}
+                        </span>
+                        <div>{d.title}</div>
+                        <div className="muted">
+                          {d.owner_name || "unassigned"}{d.needed_by ? ` -- ${fmtDay(d.needed_by)}` : ""}
+                        </div>
+                      </div>
+                    ))}
+                    {dependencies.filter((d) => d.status === status).length === 0 && (
+                      <div className="muted kanban-empty">Drop dependencies here</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : visible.length === 0 ? (
+              <p className="tk-empty">
+                No dependencies match.{" "}
+                <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+              </p>
+            ) : (
+              <ul className="tk-list">
+                {visible.map((d) => {
+                  const flag = lateFlag(d.needed_by, d.status !== "resolved");
+                  return (
+                    <li
+                      key={d.id}
+                      className={`tk-row${sel?.id === d.id ? " tk-row-selected" : ""}`}
+                    >
+                      <button type="button" className="tk-row-title" aria-current={sel?.id === d.id || undefined} onClick={() => { setSelId(d.id); setEditField(null); }}>
+                        {d.title}
+                      </button>
+                      <span className="tk-row-meta">
+                        {d.owner_name || "No owner"}
+                        {d.description ? ` · ${d.description}` : ""}
+                        {flag ? ` · ${flag.text}` : ""}
+                      </span>
+                      <span className="pill pill-navy">{DEPENDENCY_DIRECTION_LABEL[d.direction]}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <div className="tk-foot">
+              <span className="muted">Showing {view === "board" ? dependencies.length : visible.length} of {dependencies.length}</span>
+            </div>
+          </section>
+
+          <section className="tk-panel tk-detail" aria-label="Dependency detail">
+            <p className="tk-eyebrow">Dependency detail</p>
+            {!sel ? (
+              <p className="tk-empty">Pick a dependency and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+            ) : (
+              <>
+                {editField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Dependency title" value={dTitle} onChange={(e) => setDTitle(e.target.value)} autoFocus />
+                    <button className="btn btn-primary btn-small" type="button" disabled={!dTitle.trim()} onClick={() => saveField(sel, "title")}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <h2 className="tk-detail-title">
+                    {sel.title}{" "}
+                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                  </h2>
+                )}
+
+                {fieldRow(
+                  "Status",
+                  DEPENDENCY_STATUS_LABEL[sel.status],
+                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  statusEditing && (
+                    <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Dependency["status"]); setStatusEditing(false); }}>
+                      {Object.entries(DEPENDENCY_STATUS_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Direction",
+                  DEPENDENCY_DIRECTION_LABEL[sel.direction],
+                  <button type="button" className="tk-action" onClick={() => setDirectionEditing(!directionEditing)}>Change</button>,
+                  directionEditing && (
+                    <select aria-label="Direction" value={sel.direction} onChange={async (e) => { await changeDirection(sel.id, e.target.value as Dependency["direction"]); setDirectionEditing(false); }}>
+                      {Object.entries(DEPENDENCY_DIRECTION_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  editField === "owner" && (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "owner")}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Needed by",
+                  sel.needed_by ? fmtDay(sel.needed_by) : <span className="tk-notset">No date set</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("neededby", sel)}>{sel.needed_by ? "Change" : "Set"}</button>,
+                  editField === "neededby" && (
+                    <span className="tk-field-edit">
+                      <DateField ariaLabel="Needed by" value={dNeededBy} onChange={setDNeededBy} />
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "neededby")}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Description",
+                  sel.description ? sel.description : <span className="tk-notset">No description</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("description", sel)}>{sel.description ? "Edit" : "Add"}</button>,
+                  editField === "description" && (
+                    <span className="tk-field-edit tk-field-edit-block">
+                      <textarea aria-label="Description" rows={3} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
+                      <span className="tk-field-edit">
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "description")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null,
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeDependency(sel)}>Delete dependency</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
       )}
-      </>
+
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>“{undo.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndo(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
       )}
-    </div>
+    </section>
   );
 }
-
 const OBJECTIVE_STATUS_LABEL: Record<Objective["status"], string> = {
   on_track: "On track",
   at_risk: "At risk",

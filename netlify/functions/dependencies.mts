@@ -83,14 +83,26 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid direction." }, { status: 400 });
     }
 
+    // v192 (Phase 5): description, owner_name, and needed_by are
+    // set-or-clear -- an explicit null clears, a value sets, an absent
+    // key leaves the stored value alone. They rode COALESCE before
+    // (the M5 rider pattern), so once typed they could never be
+    // removed.
+    const hasDescription = "description" in body;
+    const nextDescription: string | null = hasDescription ? (body.description ?? null) : null;
+    const hasOwner = "ownerName" in body;
+    const nextOwner: string | null = hasOwner ? (body.ownerName ?? null) : null;
+    const hasNeededBy = "neededBy" in body;
+    const nextNeededBy: string | null = hasNeededBy ? (body.neededBy ?? null) : null;
+
     const [dependency] = await database.sql`
       UPDATE dependencies SET
         title = COALESCE(${body.title ?? null}, title),
-        description = COALESCE(${body.description ?? null}, description),
+        description = CASE WHEN ${hasDescription} THEN ${nextDescription} ELSE description END,
         direction = COALESCE(${body.direction ?? null}, direction),
         status = COALESCE(${body.status ?? null}, status),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
-        needed_by = COALESCE(${body.neededBy ?? null}, needed_by),
+        owner_name = CASE WHEN ${hasOwner} THEN ${nextOwner} ELSE owner_name END,
+        needed_by = CASE WHEN ${hasNeededBy} THEN ${nextNeededBy} ELSE needed_by END,
         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
         updated_at = now()
       WHERE id = ${id}
@@ -98,8 +110,8 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summary = diffSummary(existing, {
-      title: body.title, description: body.description, direction: body.direction,
-      status: body.status, owner_name: body.ownerName, needed_by: body.neededBy,
+      title: body.title, description: hasDescription ? nextDescription : undefined, direction: body.direction,
+      status: body.status, owner_name: hasOwner ? nextOwner : undefined, needed_by: hasNeededBy ? nextNeededBy : undefined,
     }, DEPENDENCY_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "dependency", entityId: id, entityTitle: dependency.title, action: "updated", summary });
 

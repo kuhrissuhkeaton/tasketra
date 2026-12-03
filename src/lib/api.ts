@@ -1698,6 +1698,8 @@ export const api = {
       method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name, neededBy: patch.needed_by }),
     }),
   deleteDependency: (id: string) => request<{ ok: true }>(`/dependencies?id=${id}`, { method: "DELETE" }),
+  restoreDependency: (id: string) =>
+    request<{ ok: true }>("/dependencies", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listQuality: (projectId: string) => request<{ qualityItems: QualityItem[] }>(`/quality?projectId=${projectId}`),
   createQuality: (projectId: string, title: string, description?: string, category?: QualityItem["category"], ownerName?: string, status?: QualityItem["status"]) =>

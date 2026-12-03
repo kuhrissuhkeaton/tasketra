@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v192",
+    date: "Dec 3, 2026",
+    title: "Dependencies, rebuilt",
+    body: "The Dependencies tab now leads with the plain count and how many are still waiting, over the same three summary cards as before. Clicking a dependency opens it in a panel beside the list — status, direction, owner, needed-by date, and description — each changeable in place, and the description, owner, and needed-by date can be cleared too. One list with search and filters (Waiting, In progress, Cleared) sits beside the board, which still takes drag and drop, and deleting a dependency offers a 10-second Undo, the same as the other registers.",
+  },
+  {
     version: "v191",
     date: "Dec 3, 2026",
     title: "Assumptions, rebuilt",
