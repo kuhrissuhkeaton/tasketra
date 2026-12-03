@@ -23,6 +23,12 @@ if (dsn) {
 // Vite fires this event when that happens: reload once to pick up the new
 // version. The sessionStorage stamp stops a reload loop if the failure is a
 // real outage rather than a stale tab (storage errors just skip the guard).
+// The __tasketraChunkReload flag tells the lazyPage guard (lib/lazyPage)
+// that this failure is already being answered with a reload: preventDefault
+// makes Vite resolve the failed import with undefined rather than throwing,
+// and without the flag React.lazy would read ".default" off that undefined
+// and land on the error page in the moment before the reload arrives
+// (v196.1 -- the Dec 3, 2026 Sentry events on decisions/risks/projects).
 window.addEventListener("vite:preloadError", (event) => {
   try {
     const last = Number(sessionStorage.getItem("tasketra:preload-reload") || 0);
@@ -32,6 +38,7 @@ window.addEventListener("vite:preloadError", (event) => {
     // no storage: reload once anyway
   }
   event.preventDefault();
+  (window as any).__tasketraChunkReload = true;
   window.location.reload();
 });
 
