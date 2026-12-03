@@ -292,6 +292,10 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     // Needs attention / On track filter pills touched the card below
     // them — the filters row carries real bottom spacing now.
     expect(css).toMatch(/\.pw-filters\s*\{[^}]*margin-bottom:\s*16px/);
+    // Kk's gate note (Dec 3, 2026, v195.2): on the panel-template
+    // registers the header card touched the stat cards below it -- the
+    // stack now carries the standard gap under the header panel.
+    expect(css).toMatch(/\.tk-panel \+ \.layer-stats,\s*\.tk-panel \+ \.tk-work\s*\{\s*margin-top:\s*var\(--gap-stack\)/);
   });
 
   it("stage rail gives the steps the full row and left-aligns its band (v186.3)", async () => {

@@ -4242,6 +4242,12 @@ a.tn-row-title:hover { text-decoration: underline; }
 .tk-sub { margin: var(--space-2) 0 var(--space-5); color: var(--muted); font-size: 14.5px; max-width: 68ch; }
 .tk-work { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 @media (max-width: 1100px) { .tk-work { grid-template-columns: minmax(0, 1fr); } }
+/* v195.2: the stacked register layout (header panel, then the stat
+   cards, then the work panels) had no gap between the header card and
+   whatever followed it -- the cards touched. The stack gap is the
+   standard --gap-stack, the same one .layer-stats already used below
+   itself. */
+.tk-panel + .layer-stats, .tk-panel + .tk-work { margin-top: var(--gap-stack); }
 .tk-panel {
   background: var(--card); border: 1px solid var(--border); border-radius: 16px;
   padding: var(--space-5); min-width: 0;
