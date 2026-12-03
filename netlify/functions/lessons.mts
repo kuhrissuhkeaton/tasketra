@@ -77,12 +77,21 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid status." }, { status: 400 });
     }
 
+    // v194 (Phase 5): details and owner_name are set-or-clear -- an
+    // explicit null clears, a value sets, an absent key leaves the
+    // stored value alone. They rode COALESCE before (the M5 rider
+    // pattern), so once typed they could never be removed.
+    const hasDetails = "details" in body;
+    const nextDetails: string | null = hasDetails ? (body.details ?? null) : null;
+    const hasOwner = "ownerName" in body;
+    const nextOwner: string | null = hasOwner ? (body.ownerName ?? null) : null;
+
     const [lesson] = await database.sql`
       UPDATE lessons_learned SET
         category = COALESCE(${body.category ?? null}, category),
         summary = COALESCE(${body.summary ?? null}, summary),
-        details = COALESCE(${body.details ?? null}, details),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
+        details = CASE WHEN ${hasDetails} THEN ${nextDetails} ELSE details END,
+        owner_name = CASE WHEN ${hasOwner} THEN ${nextOwner} ELSE owner_name END,
         status = COALESCE(${body.status ?? null}, status),
         updated_at = now()
       WHERE id = ${id}
@@ -90,8 +99,8 @@ export default withSentry(async (req: Request) => {
     `;
 
     const summaryText = diffSummary(existing, {
-      category: body.category, summary: body.summary, details: body.details,
-      owner_name: body.ownerName, status: body.status,
+      category: body.category, summary: body.summary, details: hasDetails ? nextDetails : undefined,
+      owner_name: hasOwner ? nextOwner : undefined, status: body.status,
     }, LESSON_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "lesson", entityId: id, entityTitle: lesson.summary, action: "updated", summary: summaryText });
 

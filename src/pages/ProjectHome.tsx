@@ -8473,7 +8473,7 @@ function ReportTab({ projectId, projectName }: { projectId: string; projectName:
         </button>
       </div>
       {view === "weekly" && <WeeklyReportView projectId={projectId} projectName={projectName} />}
-      {view === "lessons" && <LessonsLearnedTab projectId={projectId} />}
+      {view === "lessons" && <LessonsLearnedTab projectId={projectId} projectName={projectName} />}
     </div>
   );
 }
@@ -8717,19 +8717,27 @@ const LESSON_CATEGORY_PILL: Record<Lesson["category"], string> = {
   action_item: "pill-gold",
 };
 
-function LessonsLearnedTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function LessonsLearnedTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [category, setCategory] = useState<Lesson["category"]>("went_well");
   const [summary, setSummary] = useState("");
   const [details, setDetails] = useState("");
   const [owner, setOwner] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editSummary, setEditSummary] = useState("");
-  const [editDetails, setEditDetails] = useState("");
-  const [editOwner, setEditOwner] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // v194 (Phase 5): the panel-template state -- search + chips over
+  // one list, the selected lesson in the detail panel, per-field
+  // editors, and delete with the 10-second Undo.
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | Lesson["category"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<null | "title" | "details" | "owner">(null);
+  const [categoryEditing, setCategoryEditing] = useState(false);
+  const [dTitle, setDTitle] = useState("");
+  const [dDetails, setDDetails] = useState("");
+  const [dOwner, setDOwner] = useState("");
+  const [undo, setUndo] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   async function load() {
     const { lessons } = await api.listLessons(projectId);
@@ -8763,33 +8771,109 @@ function LessonsLearnedTab({ projectId }: { projectId: string }) {
     load();
   }
 
-  function startEdit(l: Lesson) {
-    setEditingId(l.id);
-    setEditSummary(l.summary);
-    setEditDetails(l.details || "");
-    setEditOwner(l.owner_name || "");
-  }
-
-  async function saveEdit(id: string) {
-    if (!editSummary.trim()) return;
-    await api.updateLesson(id, {
-      summary: editSummary.trim(), details: editDetails || undefined, owner_name: editOwner || undefined,
-    } as any);
-    setEditingId(null);
+  async function changeCategory(id: string, next: Lesson["category"]) {
+    await api.updateLesson(id, { category: next });
     load();
   }
 
-  async function removeLesson(id: string, label: string) {
-    if (!(await confirmDialog(`Delete lesson "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteLesson(id);
+  // v194: per-field saves from the panel. Details and owner clear
+  // with an explicit null (lessons.mts is set-or-clear for both as
+  // of v194).
+  function beginEdit(field: NonNullable<typeof editField>, l: Lesson) {
+    if (field === "title") setDTitle(l.summary);
+    if (field === "details") setDDetails(l.details || "");
+    if (field === "owner") setDOwner(l.owner_name || "");
+    setEditField(editField === field ? null : field);
+  }
+
+  async function saveField(l: Lesson, field: NonNullable<typeof editField>) {
+    try {
+      if (field === "title") {
+        if (!dTitle.trim()) return;
+        await api.updateLesson(l.id, { summary: dTitle.trim() });
+      } else if (field === "details") {
+        await api.updateLesson(l.id, { details: dDetails.trim() || null });
+      } else if (field === "owner") {
+        await api.updateLesson(l.id, { owner_name: dOwner.trim() || null });
+      }
+      setEditField(null);
+      announce("Lesson updated.");
+      noteProjectChanged(projectId);
+      load();
+    } catch {
+      setError("Could not save that change. Try again.");
+    }
+  }
+
+  // v194: delete is immediate, with the 10-second Undo (the app-wide
+  // standard from Phase 4).
+  async function removeLesson(l: Lesson) {
+    try {
+      await api.deleteLesson(l.id);
+    } catch {
+      setError("Could not delete that lesson. Try again.");
+      return;
+    }
+    setLessons((cur) => cur.filter((x) => x.id !== l.id));
+    if (selId === l.id) setSelId(null);
+    setUndo({ id: l.id, label: l.summary });
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
     announce("Deleted.");
-    load();
   }
+
+  async function undoDelete() {
+    if (!undo) return;
+    const target = undo;
+    setUndo(null);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    try {
+      await api.restoreLesson(target.id);
+      announce("Restored.");
+      load();
+    } catch {
+      setError("Could not restore that lesson. It is still in Trash.");
+    }
+  }
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+      </div>
+    );
+  }
+
+  const wentWell = lessons.filter((l) => l.category === "went_well");
+  const wentPoorly = lessons.filter((l) => l.category === "went_poorly");
+  const actionItems = lessons.filter((l) => l.category === "action_item");
+  const openActions = actionItems.filter((l) => l.status !== "done");
+  const q = query.trim().toLowerCase();
+  const visible = lessons.filter((l) =>
+    (chip === "all" || l.category === chip) &&
+    (!q || l.summary.toLowerCase().includes(q) || (l.details || "").toLowerCase().includes(q) || (l.owner_name || "").toLowerCase().includes(q))
+  );
+  const sel = lessons.find((l) => l.id === selId) ?? visible[0] ?? null;
+
+  const headline = `${lessons.length} lesson${lessons.length === 1 ? "" : "s"}${openActions.length > 0 ? `, ${openActions.length} to follow up` : ""}`;
+  const subParts: string[] = [];
+  if (wentWell.length > 0) subParts.push(`${wentWell.length} went well`);
+  if (wentPoorly.length > 0) subParts.push(`${wentPoorly.length} went poorly`);
+  if (actionItems.length > 0) subParts.push(`${actionItems.length} action item${actionItems.length === 1 ? "" : "s"}`);
+  if (lessons.length > 0 && openActions.length === 0 && actionItems.length > 0) subParts.push("all follow-ups done");
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
-    <div>
+    <section className="tk-panel">
+      <p className="tk-eyebrow">{projectName} · Track · Lessons learned</p>
+      <h1 className="tk-headline">{headline}</h1>
+      {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
       <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
         What went well, what didn't, and what to change next time -- mirrors the retro template in
         Learn. Log entries any time, not just at project close.
@@ -8797,6 +8881,15 @@ function LessonsLearnedTab({ projectId }: { projectId: string }) {
       <HowItWorks label="How lessons work" article="lessons">
         A useful lesson names the situation and the change, not just the feeling. The retro template in Learn gives the end-of-project session a shape, and the lessons written there are the ones the next project inherits.
       </HowItWorks>
+
+      {lessons.length > 0 && (
+        <StatCards>
+          <StatCard label="Went well" value={String(lessons.filter((l) => l.category === "went_well").length)} />
+          <StatCard label="Went poorly" value={String(lessons.filter((l) => l.category === "went_poorly").length)} />
+          <StatCard label="Action items" value={String(lessons.filter((l) => l.category === "action_item").length)} />
+        </StatCards>
+      )}
+
       <QuickAddForm
         storageKey="lessons"
         hasRows={lessons.length > 0}
@@ -8826,52 +8919,152 @@ function LessonsLearnedTab({ projectId }: { projectId: string }) {
       />
       {error && <p className="form-error">{error}</p>}
 
-      <ul className="rg-list" aria-label="Lessons learned">
-        {lessons.map((l) => (
-          editingId === l.id ? (
-            <li key={l.id} className="rg-edit">
-              <div className="rg-edit-fields">
-                <input aria-label="Summary" value={editSummary} onChange={(e) => setEditSummary(e.target.value)} />
-                <textarea aria-label="Details" value={editDetails} onChange={(e) => setEditDetails(e.target.value)} rows={2} placeholder="Details" />
-                <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
-              </div>
-              <div className="rg-edit-actions">
-                <span className="muted">{LESSON_CATEGORY_LABEL[l.category]}</span>
-                <button className="btn btn-primary" type="button" onClick={() => saveEdit(l.id)}>Save</button>
-                <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
-              </div>
-            </li>
-          ) : (
-            <RegisterRow
-              key={l.id}
-              title={<span style={{ textDecoration: l.status === "done" ? "line-through" : "none" }}>{l.summary}</span>}
-              meta={<>{l.owner_name || "No owner"}{l.details ? ` \u00b7 ${l.details}` : ""}</>}
-              pill={<span className={`pill ${LESSON_CATEGORY_PILL[l.category]}`}>{LESSON_CATEGORY_LABEL[l.category]}</span>}
-              control={l.category === "action_item" ? (
-                <button className="btn-link" type="button" onClick={() => toggleDone(l)}>
-                  {l.status === "done" ? "Mark open" : "Mark done"}
-                </button>
-              ) : null}
-              actions={
-                <>
-                  <button className="btn-link" type="button" onClick={() => startEdit(l)}>Edit</button>
-                  <RowActionsMenu
-                    label={`More actions for ${l.summary}`}
-                    items={[{ label: "Delete", danger: true, onSelect: () => removeLesson(l.id, l.summary) }]}
-                  />
-                </>
-              }
-            />
-          )
-        ))}
-      </ul>
-      {lessons.length === 0 && (
+      {lessons.length === 0 ? (
         <TeachEmpty title="No lessons logged yet" body="Log one any time, not just at project close. What went well, what did not, and what to change next time, written down while it is still fresh." article="lessons" />
+      ) : (
+        <div className="tk-work">
+          <section className="tk-panel" aria-label="Lessons learned">
+            <div className="tk-toolbar">
+              <input
+                className="tk-search"
+                type="search"
+                placeholder="Search lessons"
+                aria-label="Search lessons"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div className="tk-chips" role="group" aria-label="Filter lessons">
+                {([["all", "All"], ["went_well", "Went well"], ["went_poorly", "Went poorly"], ["action_item", "Action items"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" className={`tk-chip${chip === key ? " on" : ""}`} aria-pressed={chip === key} onClick={() => setChip(key)}>{label}</button>
+                ))}
+              </div>
+            </div>
+
+            {visible.length === 0 ? (
+              <p className="tk-empty">
+                No lessons match.{" "}
+                <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
+              </p>
+            ) : (
+              <ul className="tk-list">
+                {visible.map((l) => (
+                  <li
+                    key={l.id}
+                    className={`tk-row${sel?.id === l.id ? " tk-row-selected" : ""}`}
+                  >
+                    <button type="button" className="tk-row-title" aria-current={sel?.id === l.id || undefined} onClick={() => { setSelId(l.id); setEditField(null); }}>
+                      <span style={{ textDecoration: l.status === "done" ? "line-through" : "none" }}>{l.summary}</span>
+                    </button>
+                    <span className="tk-row-meta">
+                      {l.owner_name || "No owner"}
+                      {l.details ? ` · ${l.details}` : ""}
+                      {l.category === "action_item" && l.status === "done" ? " · Done" : ""}
+                    </span>
+                    <span className={`pill ${LESSON_CATEGORY_PILL[l.category]}`}>{LESSON_CATEGORY_LABEL[l.category]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="tk-foot">
+              <span className="muted">Showing {visible.length} of {lessons.length}</span>
+            </div>
+          </section>
+
+          <section className="tk-panel tk-detail" aria-label="Lesson detail">
+            <p className="tk-eyebrow">Lesson detail</p>
+            {!sel ? (
+              <p className="tk-empty">Pick a lesson and its details land here — every field can be changed or cleared, nothing is saved by accident.</p>
+            ) : (
+              <>
+                {editField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Lesson summary" value={dTitle} onChange={(e) => setDTitle(e.target.value)} autoFocus />
+                    <button className="btn btn-primary btn-small" type="button" disabled={!dTitle.trim()} onClick={() => saveField(sel, "title")}>Save</button>
+                    <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <h2 className="tk-detail-title">
+                    {sel.summary}{" "}
+                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                  </h2>
+                )}
+
+                {fieldRow(
+                  "Category",
+                  LESSON_CATEGORY_LABEL[sel.category],
+                  <button type="button" className="tk-action" onClick={() => setCategoryEditing(!categoryEditing)}>Change</button>,
+                  categoryEditing && (
+                    <select aria-label="Category" value={sel.category} onChange={async (e) => { await changeCategory(sel.id, e.target.value as Lesson["category"]); setCategoryEditing(false); }}>
+                      {Object.entries(LESSON_CATEGORY_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ),
+                )}
+
+                {sel.category === "action_item" && fieldRow(
+                  "Follow-up",
+                  sel.status === "done" ? "Done" : "Still open",
+                  <button type="button" className="tk-action" onClick={() => toggleDone(sel)}>{sel.status === "done" ? "Mark open" : "Mark done"}</button>,
+                  null,
+                )}
+
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  editField === "owner" && (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
+                      <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "owner")}>Save</button>
+                      <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Details",
+                  sel.details ? sel.details : <span className="tk-notset">No details</span>,
+                  <button type="button" className="tk-action" onClick={() => beginEdit("details", sel)}>{sel.details ? "Edit" : "Add"}</button>,
+                  editField === "details" && (
+                    <span className="tk-field-edit tk-field-edit-block">
+                      <textarea aria-label="Details" rows={3} value={dDetails} onChange={(e) => setDDetails(e.target.value)} />
+                      <span className="tk-field-edit">
+                        <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "details")}>Save</button>
+                        <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ),
+                )}
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null,
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeLesson(sel)}>Delete lesson</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
       )}
-    </div>
+
+      {undo && (
+        <div className="tk-undo" role="status">
+          <span>“{undo.label}” is in Trash.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndo(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
+      )}
+    </section>
   );
 }
-
 const TEMPLATES: { type: "charter" | "risk-register" | "raci"; title: string; blurb: string }[] = [
   {
     type: "charter",

@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v194",
+    date: "Dec 3, 2026",
+    title: "Lessons learned, rebuilt",
+    body: "Lessons learned (under Report) now leads with the plain count and how many action items are still open, over three summary cards. Clicking a lesson opens it in a panel beside the list — category, the follow-up mark for action items, owner, and details — each changeable in place, and the owner and details can be cleared too. One list carries search and filters (Went well, Went poorly, Action items), and deleting a lesson offers a 10-second Undo, the same as the other registers.",
+  },
+  {
     version: "v193",
     date: "Dec 3, 2026",
     title: "Change requests, rebuilt",

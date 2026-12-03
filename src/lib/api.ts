@@ -1673,6 +1673,8 @@ export const api = {
       method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name }),
     }),
   deleteLesson: (id: string) => request<{ ok: true }>(`/lessons?id=${id}`, { method: "DELETE" }),
+  restoreLesson: (id: string) =>
+    request<{ ok: true }>("/lessons", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listAssumptions: (projectId: string) => request<{ assumptions: Assumption[] }>(`/assumptions?projectId=${projectId}`),
   createAssumption: (projectId: string, statement: string, notes?: string, ownerName?: string, status?: Assumption["status"], checkBy?: string) =>
