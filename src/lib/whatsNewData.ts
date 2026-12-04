@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v199",
+    date: "Dec 3, 2026",
+    title: "Meetings, rebuilt",
+    body: "Meetings now works like the other registers: the log on the left with search and a filter for meetings that still have open action items, and the selected meeting in a panel on the right. The type saves the moment you pick it, and the date, attendees and notes can each be changed or cleared in the panel — clearing works now, where before a value once set could never be removed. Action items live in the panel too, with their checkboxes and Send to Tasks, and deleting a meeting offers a 10-second Undo.",
+  },
+  {
     version: "v198",
     date: "Dec 3, 2026",
     title: "Communication plan, rebuilt",

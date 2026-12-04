@@ -448,7 +448,7 @@ export default function ProjectHome() {
         {tab === "quality" && <QualityTab projectId={id} />}
         {tab === "compliance" && <ComplianceTab projectId={id} />}
         {tab === "budget" && <BudgetTab projectId={id} onOpenTab={(t) => setParams({ tab: t })} />}
-        {tab === "meetings" && <MeetingsTab projectId={id} />}
+        {tab === "meetings" && <MeetingsTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "documents" && <DocumentsTab projectId={id} />}
         {tab === "stakeholders" && <StakeholdersTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "raci" && <RaciTab projectId={id} />}
@@ -6390,8 +6390,7 @@ function RoadmapTab({ projectId, isOwner, showBudget }: { projectId: string; isO
   );
 }
 
-function MeetingsTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function MeetingsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -6402,11 +6401,21 @@ function MeetingsTab({ projectId }: { projectId: string }) {
   const [attendees, setAttendees] = useState("");
   const [notes, setNotes] = useState("");
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [editNotes, setEditNotes] = useState("");
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | "open" | "done">("all");
+  const [selId, setSelId] = useState<string | null>(null);
+
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editDate, setEditDate] = useState("");
   const [editAttendees, setEditAttendees] = useState("");
+  const [editNotes, setEditNotes] = useState("");
   const [newItemText, setNewItemText] = useState("");
   const [convertingItemId, setConvertingItemId] = useState<string | null>(null);
+
+  const [deleted, setDeleted] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
 
   async function load() {
     const { meetings } = await api.listMeetings(projectId);
@@ -6419,38 +6428,64 @@ function MeetingsTab({ projectId }: { projectId: string }) {
     load();
   }, [projectId]);
 
+  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+        {fieldError && editor ? <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p> : null}
+      </div>
+    );
+  }
+
   async function addMeeting(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
     setError("");
     try {
-      await api.createMeeting(projectId, title.trim(), meetingType, meetingDate || undefined, attendees || undefined, notes || undefined);
+      const { meeting } = await api.createMeeting(projectId, title.trim(), meetingType, meetingDate || undefined, attendees || undefined, notes || undefined);
       setTitle("");
       setMeetingDate("");
       setAttendees("");
       setNotes("");
       setMeetingType("status");
       announce("Meeting added.");
-      load();
+      setSelId(meeting.id);
+      setChip("all");
+      setQuery("");
+      await load();
     } catch (err: any) {
       setError(err.message || "Couldn't log that meeting.");
     }
   }
 
-  function expand(m: Meeting) {
-    if (expandedId === m.id) {
-      setExpandedId(null);
-      return;
+  async function saveField(patch: Parameters<typeof api.updateMeeting>[1]) {
+    if (!sel) return;
+    setFieldError("");
+    try {
+      await api.updateMeeting(sel.id, patch);
+      setEditingField(null);
+      await load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
     }
-    setExpandedId(m.id);
-    setEditNotes(m.notes || "");
-    setEditAttendees(m.attendees || "");
-    setNewItemText("");
   }
 
-  async function saveDetail(m: Meeting) {
-    await api.updateMeeting(m.id, { notes: editNotes, attendees: editAttendees });
-    load();
+  async function changeType(value: Meeting["meeting_type"]) {
+    if (!sel) return;
+    setFieldError("");
+    try {
+      await api.updateMeeting(sel.id, { meeting_type: value });
+      await load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
+    }
   }
 
   async function addActionItem(m: Meeting) {
@@ -6459,13 +6494,13 @@ function MeetingsTab({ projectId }: { projectId: string }) {
     const nextItems = [...(m.action_items || []), item];
     setNewItemText("");
     await api.updateMeeting(m.id, { action_items: nextItems });
-    load();
+    await load();
   }
 
   async function toggleActionItem(m: Meeting, itemId: string) {
     const nextItems = (m.action_items || []).map((it) => (it.id === itemId ? { ...it, done: !it.done } : it));
     await api.updateMeeting(m.id, { action_items: nextItems });
-    load();
+    await load();
   }
 
   async function convertToTask(m: Meeting, item: MeetingActionItem) {
@@ -6475,154 +6510,322 @@ function MeetingsTab({ projectId }: { projectId: string }) {
       noteProjectActivity(projectId, "task");
       const nextItems = (m.action_items || []).map((it) => (it.id === item.id ? { ...it, taskId: task.id } : it));
       await api.updateMeeting(m.id, { action_items: nextItems });
-      load();
+      await load();
     } finally {
       setConvertingItemId(null);
     }
   }
 
   async function removeMeeting(m: Meeting) {
-    if (!(await confirmDialog(`Delete meeting "${m.title}"? You can restore it from Trash.`))) return;
     await api.deleteMeeting(m.id);
     announce("Deleted.");
-    if (expandedId === m.id) setExpandedId(null);
-    load();
+    if (selId === m.id) setSelId(null);
+    window.clearTimeout(undoTimer.current);
+    setDeleted({ id: m.id, label: m.title });
+    undoTimer.current = window.setTimeout(() => setDeleted(null), 10000);
+    await load();
   }
+
+  async function undoDelete() {
+    if (!deleted) return;
+    const d = deleted;
+    setDeleted(null);
+    window.clearTimeout(undoTimer.current);
+    await api.restoreMeeting(d.id);
+    announce("Restored.");
+    await load();
+  }
+
+  const openActions = meetings.reduce((n, m) => n + (m.action_items || []).filter((it) => !it.done).length, 0);
+  const totalActions = meetings.reduce((n, m) => n + (m.action_items || []).length, 0);
+  const doneActions = totalActions - openActions;
+  const sentToTasks = meetings.reduce((n, m) => n + (m.action_items || []).filter((it) => it.taskId).length, 0);
+
+  const q = query.trim().toLowerCase();
+  const visibleMeetings = meetings.filter((m) => {
+    const open = (m.action_items || []).some((it) => !it.done);
+    if (chip === "open" && !open) return false;
+    if (chip === "done" && open) return false;
+    if (q && !m.title.toLowerCase().includes(q) && !(m.attendees || "").toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const sel = meetings.find((m) => m.id === selId) ?? visibleMeetings[0] ?? null;
+
+  const headline = `${meetings.length} meeting${meetings.length === 1 ? "" : "s"}${openActions > 0 ? `, ${openActions} open action item${openActions === 1 ? "" : "s"}` : ""}`;
+  const subParts: string[] = [];
+  if (totalActions > 0) subParts.push(`${totalActions} action item${totalActions === 1 ? "" : "s"} in all`);
+  if (doneActions > 0) subParts.push(`${doneActions} done`);
+  if (sentToTasks > 0) subParts.push(`${sentToTasks} sent to Tasks`);
+  if (totalActions > 0 && openActions === 0) subParts.push("all caught up");
+
+  const CHIPS: { id: "all" | "open" | "done"; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "open", label: "Open action items" },
+    { id: "done", label: "Caught up" },
+  ];
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
     <div>
-      <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
-        A record of the meetings that actually drive a project -- who was there, what was decided,
-        and action items that carry straight into Tasks so nothing gets lost between the call and the work.
-      </p>
-      <HowItWorks label="How meetings work" article="meetings">
-        Action items logged here carry into the project's work instead of evaporating when the call ends. Ready-made agendas for the recurring meetings (kickoff, weekly status, steering, retro) live in Learn.
-      </HowItWorks>
-
-      <AddForm className="stacked-form" style={{ maxWidth: "none" }} onSubmit={addMeeting}>
-        <label htmlFor="f-projecthome-4748">Meeting</label>
-        <input id="f-projecthome-4748" aria-required="true" placeholder="Meeting title" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <div className="inline-form" style={{ marginTop: 8 }}>
-          <select aria-label="Meeting type" value={meetingType} onChange={(e) => setMeetingType(e.target.value as Meeting["meeting_type"])}>
-            {Object.entries(MEETING_TYPE_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-          <span className="datefield">
-            <span className="datefield-label" aria-hidden="true">Date</span>
-            <DateField title="Meeting date" ariaLabel="Meeting date" value={meetingDate} onChange={setMeetingDate} />
-          </span>
-          <input aria-label="Attendees (optional)" placeholder="Attendees (optional)" value={attendees} onChange={(e) => setAttendees(e.target.value)} />
-          <button
-            type="button"
-            className="btn-link"
-            onClick={() => setNotes(MEETING_TEMPLATES[meetingType])}
-          >
-            Use {MEETING_TYPE_LABEL[meetingType]} template
-          </button>
+      <section className="tk-panel">
+        <p className="tk-eyebrow">{projectName} · Plan · Meetings</p>
+        <h1 className="tk-headline">{headline}</h1>
+        {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
+        <div style={{ marginBottom: 16 }}>
+          <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
+            A record of the meetings that actually drive a project -- who was there, what was decided,
+            and action items that carry straight into Tasks so nothing gets lost between the call and the work.
+          </p>
+          <HowItWorks label="How meetings work" article="meetings">
+            Action items logged here carry into the project's work instead of evaporating when the call ends. Ready-made agendas for the recurring meetings (kickoff, weekly status, steering, retro) live in Learn.
+          </HowItWorks>
         </div>
-        <label htmlFor="f-projecthome-4766">Notes (optional)</label>
-        <textarea id="f-projecthome-4766" value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />
-        <div style={{ marginTop: 8 }}>
-          <button className="btn btn-primary">Log meeting</button>
-        </div>
-      </AddForm>
-      {error && <p className="form-error">{error}</p>}
 
-      <StatCards>
-        <StatCard label="Meetings" value={String(meetings.length)} />
-        <StatCard label="Open action items" value={String(meetings.reduce((n, m) => n + (m.action_items || []).filter((it) => !it.done).length, 0))} tone={meetings.some((m) => (m.action_items || []).some((it) => !it.done)) ? "warn" : undefined} />
-      </StatCards>
+        <AddForm className="stacked-form" style={{ maxWidth: "none" }} onSubmit={addMeeting}>
+          <label htmlFor="f-projecthome-4748">Meeting</label>
+          <input id="f-projecthome-4748" aria-required="true" placeholder="Meeting title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <div className="inline-form" style={{ marginTop: 8 }}>
+            <select aria-label="Meeting type" value={meetingType} onChange={(e) => setMeetingType(e.target.value as Meeting["meeting_type"])}>
+              {Object.entries(MEETING_TYPE_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+            <span className="datefield">
+              <span className="datefield-label" aria-hidden="true">Date</span>
+              <DateField title="Meeting date" ariaLabel="Meeting date" value={meetingDate} onChange={setMeetingDate} />
+            </span>
+            <input aria-label="Attendees (optional)" placeholder="Attendees (optional)" value={attendees} onChange={(e) => setAttendees(e.target.value)} />
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => setNotes(MEETING_TEMPLATES[meetingType])}
+            >
+              Use {MEETING_TYPE_LABEL[meetingType]} template
+            </button>
+          </div>
+          <label htmlFor="f-projecthome-4766">Notes (optional)</label>
+          <textarea id="f-projecthome-4766" value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />
+          <div style={{ marginTop: 8 }}>
+            <button className="btn btn-primary">Log meeting</button>
+          </div>
+        </AddForm>
+        {error && <p className="form-error">{error}</p>}
+      </section>
+
       {meetings.length === 0 ? (
-        <TeachEmpty title="No meetings logged yet" body="Add one above to start a record. Note who was there, what was decided, and the action items, so nothing gets lost between the call and the work." article="meetings" />
+        <section className="tk-panel" aria-label="Meetings">
+          <TeachEmpty title="No meetings logged yet" body="Add one above to start a record. Note who was there, what was decided, and the action items, so nothing gets lost between the call and the work." article="meetings" />
+        </section>
       ) : (
-        <ul className="rg-list" aria-label="Meetings">
-          {meetings.map((m) => {
-            const open = (m.action_items || []).filter((it) => !it.done).length;
-            return (
-              <Fragment key={m.id}>
-                <RegisterRow
-                  title={m.title}
-                  meta={m.action_items?.length ? `${m.action_items.filter((it) => it.done).length}/${m.action_items.length} action items done` : "No action items"}
-                  pill={<span className="pill pill-navy">{MEETING_TYPE_LABEL[m.meeting_type]}</span>}
-                  flag={open > 0 ? { text: `${open} open ${open === 1 ? "action" : "actions"}`, bad: true } : null}
-                  date={fmtDay(m.meeting_date)}
-                  dateLabel="Held"
-                  actions={
-                    <>
-                      <button className="btn-link" type="button" onClick={() => expand(m)}>
-                        {expandedId === m.id ? "Close" : "View"}
-                      </button>
-                      <button className="btn-link btn-link-danger" type="button" onClick={() => removeMeeting(m)}>Delete</button>
-                    </>
-                  }
-                />
-                {expandedId === m.id && (
-                  <li className="rg-detail">
-                    <div className="settings-card" style={{ margin: "6px 0 14px" }}>
-                      <label>Attendees</label>
-                      <input aria-label="Attendees" value={editAttendees} onChange={(e) => setEditAttendees(e.target.value)} placeholder="Who was there" />
-                      <label>Notes</label>
-                      <textarea aria-label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} rows={6} />
-                      <div style={{ marginTop: 8 }}>
-                        <button className="btn btn-primary" type="button" onClick={() => saveDetail(m)}>Save</button>
-                      </div>
+        <>
+          <StatCards>
+            <StatCard label="Meetings" value={String(meetings.length)} />
+            <StatCard label="Open action items" value={String(openActions)} tone={openActions > 0 ? "warn" : undefined} />
+          </StatCards>
 
-                      <p className="settings-card-label" style={{ marginTop: 20 }}>Action items</p>
-                      <div className="checkbox-list">
-                        {(m.action_items || []).map((item) => (
-                          <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            {/* R3 D-1: the checkbox and its text form ONE
-                                label, so the whole row is the hit area
-                                (44px, .action-check in index.css) — the
-                                drawn box stays 16px, the target does not. */}
-                            <label className="action-check">
-                              <input aria-label={`Mark done: ${item.text}`} type="checkbox" checked={item.done} onChange={() => toggleActionItem(m, item.id)} />
-                              <span style={{ textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--slate)" : "inherit" }}>
-                                {item.text}
-                              </span>
-                            </label>
-                            {item.taskId ? (
-                              <span className="pill pill-green">Sent to Tasks</span>
-                            ) : (
-                              <button
-                                className="btn-link"
-                                type="button"
-                                disabled={convertingItemId === item.id}
-                                onClick={() => convertToTask(m, item)}
-                              >
-                                {convertingItemId === item.id ? "Sending..." : "Send to Tasks"}
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                        {(!m.action_items || m.action_items.length === 0) && (
-                          <p className="muted" style={{ margin: 0 }}>No action items yet.</p>
+          <div className="tk-work">
+            <section className="tk-panel" aria-label="Meetings">
+              <div className="tk-toolbar">
+                <input
+                  className="tk-search"
+                  type="search"
+                  placeholder="Search meetings"
+                  aria-label="Search meetings"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="tk-chips">
+                  {CHIPS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={chip === c.id ? "tk-chip on" : "tk-chip"}
+                      aria-pressed={chip === c.id}
+                      onClick={() => setChip(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {visibleMeetings.length === 0 ? (
+                <p className="tk-empty">
+                  Nothing matches that search and filter.{" "}
+                  <button type="button" className="tk-action" onClick={() => { setQuery(""); setChip("all"); }}>
+                    Clear the search and filters
+                  </button>
+                </p>
+              ) : (
+                <ul className="tk-list">
+                  {visibleMeetings.map((m) => {
+                    const items = m.action_items || [];
+                    const open = items.filter((it) => !it.done).length;
+                    return (
+                      <li key={m.id} className={sel && sel.id === m.id ? "tk-row tk-row-selected" : "tk-row"}>
+                        <button type="button" className="tk-row-title" onClick={() => { setSelId(m.id); setEditingField(null); }}>
+                          {m.title}
+                        </button>
+                        <span className="tk-row-meta">
+                          {[
+                            m.meeting_date ? `Held ${fmtDay(m.meeting_date)}` : null,
+                            items.length ? `${items.length - open}/${items.length} action items done` : "No action items",
+                            open > 0 ? `${open} open ${open === 1 ? "action" : "actions"}` : null,
+                            m.attendees,
+                          ].filter(Boolean).join(" · ")}
+                        </span>
+                        <span className="pill pill-navy">{MEETING_TYPE_LABEL[m.meeting_type]}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="tk-foot">
+                <span>Showing {visibleMeetings.length} of {meetings.length}</span>
+              </div>
+            </section>
+
+            {sel && (
+              <section className="tk-panel tk-detail">
+                <p className="tk-eyebrow">Meeting detail</p>
+                {editingField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Meeting title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                    <button type="button" className="btn btn-primary btn-small" onClick={() => { if (editTitle.trim()) saveField({ title: editTitle.trim() }); }}>Save</button>
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    {fieldError && <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p>}
+                  </div>
+                ) : (
+                  <div className="tk-field-val" style={{ marginBottom: 4 }}>
+                    <h2 className="tk-detail-title">{sel.title}</h2>
+                    <button type="button" className="tk-action" onClick={() => { setEditTitle(sel.title); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                  </div>
+                )}
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Type</span>
+                  <div className="tk-field-val">
+                    <select aria-label="Meeting type" value={sel.meeting_type} onChange={(e) => changeType(e.target.value as Meeting["meeting_type"])}>
+                      {Object.entries(MEETING_TYPE_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {fieldRow(
+                  "Date",
+                  sel.meeting_date ? fmtDay(sel.meeting_date) : <span className="tk-notset">No date set</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditDate(sel.meeting_date || ""); setFieldError(""); setEditingField(editingField === "date" ? null : "date"); }}>{sel.meeting_date ? "Edit" : "Add"}</button>,
+                  editingField === "date" ? (
+                    <span className="tk-field-edit">
+                      <DateField title="Meeting date" ariaLabel="Meeting date" value={editDate} onChange={setEditDate} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ meeting_date: editDate || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Attendees",
+                  sel.attendees ? sel.attendees : <span className="tk-notset">Not recorded</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditAttendees(sel.attendees || ""); setFieldError(""); setEditingField(editingField === "attendees" ? null : "attendees"); }}>{sel.attendees ? "Edit" : "Add"}</button>,
+                  editingField === "attendees" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Attendees" value={editAttendees} onChange={(e) => setEditAttendees(e.target.value)} placeholder="Who was there" />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ attendees: editAttendees.trim() || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Notes",
+                  sel.notes ? sel.notes : <span className="tk-notset">No notes</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditNotes(sel.notes || ""); setFieldError(""); setEditingField(editingField === "notes" ? null : "notes"); }}>{sel.notes ? "Edit" : "Add"}</button>,
+                  editingField === "notes" ? (
+                    <span className="tk-field-edit-block">
+                      <textarea aria-label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} rows={6} />
+                      <span style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                        <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ notes: editNotes.trim() || null })}>Save</button>
+                        <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ) : null
+                )}
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Action items</span>
+                  <div className="checkbox-list" style={{ marginTop: 6 }}>
+                    {(sel.action_items || []).map((item) => (
+                      <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        {/* R3 D-1: the checkbox and its text form ONE
+                            label, so the whole row is the hit area
+                            (44px, .action-check in index.css) — the
+                            drawn box stays 16px, the target does not. */}
+                        <label className="action-check">
+                          <input aria-label={`Mark done: ${item.text}`} type="checkbox" checked={item.done} onChange={() => toggleActionItem(sel, item.id)} />
+                          <span style={{ textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--slate)" : "inherit" }}>
+                            {item.text}
+                          </span>
+                        </label>
+                        {item.taskId ? (
+                          <span className="pill pill-green">Sent to Tasks</span>
+                        ) : (
+                          <button
+                            className="btn-link"
+                            type="button"
+                            disabled={convertingItemId === item.id}
+                            onClick={() => convertToTask(sel, item)}
+                          >
+                            {convertingItemId === item.id ? "Sending..." : "Send to Tasks"}
+                          </button>
                         )}
                       </div>
-                      <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-                        <input aria-label="Add an action item"
-                          placeholder="Add an action item"
-                          value={newItemText}
-                          onChange={(e) => setNewItemText(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addActionItem(m); } }}
-                        />
-                        <button className="btn btn-ghost" type="button" onClick={() => addActionItem(m)}>Add</button>
-                      </div>
-                    </div>
-                  </li>
+                    ))}
+                    {(!sel.action_items || sel.action_items.length === 0) && (
+                      <p className="muted" style={{ margin: 0 }}>No action items yet.</p>
+                    )}
+                  </div>
+                  <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
+                    <input aria-label="Add an action item"
+                      placeholder="Add an action item"
+                      value={newItemText}
+                      onChange={(e) => setNewItemText(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addActionItem(sel); } }}
+                    />
+                    <button className="btn btn-ghost" type="button" onClick={() => addActionItem(sel)}>Add</button>
+                  </div>
+                </div>
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null
                 )}
-              </Fragment>
-            );
-          })}
-        </ul>
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeMeeting(sel)}>Delete meeting</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {deleted && (
+            <div className="tk-undo" role="status">
+              <span>“{deleted.label}” is in Trash.</span>
+              <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+              <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setDeleted(null); window.clearTimeout(undoTimer.current); }}>×</button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
 }
-
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_DOC_EXT = ".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp";
 

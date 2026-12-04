@@ -76,13 +76,24 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid meeting type." }, { status: 400 });
     }
 
+    // v199: meeting_date, attendees and notes are set-or-clear by key
+    // presence (the Wave 2 M5 rule the other registers already follow):
+    // an absent key leaves the stored value alone, an explicit null
+    // clears it. Before this they were COALESCE-only, so once set they
+    // could never be cleared through the API. title, meeting_type and
+    // action_items stay COALESCE -- required / enum / wholesale-array
+    // fields, never cleared this way.
+    const hasDate = "meetingDate" in body;
+    const hasAttendees = "attendees" in body;
+    const hasNotes = "notes" in body;
+
     const [meeting] = await database.sql`
       UPDATE meetings SET
         title = COALESCE(${body.title ?? null}, title),
         meeting_type = COALESCE(${body.meetingType ?? null}, meeting_type),
-        meeting_date = COALESCE(${body.meetingDate ?? null}, meeting_date),
-        attendees = COALESCE(${body.attendees ?? null}, attendees),
-        notes = COALESCE(${body.notes ?? null}, notes),
+        meeting_date = CASE WHEN ${hasDate} THEN ${body.meetingDate ?? null} ELSE meeting_date END,
+        attendees = CASE WHEN ${hasAttendees} THEN ${body.attendees ?? null} ELSE attendees END,
+        notes = CASE WHEN ${hasNotes} THEN ${body.notes ?? null} ELSE notes END,
         action_items = COALESCE(${body.actionItems !== undefined ? JSON.stringify(body.actionItems) : null}, action_items),
         updated_at = now()
       WHERE id = ${id}

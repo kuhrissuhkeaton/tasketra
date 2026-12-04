@@ -71,7 +71,8 @@ describe("row actions pattern (static)", () => {
     const inline = [...projectHome.matchAll(/<button className="btn-link btn-link-danger"[^>]*onClick=\{\(\) => (\w+)\(/g)].map((m) => m[1]).sort();
     // v189: decisions delete from the detail panel's tk-delete now (the
     // register pattern), so removeDecision leaves this list.
-    expect(inline).toEqual(["remove", "removeDocument", "removeMeeting", "removeResponse"]);
+    // v199: meetings followed -- removeMeeting leaves it too.
+    expect(inline).toEqual(["remove", "removeDocument", "removeResponse"]);
   });
   it("the converted rows put Delete in a labelled row menu", () => {
     // v191: assumptions delete from the detail panel's tk-delete now
