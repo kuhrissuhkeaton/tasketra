@@ -124,7 +124,7 @@ export function LayerGroup({
 
   return (
     <section className="layer-group" aria-labelledby={headId}>
-      <h3 className="layer-group-head" id={headId}>
+      <h3 className={`layer-group-head${filter ? " has-filter" : ""}`} id={headId}>
         <button
           type="button"
           className="layer-group-btn"
@@ -132,9 +132,15 @@ export function LayerGroup({
           aria-controls={panelId}
           onClick={toggle}
         >
-          <span className={`layer-group-chev${open ? " is-open" : ""}`} aria-hidden="true">
-            ▸
-          </span>
+          {/* v204.1: in the filter variant the chevron leaves the button
+              and closes the header row instead (rendered after the help
+              circle below), so the row reads title, counts, help, chevron
+              -- the same order as every other group header in the app. */}
+          {!filter && (
+            <span className={`layer-group-chev${open ? " is-open" : ""}`} aria-hidden="true">
+              ▸
+            </span>
+          )}
           <span className="layer-group-title">{title}</span>
           {!filter && typeof count === "number" && <span className="layer-group-count">{count}</span>}
           {!filter && typeof attention === "number" && attention > 0 && (
@@ -170,6 +176,11 @@ export function LayerGroup({
           </button>
         )}
         {help && <HelpCircle label={help.label} what={help.what} tip={help.tip} />}
+        {filter && (
+          <span className={`layer-group-chev${open ? " is-open" : ""}`} aria-hidden="true">
+            ▸
+          </span>
+        )}
       </h3>
       <div id={panelId} className="layer-group-body" hidden={!open}>
         {open ? children : null}

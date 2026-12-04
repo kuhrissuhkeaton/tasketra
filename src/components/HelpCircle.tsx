@@ -26,6 +26,12 @@ export function HelpCircle({
   tip: string;
 }) {
   const [open, setOpen] = useState(false);
+  // v204.1: the tip card is positioned fixed at an anchor measured from
+  // the circle when it opens, clamped inside the viewport. It used to be
+  // absolutely positioned at left:0 inside its container, which clipped
+  // it unreadably whenever the circle sat near a card's right edge or
+  // inside an overflow:hidden container (the LayerGroup cards).
+  const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null);
   const id = useId();
   const rootRef = useRef<HTMLSpanElement>(null);
 
@@ -48,19 +54,32 @@ export function HelpCircle({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
     }
+    function onMove() {
+      setOpen(false);
+    }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onMove, true);
+    window.addEventListener("resize", onMove);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onMove, true);
+      window.removeEventListener("resize", onMove);
     };
   }, [open ]);
 
   function toggle() {
-    setOpen((o) => {
-      if (!o) window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }));
-      return !o;
-    });
+    if (!open) {
+      const rect = rootRef.current?.getBoundingClientRect();
+      if (rect) {
+        const width = 248;
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+        setAnchor({ top: rect.bottom + 8, left });
+      }
+      window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }));
+    }
+    setOpen(!open);
   }
 
   return (
@@ -74,8 +93,8 @@ export function HelpCircle({
       >
         <span aria-hidden="true">?</span>
       </button>
-      {open && (
-        <span className="help-tip-card" role="note">
+      {open && anchor && (
+        <span className="help-tip-card" role="note" style={{ top: anchor.top, left: anchor.left }}>
           <span className="help-tip-what">{what}</span>
           <span className="help-tip-tip">
             <span className="help-tip-label">Quick tip</span>

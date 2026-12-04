@@ -269,6 +269,36 @@ describe("v202.1 portfolio collapse", () => {
     expect(section.textContent).toContain("Vendor slips");
   });
 
+  it("v204.1: the filter header reads title, counts, help, chevron -- the standard group order", async () => {
+    await renderAt("/app/risks", "/app/risks", <PortfolioRisks />);
+    const section = [...container.querySelectorAll("section")].find((s) => s.querySelector("h3")?.textContent?.includes("Risks"))!;
+    const head = section.querySelector(".layer-group-head")!;
+    // The toggle holds only the title in this variant -- no chevron
+    // inside it, and no nested buttons.
+    const toggle = head.querySelector(".layer-group-btn")!;
+    expect(toggle.textContent).toContain("Risks");
+    expect(toggle.querySelector(".layer-group-chev")).toBeNull();
+    expect(toggle.querySelector("button")).toBeNull();
+    // Head children in order: toggle, count button, badge button, help
+    // circle, and the chevron span closing the row.
+    const kids = [...head.children];
+    expect(kids[0]).toBe(toggle);
+    expect(kids[1].getAttribute("aria-label")).toBe("Show all 3 open risks");
+    expect(kids[2].getAttribute("aria-label")).toBe("Show only the 2 high-exposure risks");
+    expect(kids[3].querySelector(".help-circle-btn")).not.toBeNull();
+    expect(kids[4].classList.contains("layer-group-chev")).toBe(true);
+    expect(kids.length).toBe(5);
+  });
+
+  it("v204.1: the selection ring belongs to the attention pill only, and the number pills keep the standard height", async () => {
+    // @ts-ignore node types are not in the app tsconfig
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/index.css", "utf8");
+    expect(css).toContain(".layer-group-attn.layer-group-num-btn.is-active");
+    const numBtn = css.match(/\.layer-group-num-btn \{[^}]*\}/)?.[0] ?? "";
+    expect(numBtn).not.toContain("min-height");
+  });
+
   it("Decisions groups by project, oldest project first, overdue badged", async () => {
     const fixture = portfolioFixture();
     // d1 (Website relaunch) gets a needed-by date already past.

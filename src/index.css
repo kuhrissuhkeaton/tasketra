@@ -3375,6 +3375,12 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 }
 .layer-group-head { margin: 0; display: flex; align-items: center; gap: 4px; padding-right: var(--pad-card); }
 .layer-group-head .layer-group-btn { flex: 1; width: auto; }
+/* v204.1: filter-variant headers carry the count/badge buttons and the
+   help circle as siblings of the toggle (buttons cannot nest), so the
+   toggle shrinks to the title and the chevron closes the row: the row
+   reads title, counts, help, chevron -- the standard group order. */
+.layer-group-head.has-filter { gap: 8px; }
+.layer-group-head.has-filter .layer-group-btn { flex: 0 1 auto; width: auto; padding-right: 2px; }
 .layer-group-btn {
   width: 100%;
   min-height: 44px;
@@ -3409,8 +3415,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 /* v204: on the portfolio Risks & Issues groups the count and badge
    are filter buttons (LayerGroup's filter prop). Same pills, now
    tappable, with a ring on the one that is filtering. */
-.layer-group-num-btn { font: inherit; border: 0; cursor: pointer; min-height: 28px; }
-.layer-group-num-btn.is-active { box-shadow: 0 0 0 2px var(--navy); }
+.layer-group-num-btn { font: inherit; border: 0; cursor: pointer; }
+/* v204.1: the ring marks only the attention filter. The grey count's
+   "all" state is the ordinary view, so it keeps the plain pill look of
+   every other group header in the app -- no outline. */
+.layer-group-attn.layer-group-num-btn.is-active { box-shadow: 0 0 0 2px var(--navy); }
 .layer-group-num-btn:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
 .layer-group-body { padding: 0 var(--pad-card) var(--pad-card); }
 
@@ -3982,7 +3991,10 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
 }
 .help-tip-card {
-  position: absolute; left: 0; top: calc(100% + var(--space-2)); z-index: 80;
+  /* v204.1: fixed, anchored inline from the circle's measured position
+     and clamped to the viewport -- absolute positioning clipped the
+     card inside overflow:hidden containers and at right-edge spots. */
+  position: fixed; z-index: 200;
   width: 248px; box-sizing: border-box;
   background: var(--ink); color: var(--paper); border-radius: 10px;
   padding: var(--space-3) 14px; box-shadow: var(--shadow-lift);
