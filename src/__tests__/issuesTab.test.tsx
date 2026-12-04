@@ -186,6 +186,14 @@ describe("IssuesTab (v190 panel template)", () => {
 
   it("filters the one list by chip and by search; the board is one click away", async () => {
     await mount();
+    // v202 (collapse pattern): the default browse is sectioned. The
+    // high-severity issue and the ownerless one sit in "Needs a look"
+    // (open); the resolved issue folds behind its section header.
+    expect(rowTitles()).toEqual(["Vendor portal is down", "Signage approval drifting"]);
+    const needHead = [...host.querySelectorAll(".tk-sec-head")].find((h) => h.textContent?.includes("Needs a look"));
+    expect(needHead?.querySelector(".tk-sec-attn")?.textContent).toBe("1");
+    const resolvedHead = [...host.querySelectorAll(".tk-sec-head")].find((h) => h.textContent?.includes("Resolved"));
+    await click(resolvedHead);
     expect(rowTitles()).toEqual(["Vendor portal is down", "Signage approval drifting", "Badge printer jam"]);
     expect(rows()[0].className).toContain("tk-row-selected");
     expect(rows()[0].textContent).toContain("Blocks 1 task");

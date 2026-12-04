@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { PageHeader } from "../components/ui";
+import { LayerGroup } from "../components/Layered";
+import type { ChangeEntry } from "../lib/whatsNewData";
 import { AppSidebar } from "../components/AppSidebar";
 import { ContentSheet } from "../components/ContentSheet";
 import { CHANGES } from "../lib/whatsNewData";
@@ -27,6 +29,31 @@ export default function WhatsNew() {
     document.querySelector(hash)?.scrollIntoView({ block: "start" });
   }, [hash]);
 
+  // v202 (collapse pattern, Wren Dec 3): the last 30 days stay open;
+  // everything older folds into one "Older updates" section whose
+  // header still carries the count. A deep link (or a just-seen pill)
+  // pointing at an older entry opens the fold by default so the
+  // anchor exists.
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const cutoff = startOfToday.getTime() - 29 * 24 * 60 * 60 * 1000;
+  const isRecent = (c: ChangeEntry) => new Date(c.date).getTime() >= cutoff;
+  const recent = CHANGES.filter(isRecent);
+  const older = CHANGES.filter((c) => !isRecent(c));
+  const olderHasTarget = older.some((c) => `#${c.version}` === hash || justSeen.has(c.version));
+
+  const entryCard = (c: ChangeEntry) => (
+    <section className="tw-card whats-new-entry" key={c.version} id={c.version}>
+      <div className="whats-new-meta">
+        <span className="pill pill-navy">{c.version}</span>
+        {justSeen.has(c.version) && <span className="pill pill-gold">New</span>}
+        <span className="muted">{c.date}</span>
+      </div>
+      <h2 className="heading-sm">{c.title}</h2>
+      <p className="muted">{c.body}</p>
+    </section>
+  );
+
   return (
     <div className="project-shell">
       <AppSidebar />
@@ -38,18 +65,16 @@ export default function WhatsNew() {
         />
 
         <div className="whats-new-list">
-          {CHANGES.map((c) => (
-            <section className="tw-card whats-new-entry" key={c.version} id={c.version}>
-              <div className="whats-new-meta">
-                <span className="pill pill-navy">{c.version}</span>
-                {justSeen.has(c.version) && <span className="pill pill-gold">New</span>}
-                <span className="muted">{c.date}</span>
-              </div>
-              <h2 className="heading-sm">{c.title}</h2>
-              <p className="muted">{c.body}</p>
-            </section>
-          ))}
+          {recent.map(entryCard)}
         </div>
+
+        {older.length > 0 && (
+          <LayerGroup id="whatsnew-older" title="Older updates" count={older.length} attention={older.length} defaultOpen={olderHasTarget}>
+            <div className="whats-new-list">
+              {older.map(entryCard)}
+            </div>
+          </LayerGroup>
+        )}
         </ContentSheet>
       </main>
     </div>

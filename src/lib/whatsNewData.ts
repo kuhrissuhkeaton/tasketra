@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v202",
+    date: "Dec 4, 2026",
+    title: "Lists that fold, so scanning is quicker",
+    body: "Risks and Issues now group into sections: the ones that need a look stay open, and the rest sit under a header you can tap to open, with the counts still showing either way. My activity folds by day, with today open and earlier days one tap away. And this page now keeps the last 30 days up front, with older updates folded under one header at the bottom.",
+  },
+  {
     version: "v200",
     date: "Dec 4, 2026",
     title: "Help circles in the spots that need them",

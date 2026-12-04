@@ -184,7 +184,18 @@ describe("Risks tab (v188)", () => {
     expect(cards).toContainEqual({ label: "Needs a look", value: "2" });
     // One list only: no duplicated "Needs a look" group above the register.
     expect(host.textContent).not.toContain("Full register");
+    // v202 (collapse pattern): the default browse is sectioned. Both
+    // open risks need a look (one is high exposure, one is unscored
+    // with no owner), so they show under "Needs a look" with its red
+    // high-exposure badge; the resolved risk folds behind its header.
+    expect(rowTitles()).toEqual(["Vendor slips the launch", "Permit office backlog"]);
+    const needHead = [...host.querySelectorAll(".tk-sec-head")].find((h) => h.textContent?.includes("Needs a look"));
+    expect(needHead?.querySelector(".tk-sec-attn")?.textContent).toBe("1");
+    const resolvedHead = [...host.querySelectorAll(".tk-sec-head")].find((h) => h.textContent?.includes("Resolved"));
+    expect(resolvedHead?.querySelector(".tk-sec-count")?.textContent).toBe("1");
+    await click(resolvedHead);
     expect(rowTitles()).toHaveLength(3);
+    expect(window.localStorage.getItem("tasketra:layer:risks-resolved")).toBe("1");
   });
 
   it("filters the one list by chip and by search", async () => {

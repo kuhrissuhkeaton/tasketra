@@ -47,24 +47,42 @@ async function renderPage() {
   await act(async () => { root.render(<MemoryRouter initialEntries={["/app/activity"]}><MyActivity /></MemoryRouter>); });
 }
 
+async function openDayGroups() {
+  // v202: earlier days start folded; open any folded day group.
+  for (const btn of Array.from(container.querySelectorAll<HTMLButtonElement>(".layer-group-btn"))) {
+    if (btn.getAttribute("aria-expanded") === "false") {
+      await act(async () => { btn.click(); });
+    }
+  }
+}
+
 describe("My activity", () => {
   it("lists actions with verb, type, title, project link and summary", async () => {
+    window.localStorage.clear();
     m.getMyActivity.mockResolvedValue({ items: ITEMS });
     await renderPage();
-    const list = container.querySelector('ul[aria-label="Your recent activity"]') as HTMLElement;
-    expect(list.textContent).toContain("Created Task");
-    expect(list.textContent).toContain("Kickoff");
-    expect(list.textContent).toContain("Updated Change request");
-    expect(list.textContent).toContain("status: open -> approved");
-    expect(list.textContent).toContain("Oct 6, 2026 · UTC");
-    expect(list.querySelector('a[href="/app/projects/p1"]')?.textContent).toBe("Website Relaunch");
+    await openDayGroups();
+    const lists = Array.from(container.querySelectorAll('ul[aria-label="Your recent activity"]'));
+    const allText = lists.map((l) => l.textContent).join(" ");
+    expect(allText).toContain("Created Task");
+    expect(allText).toContain("Kickoff");
+    expect(allText).toContain("Updated Change request");
+    expect(allText).toContain("status: open -> approved");
+    const heads = Array.from(container.querySelectorAll(".layer-group-title")).map((h) => h.textContent);
+    expect(heads).toContain("Oct 6, 2026 · UTC");
+    expect(lists[0].querySelector('a[href="/app/projects/p1"]')?.textContent).toBe("Website Relaunch");
   });
 
   it("groups actions by day and shows the time in its own column", async () => {
+    window.localStorage.clear();
     m.getMyActivity.mockResolvedValue({ items: ITEMS });
     await renderPage();
-    const heads = Array.from(container.querySelectorAll(".ar-group-head")).map((h) => h.textContent);
+    const heads = Array.from(container.querySelectorAll(".layer-group-title")).map((h) => h.textContent);
     expect(heads).toEqual(["Oct 6, 2026 · UTC", "Oct 5, 2026 · UTC"]);
+    // v202 (collapse pattern): neither fixture day is today, so both
+    // groups start folded -- no rows until a header is tapped.
+    expect(container.querySelectorAll('.ar-row [data-slot="date"]')).toHaveLength(0);
+    await openDayGroups();
     expect(container.querySelectorAll('.ar-row [data-slot="date"]')).toHaveLength(2);
     expect(container.querySelector(".tw-sub")?.textContent).toContain("2 most recent actions");
   });

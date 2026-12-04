@@ -56,24 +56,15 @@ function readGroupOpen(key: string, fallback: boolean): boolean {
   }
 }
 
-export function LayerGroup({
-  id,
-  title,
-  count,
-  defaultOpen = true,
-  children,
-}: {
-  id: string;
-  title: string;
-  count?: number;
-  defaultOpen?: boolean;
-  children: React.ReactNode;
-}) {
+/**
+ * v202: the collapse pattern's remembered open state, shared by
+ * LayerGroup and the register sections (ProjectHome's RegisterSection)
+ * so every collapsible surface remembers the same way: per section id
+ * in localStorage, following the dashPrefs pattern.
+ */
+export function useLayerOpen(id: string, defaultOpen: boolean): [boolean, () => void] {
   const key = `tasketra:layer:${id}`;
   const [open, setOpen] = useState<boolean>(() => readGroupOpen(key, defaultOpen));
-  const panelId = useId();
-  const headId = useId();
-
   function toggle() {
     const next = !open;
     setOpen(next);
@@ -83,6 +74,34 @@ export function LayerGroup({
       // session-only is fine
     }
   }
+  return [open, toggle];
+}
+
+/** Count badges cap at 9 ("9+") per the Gate Zero badge rule. */
+export function badgeCount(n: number): string {
+  return n > 9 ? "9+" : String(n);
+}
+
+export function LayerGroup({
+  id,
+  title,
+  count,
+  attention,
+  defaultOpen = true,
+  children,
+}: {
+  id: string;
+  title: string;
+  count?: number;
+  /** v202 (collapse pattern, Wren Dec 3): a collapsed-or-not header
+   *  still reports what needs attention as a red badge, capped 9+. */
+  attention?: number;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, toggle] = useLayerOpen(id, defaultOpen);
+  const panelId = useId();
+  const headId = useId();
 
   return (
     <section className="layer-group" aria-labelledby={headId}>
@@ -99,6 +118,9 @@ export function LayerGroup({
           </span>
           <span className="layer-group-title">{title}</span>
           {typeof count === "number" && <span className="layer-group-count">{count}</span>}
+          {typeof attention === "number" && attention > 0 && (
+            <span className="layer-group-attn">{badgeCount(attention)}</span>
+          )}
         </button>
       </h3>
       <div id={panelId} className="layer-group-body" hidden={!open}>

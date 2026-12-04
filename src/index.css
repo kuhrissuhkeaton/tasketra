@@ -3371,6 +3371,7 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .layer-group-head { margin: 0; }
 .layer-group-btn {
   width: 100%;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3383,7 +3384,13 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   cursor: pointer;
   text-align: left;
 }
-.layer-group-chev { transition: transform 0.15s ease; color: var(--slate-text); font-size: 12px; }
+/* v202 (collapse pattern, Wren Dec 3): the chevron sits at the right
+   end of the header and rotates 90deg between collapsed and open. */
+.layer-group-chev { order: 3; margin-left: auto; transition: transform 0.15s ease; color: var(--slate-text); font-size: 12px; }
+.layer-group-attn {
+  background: var(--badge-red); color: #fff; border-radius: 999px;
+  padding: 1px 9px; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
 .layer-group-chev.is-open { transform: rotate(90deg); }
 .layer-group-count {
   background: var(--surface-muted);
@@ -4310,6 +4317,29 @@ a.tn-row-title:hover { text-decoration: underline; }
   color: var(--muted); margin: 0;
 }
 .tk-group-count { font-size: 12.5px; color: var(--faint); }
+/* v202 (collapse pattern, Wren Dec 3): register lists group into
+   sections in the default browse -- a 44px header row is the tap
+   target, the chevron at the right rotates 90deg, a folded header
+   still carries its grey count and its red attention badge. */
+.tk-sec-head {
+  width: 100%; min-height: 44px;
+  display: flex; align-items: center; gap: 10px;
+  background: none; border: 0; border-top: 1px solid var(--border-soft);
+  padding: 10px 2px;
+  font: inherit; font-weight: 600; color: var(--navy);
+  cursor: pointer; text-align: left;
+}
+.tk-sec:first-child .tk-sec-head { border-top: 0; }
+.tk-sec-count {
+  background: var(--surface-muted); color: var(--slate-text);
+  border-radius: 999px; padding: 1px 9px; font-size: 12.5px; font-weight: 600;
+}
+.tk-sec-attn {
+  background: var(--badge-red); color: #fff; border-radius: 999px;
+  padding: 1px 9px; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.tk-sec-chev { margin-left: auto; transition: transform 0.15s ease; color: var(--slate-text); font-size: 12px; }
+.tk-sec-chev.is-open { transform: rotate(90deg); }
 .tk-list { list-style: none; margin: 0; padding: 0; }
 .tk-row {
   display: flex; align-items: center; gap: var(--space-3);

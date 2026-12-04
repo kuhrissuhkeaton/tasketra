@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, Fragment } from "react";
+import { useEffect, useState, useRef, useId, Fragment } from "react";
 import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { api, ApiError, type Project, type Task, type Stakeholder, type Decision, type DecisionRecord, type Issue, type Risk, type Assumption, type Dependency, type ChangeRequest, type Lesson, type WeeklyReport, type BudgetData, type CostEntry, type FeedItem, type TrashItem, type ProjectMember, type Meeting, type MeetingActionItem, type ProjectDocument, type StorageUsage, type RoadmapItem, type RoadmapItemType, type StakeholderInterest, type StakeholderContactMethod, type ProcurementItem, type CommPlanItem, type Objective, type KeyResult, type RiskTaskLink, type IssueTaskLink, type TaskTaskLink, type ProjectStage, type BaselineData, type CharterApproval, type ExampleDataCounts } from "../lib/api";
 import { RowActionsMenu } from "../components/RowActionsMenu";
@@ -27,7 +27,7 @@ import { STRIP_TABS, groupOf, sectionLabel, hiddenSections, visibleGroups } from
 import { useConfirm } from "../components/ConfirmDialog";
 import { WhoPicker, ownerPickToBody, type OwnerPick } from "../components/WhoPicker";
 import { RegisterRow, RegisterEmpty } from "../components/ui";
-import { StatCards, StatCard, LayerGroup, HowItWorks, TeachEmpty } from "../components/Layered";
+import { StatCards, StatCard, LayerGroup, HowItWorks, TeachEmpty, useLayerOpen, badgeCount } from "../components/Layered";
 import { daysUntil, lateFlag, expiryFlag } from "../lib/rowFlags";
 import { STATED_HEALTH_LABEL, STATED_HEALTH_PILL, STATED_HEALTH_VALUES, type StatedHealth } from "../lib/statusEvidence";
 import { healthReasonsLine, type HealthReason } from "../lib/healthLabels";
@@ -1961,6 +1961,31 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
   );
 }
 
+// v202 (collapse pattern, Wren Dec 3, 2026): a register list section.
+// The 44px header row is the tap target, the chevron at the right
+// rotates 90deg, a folded header still carries its grey count and its
+// red attention badge (capped 9+), and the open state is remembered
+// per section via useLayerOpen, the same store LayerGroup uses.
+function RegisterSection({ id, title, count, attention, defaultOpen, children }: {
+  id: string; title: string; count: number; attention: number; defaultOpen: boolean; children: React.ReactNode;
+}) {
+  const [open, toggle] = useLayerOpen(id, defaultOpen);
+  const panelId = useId();
+  return (
+    <div className="tk-sec">
+      <button type="button" className="tk-sec-head" aria-expanded={open} aria-controls={panelId} onClick={toggle}>
+        <span className="tk-sec-title">{title}</span>
+        <span className="tk-sec-count">{count}</span>
+        {attention > 0 && <span className="tk-sec-attn">{badgeCount(attention)}</span>}
+        <span className={`tk-sec-chev${open ? " is-open" : ""}`} aria-hidden="true">▸</span>
+      </button>
+      <div id={panelId} hidden={!open}>
+        {open ? children : null}
+      </div>
+    </div>
+  );
+}
+
 function IssuesTab({ projectId, projectName, highlightId }: { projectId: string; projectName: string; highlightId?: string | null }) {
   const issueTitleRef = useRef<HTMLInputElement>(null);
   const { setRowRef, jumpTo } = useRowHighlight();
@@ -2168,6 +2193,42 @@ function IssuesTab({ projectId, projectName, highlightId }: { projectId: string;
   const selLinks = sel ? issueLinks.filter((l) => l.issue_id === sel.id) : [];
   const selUnlinked = sel ? tasks.filter((t) => !selLinks.some((l) => l.task_id === t.id)) : [];
 
+  // v202 (collapse pattern): one row renderer for the flat list and
+  // the sectioned browse below, so the two never drift.
+  function renderIssueRow(i: Issue) {
+    const blocks = issueLinks.filter((l) => l.issue_id === i.id).length;
+    return (
+      <li
+        key={i.id}
+        className={`tk-row${sel?.id === i.id ? " tk-row-selected" : ""}`}
+        ref={(el) => setRowRef(i.id, el)}
+      >
+        <button type="button" className="tk-row-title" aria-current={sel?.id === i.id || undefined} onClick={() => { setSelId(i.id); setEditField(null); }}>
+          {i.title}
+        </button>
+        <span className="tk-row-meta">
+          {i.owner_name || "No owner"}
+          {i.status === "resolved" && i.resolution ? ` · Resolved: ${i.resolution}` : ""}
+          {blocks > 0 ? ` · Blocks ${blocks} ${blocks === 1 ? "task" : "tasks"}` : ""}
+        </span>
+        <span className={`pill ${SEVERITY_PILL[i.severity]}`}>{SEVERITY_LABEL[i.severity]}</span>
+      </li>
+    );
+  }
+
+  // v202: in the default browse (no chip, no search) the list groups
+  // into collapse-pattern sections -- Needs a look (unresolved, high
+  // or critical, or no owner) open, the rest one tap away. Any chip or
+  // search flattens back to the one list.
+  const issueNeedsLook = (i: Issue) =>
+    i.status !== "resolved" && (i.severity === "high" || i.severity === "critical" || !(i.owner_name ?? "").trim());
+  const sectionedIssues = chip === "all" && !q;
+  const issueSections = [
+    { id: "issues-need", title: "Needs a look", rows: visibleIssues.filter(issueNeedsLook), defaultOpen: true },
+    { id: "issues-open", title: "Open and in progress", rows: visibleIssues.filter((i) => !issueNeedsLook(i) && i.status !== "resolved"), defaultOpen: false },
+    { id: "issues-resolved", title: "Resolved", rows: visibleIssues.filter((i) => i.status === "resolved"), defaultOpen: false },
+  ];
+
   const headline = `${issues.length} issue${issues.length === 1 ? "" : "s"}${openIssues.length > 0 ? `, ${openIssues.length} open` : ""}`;
   const subParts: string[] = [];
   if (openIssues.length > 0) subParts.push(`${openIssues.length} still open`);
@@ -2300,28 +2361,24 @@ function IssuesTab({ projectId, projectName, highlightId }: { projectId: string;
                 No issues match.{" "}
                 <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
               </p>
+            ) : sectionedIssues ? (
+              <div>
+                {issueSections.filter((sec) => sec.rows.length > 0).map((sec) => (
+                  <RegisterSection
+                    key={sec.id}
+                    id={sec.id}
+                    title={sec.title}
+                    count={sec.rows.length}
+                    attention={sec.rows.filter((i) => i.severity === "high" || i.severity === "critical").length}
+                    defaultOpen={sec.defaultOpen}
+                  >
+                    <ul className="tk-list">{sec.rows.map(renderIssueRow)}</ul>
+                  </RegisterSection>
+                ))}
+              </div>
             ) : (
               <ul className="tk-list">
-                {visibleIssues.map((i) => {
-                  const blocks = issueLinks.filter((l) => l.issue_id === i.id).length;
-                  return (
-                    <li
-                      key={i.id}
-                      className={`tk-row${sel?.id === i.id ? " tk-row-selected" : ""}`}
-                      ref={(el) => setRowRef(i.id, el)}
-                    >
-                      <button type="button" className="tk-row-title" aria-current={sel?.id === i.id || undefined} onClick={() => { setSelId(i.id); setEditField(null); }}>
-                        {i.title}
-                      </button>
-                      <span className="tk-row-meta">
-                        {i.owner_name || "No owner"}
-                        {i.status === "resolved" && i.resolution ? ` · Resolved: ${i.resolution}` : ""}
-                        {blocks > 0 ? ` · Blocks ${blocks} ${blocks === 1 ? "task" : "tasks"}` : ""}
-                      </span>
-                      <span className={`pill ${SEVERITY_PILL[i.severity]}`}>{SEVERITY_LABEL[i.severity]}</span>
-                    </li>
-                  );
-                })}
+                {visibleIssues.map(renderIssueRow)}
               </ul>
             )}
 
@@ -2666,6 +2723,49 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
   const selLinks = sel ? riskLinks.filter((l) => l.risk_id === sel.id) : [];
   const selUnlinked = sel ? tasks.filter((t) => !selLinks.some((l) => l.task_id === t.id)) : [];
 
+  // v202 (collapse pattern): one row renderer for the flat list and the
+  // sectioned browse below, so the two never drift.
+  function renderRiskRow(r: Risk) {
+    const exposure = riskExposureFor(r);
+    const score = riskScore(r);
+    return (
+      <li
+        key={r.id}
+        ref={(el) => { setRowRef(r.id, el); }}
+        className={`tk-row${sel?.id === r.id ? " tk-row-selected" : ""}`}
+      >
+        <div className="tk-row-main">
+          <button type="button" className="tk-row-title" aria-current={sel?.id === r.id || undefined} onClick={() => setSelId(r.id)}>{r.title}</button>
+          <div className="tk-row-meta">
+            {r.owner_name || "No owner"} · {RISK_STATUS_LABEL[r.status]}
+            {r.mitigation ? ` · ${r.mitigation}` : ""}
+            {` · Logged ${fmtMoment(r.created_at, null, { dayOnly: true })}`}
+          </div>
+        </div>
+        {score !== null && <span className="pill pill-navy">Score {score}</span>}
+        <span className={`pill ${EXPOSURE_PILL[exposure]}`}>{LEVEL_LABEL[exposure]}</span>
+        <RowActionsMenu
+          label={`More actions for ${r.title}`}
+          items={[
+            ...(r.status !== "resolved" ? [{ label: "This became an issue", onSelect: () => promoteToIssue(r) }] : []),
+            { label: "Delete", danger: true, onSelect: () => removeRisk(r) },
+          ]}
+        />
+      </li>
+    );
+  }
+
+  // v202: in the default browse (no chip, no search) the list groups
+  // into collapse-pattern sections -- Needs a look open, the rest one
+  // tap away. Any chip or search flattens back to the one list.
+  const sectionedRisks = chip === "all" && !q;
+  const needIds = new Set(needsLook.map((r) => r.id));
+  const riskSections = [
+    { id: "risks-need", title: "Needs a look", rows: visibleRisks.filter((r) => needIds.has(r.id)), defaultOpen: true },
+    { id: "risks-open", title: "Open and monitoring", rows: visibleRisks.filter((r) => !needIds.has(r.id) && r.status !== "resolved"), defaultOpen: false },
+    { id: "risks-resolved", title: "Resolved", rows: visibleRisks.filter((r) => r.status === "resolved"), defaultOpen: false },
+  ];
+
   useEffect(() => {
     setEditField(null);
     setStatusEditing(false);
@@ -2901,37 +3001,24 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                   No risks match.{" "}
                   <button type="button" className="tk-action" onClick={() => { setChip("all"); setQuery(""); }}>Clear the search and filters</button>
                 </p>
+              ) : sectionedRisks ? (
+                <div>
+                  {riskSections.filter((sec) => sec.rows.length > 0).map((sec) => (
+                    <RegisterSection
+                      key={sec.id}
+                      id={sec.id}
+                      title={sec.title}
+                      count={sec.rows.length}
+                      attention={sec.rows.filter((r) => isHighExposureRisk(r)).length}
+                      defaultOpen={sec.defaultOpen}
+                    >
+                      <ul className="tk-list">{sec.rows.map(renderRiskRow)}</ul>
+                    </RegisterSection>
+                  ))}
+                </div>
               ) : (
                 <ul className="tk-list">
-                  {visibleRisks.map((r) => {
-                    const exposure = riskExposureFor(r);
-                    const score = riskScore(r);
-                    return (
-                      <li
-                        key={r.id}
-                        ref={(el) => { setRowRef(r.id, el); }}
-                        className={`tk-row${sel?.id === r.id ? " tk-row-selected" : ""}`}
-                      >
-                        <div className="tk-row-main">
-                          <button type="button" className="tk-row-title" aria-current={sel?.id === r.id || undefined} onClick={() => setSelId(r.id)}>{r.title}</button>
-                          <div className="tk-row-meta">
-                            {r.owner_name || "No owner"} · {RISK_STATUS_LABEL[r.status]}
-                            {r.mitigation ? ` · ${r.mitigation}` : ""}
-                            {` · Logged ${fmtMoment(r.created_at, null, { dayOnly: true })}`}
-                          </div>
-                        </div>
-                        {score !== null && <span className="pill pill-navy">Score {score}</span>}
-                        <span className={`pill ${EXPOSURE_PILL[exposure]}`}>{LEVEL_LABEL[exposure]}</span>
-                        <RowActionsMenu
-                          label={`More actions for ${r.title}`}
-                          items={[
-                            ...(r.status !== "resolved" ? [{ label: "This became an issue", onSelect: () => promoteToIssue(r) }] : []),
-                            { label: "Delete", danger: true, onSelect: () => removeRisk(r) },
-                          ]}
-                        />
-                      </li>
-                    );
-                  })}
+                  {visibleRisks.map(renderRiskRow)}
                 </ul>
               )
             )}

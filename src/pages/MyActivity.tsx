@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
 import { ContentSheet } from "../components/ContentSheet";
 import { api, type ActivityItem } from "../lib/api";
 import { useDocumentTitle } from "../lib/documentTitle";
-import { PageHeader, SoftCard, AlignedList, ListGroupHead, ListRow } from "../components/ui";
+import { PageHeader, AlignedList, ListRow } from "../components/ui";
+import { LayerGroup } from "../components/Layered";
 import { addDays } from "../lib/today";
 import { dayKeyInZone, effectiveZone, fmtDay, fmtTime, todayKeyInZone, zoneAbbrev } from "../lib/format";
 import { entityLabel } from "../lib/entityLabels";
@@ -33,6 +34,20 @@ export default function MyActivity() {
     api.getMyActivity().then((r) => setItems(r.items)).catch(() => setError("Couldn't load your activity."));
   }, []);
 
+  // v202 (collapse pattern, Wren Dec 3): the feed groups by day and
+  // each day is a collapsible section -- Today open, earlier days
+  // folded, the choice remembered per day (LayerGroup's store).
+  const todayKey = todayKeyInZone();
+  const dayGroups: { key: string; title: string; items: ActivityItem[] }[] = [];
+  if (items) {
+    for (const it of items) {
+      const key = dayKeyInZone(it.createdAt);
+      const last = dayGroups[dayGroups.length - 1];
+      if (last && last.key === key) last.items.push(it);
+      else dayGroups.push({ key, title: dayTitle(it.createdAt), items: [it] });
+    }
+  }
+
   return (
     <div className="project-shell">
       <AppSidebar />
@@ -50,24 +65,22 @@ export default function MyActivity() {
           </p>
         )}
         {items && items.length > 0 && (
-          <SoftCard className="ui-narrow">
-            <AlignedList label="Your recent activity">
-              {items.map((it, i) => {
-                const day = dayTitle(it.createdAt);
-                const head = i === 0 || dayTitle(items[i - 1].createdAt) !== day;
-                return (
-                  <Fragment key={it.id}>
-                    {head && <ListGroupHead title={day} />}
+          <div className="ui-narrow">
+            {dayGroups.map((g) => (
+              <LayerGroup key={g.key} id={`activity-${g.key}`} title={g.title} count={g.items.length} defaultOpen={g.key === todayKey}>
+                <AlignedList label="Your recent activity">
+                  {g.items.map((it) => (
                     <ListRow
+                      key={it.id}
                       title={<><strong>{VERB[it.action] ?? it.action}</strong> {label(it.entityType)}{it.entityTitle ? <> &ldquo;{it.entityTitle}&rdquo;</> : null}</>}
                       meta={<><Link to={`/app/projects/${it.projectId}`}>{it.projectName}</Link>{it.summary ? <> &middot; {it.summary}</> : null}</>}
                       date={timeOf(it.createdAt)}
                     />
-                  </Fragment>
-                );
-              })}
-            </AlignedList>
-          </SoftCard>
+                  ))}
+                </AlignedList>
+              </LayerGroup>
+            ))}
+          </div>
         )}
         </ContentSheet>
       </main>

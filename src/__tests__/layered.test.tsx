@@ -56,6 +56,16 @@ describe("Layered primitives", () => {
     expect(window.localStorage.getItem("tasketra:layer:test-group")).toBe("0");
   });
 
+  it("shows the attention badge capped at 9+ and hides it at zero (v202)", () => {
+    render(
+      <LayerGroup id="attn-group" title="Older updates" count={138} attention={138}>
+        <p>old things</p>
+      </LayerGroup>,
+    );
+    expect(host?.querySelector(".layer-group-attn")?.textContent).toBe("9+");
+    expect(host?.querySelector(".layer-group-count")?.textContent).toBe("138");
+  });
+
   it("keeps teaching text hidden until the disclosure is opened", () => {
     render(
       <HowItWorks label="How risks work" article="risks">
