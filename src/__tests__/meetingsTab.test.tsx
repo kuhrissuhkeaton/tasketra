@@ -235,6 +235,20 @@ describe("MeetingsTab (v199 panel template)", () => {
     expect(patch?.body?.actionItems?.find((a: any) => a.id === "a1")?.taskId).toBe("task-new");
   });
 
+  it("keeps the log-meeting form at the standard form width, not stretched full width", async () => {
+    await mount();
+    // v199.1 gate fix: the Meetings form was the only add form in the
+    // app with an inline max-width: none, so it stretched the whole
+    // panel and its row fields (the type select, the attendees input)
+    // flex-grew comically wide. Without the inline style it takes the
+    // shared .stacked-form width every other project form uses.
+    const logBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Log meeting");
+    const form = logBtn?.closest("form");
+    expect(form).toBeTruthy();
+    expect(form!.className).toContain("stacked-form");
+    expect((form as HTMLFormElement).style.maxWidth).toBe("");
+  });
+
   it("deletes with the Undo bar and restores on Undo", async () => {
     await mount();
     await click(host.querySelector(".tk-delete"));
