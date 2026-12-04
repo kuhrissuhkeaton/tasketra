@@ -4080,7 +4080,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   color: var(--muted); margin: 0 0 var(--space-2);
 }
 .tn-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-5); margin-bottom: var(--space-6); }
-.tn-head h1 { margin: 0; max-width: 24ch; }
+/* v201: the cap was 24ch, which wrapped the waiting headline as
+   "11 decisions are waiting" / "on you" (Kk's Phase 6 gate note,
+   Dec 4, 2026). 34ch fits the longest headline variant on one line;
+   balance keeps any narrow-screen wrap even instead of orphaned. */
+.tn-head h1 { margin: 0; max-width: 34ch; text-wrap: balance; }
 .tn-sub { margin-top: var(--space-2); max-width: 62ch; }
 .tn-head-actions { display: flex; gap: var(--space-2); align-items: center; flex-shrink: 0; }
 .tn-panel {

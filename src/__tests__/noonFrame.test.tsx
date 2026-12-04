@@ -279,6 +279,16 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(grow).not.toContain("color: inherit;");
   });
 
+  it("the Today headline fits on one line at desktop widths (v201)", async () => {
+    const css = await readText("src/index.css");
+    // Kk's Phase 6 note (Dec 4, 2026): the 24ch cap wrapped
+    // "11 decisions are waiting on you" with "on you" orphaned on a
+    // second line. The cap is widened to fit the longest variant, and
+    // balance keeps any narrow-screen wrap even.
+    expect(css).toMatch(/\.tn-head h1\s*\{[^}]*max-width:\s*34ch/);
+    expect(css).toMatch(/\.tn-head h1\s*\{[^}]*text-wrap:\s*balance/);
+  });
+
   it("tasks tab: two-panel work area, chips and segment, undo bar (v187)", async () => {
     const css = await readText("src/index.css");
     // Phase 4 (Dec 2, 2026): the list and the detail panel sit side by
