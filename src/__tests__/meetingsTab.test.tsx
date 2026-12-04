@@ -247,6 +247,10 @@ describe("MeetingsTab (v199 panel template)", () => {
     expect(form).toBeTruthy();
     expect(form!.className).toContain("stacked-form");
     expect((form as HTMLFormElement).style.maxWidth).toBe("");
+    // v199.2: the form also carries the meeting-form class, whose CSS
+    // keeps the row's fields at natural sizes (the type dropdown
+    // capped, the date field's calendar button beside its box).
+    expect(form!.className).toContain("meeting-form");
   });
 
   it("deletes with the Undo bar and restores on Undo", async () => {

@@ -214,6 +214,19 @@ describe("v184.3 sidebar polish (CSS contracts)", () => {
     expect(sel).toContain("data:image/svg+xml");
   });
 
+  it("the Meetings form row keeps natural field sizes (v199.2 gate fix)", async () => {
+    const css = await readText("src/index.css");
+    // The shared stacked-form grow rule made the meeting-type dropdown
+    // span most of the row and squeezed the date field until its
+    // calendar button wrapped underneath the box. The meeting-form
+    // overrides cap the dropdown, hold the date field's width, and
+    // keep the calendar button beside the box.
+    expect(css).toContain(".project-main .stacked-form.meeting-form .inline-form > select { flex: none; width: 180px; }");
+    expect(css).toContain(".meeting-form .inline-form > .datefield { flex: none; }");
+    expect(css).toContain(".meeting-form .date-field { flex-wrap: nowrap; }");
+    expect(css).toContain(".meeting-form .date-field input { width: 140px; flex: none; }");
+  });
+
   it("the sidebar lockup gaps come from the spacing scale", async () => {
     const css = await readText("src/index.css");
     expect(rules(css, ".sidebar .brand-lockup")).toContain("gap: var(--space-3)");

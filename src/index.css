@@ -641,6 +641,24 @@ textarea { resize: vertical; }
   .project-main .stacked-form .inline-form > select { flex-basis: 100%; }
 }
 
+/* v199.2: the Meetings log-meeting form's row keeps natural field sizes.
+   The shared stacked-form rule above flex-grows the row's select and
+   inputs to fill the form, which made the meeting-type dropdown span
+   most of the row and squeezed the date field until its calendar
+   button wrapped underneath the box (Kk's gate report, Dec 4, 2026,
+   confirmed by a live look at the page). The dropdown is capped, the
+   date field holds its width, and its calendar button stays beside
+   the box. Attendees keeps the grow rule -- it has the room. */
+.project-main .stacked-form.meeting-form .inline-form > select { flex: none; width: 180px; }
+.meeting-form .inline-form > .datefield { flex: none; }
+.meeting-form .date-field { flex-wrap: nowrap; }
+.meeting-form .date-field input { width: 140px; flex: none; }
+@media (max-width: 560px) {
+  .project-main .stacked-form.meeting-form .inline-form > select { width: 100%; }
+  .meeting-form .inline-form > .datefield { flex: 1 1 100%; }
+  .meeting-form .date-field input { flex: 1; width: 100%; }
+}
+
 /* --- Buttons --- */
 .btn {
   /* v185.1: buttons center their labels. The class never set a

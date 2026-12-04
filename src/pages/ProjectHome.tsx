@@ -6582,7 +6582,7 @@ function MeetingsTab({ projectId, projectName }: { projectId: string; projectNam
           </HowItWorks>
         </div>
 
-        <AddForm className="stacked-form" onSubmit={addMeeting}>
+        <AddForm className="stacked-form meeting-form" onSubmit={addMeeting}>
           <label htmlFor="f-projecthome-4748">Meeting</label>
           <input id="f-projecthome-4748" aria-required="true" placeholder="Meeting title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <div className="inline-form" style={{ marginTop: 8 }}>
