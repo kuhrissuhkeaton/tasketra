@@ -7573,9 +7573,10 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
   const [query, setQuery] = useState("");
   const [chip, setChip] = useState<"all" | "waiting" | "decided">("all");
   const [selId, setSelId] = useState<string | null>(null);
-  const [editField, setEditField] = useState<null | "title" | "context" | "options" | "deadline" | "recipients" | "owner">(null);
+  const [editField, setEditField] = useState<null | "title" | "context" | "notes" | "options" | "deadline" | "recipients" | "owner">(null);
   const [dTitle, setDTitle] = useState("");
   const [dContext, setDContext] = useState("");
+  const [dNotes, setDNotes] = useState("");
   const [dOptions, setDOptions] = useState("");
   const [dDeadline, setDDeadline] = useState("");
   const [dRecipients, setDRecipients] = useState<string[]>([]);
@@ -7781,6 +7782,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
     setFieldError("");
     if (field === "title") setDTitle(d.title);
     if (field === "context") setDContext(d.context || "");
+    if (field === "notes") setDNotes(d.notes || "");
     if (field === "options") setDOptions((d.options ?? []).join(", "));
     if (field === "deadline") setDDeadline((d.deadline || "").slice(0, 10));
     if (field === "recipients") setDRecipients((d.recipients ?? []).map((r) => r.id));
@@ -7789,6 +7791,21 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
   }
 
   async function saveField(d: Decision, field: NonNullable<typeof editField>) {
+    // v206: notes save through their own action -- the edit action below
+    // refuses resolved decisions, but notes are added after a decision too.
+    if (field === "notes") {
+      setFieldError("");
+      try {
+        await api.updateDecisionNotes(d.id, dNotes.trim() || null);
+        setEditField(null);
+        announce("Decision updated.");
+        noteProjectChanged(projectId);
+        load();
+      } catch (err: any) {
+        setFieldError(err.message || "Couldn't save those changes. Try again.");
+      }
+      return;
+    }
     let patch: Parameters<typeof api.updateDecision>[1] | null = null;
     if (field === "title") {
       if (!dTitle.trim()) { setFieldError("A title is required."); return; }
@@ -8232,6 +8249,26 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                       ),
                     )}
 
+                    {fieldRow(
+                      "Notes",
+                      sel.notes ? sel.notes : <span className="tk-notset">No notes yet</span>,
+                      <button type="button" className="tk-action" onClick={() => beginEdit("notes", sel)}>{sel.notes ? "Edit" : "Add"}</button>,
+                      (
+                        <>
+                          {editField === "notes" && (
+                            <span className="tk-field-edit tk-field-edit-block">
+                              <textarea aria-label="Notes (private)" rows={3} value={dNotes} onChange={(e) => setDNotes(e.target.value)} />
+                              <span className="tk-field-edit">
+                                <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "notes")}>Save</button>
+                                <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                              </span>
+                            </span>
+                          )}
+                          <p className="muted">Private — your team only. The approver never sees this.</p>
+                        </>
+                      ),
+                    )}
+
                     {(sel.records ?? []).length > 0 && fieldRow(
                       "Responses",
                       `${(sel.records ?? []).length} so far`,
@@ -8312,6 +8349,27 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                       null,
                       null,
                     )}
+
+                    {fieldRow(
+                      "Notes",
+                      sel.notes ? sel.notes : <span className="tk-notset">No notes yet</span>,
+                      <button type="button" className="tk-action" onClick={() => beginEdit("notes", sel)}>{sel.notes ? "Edit" : "Add"}</button>,
+                      (
+                        <>
+                          {editField === "notes" && (
+                            <span className="tk-field-edit tk-field-edit-block">
+                              <textarea aria-label="Notes (private)" rows={3} value={dNotes} onChange={(e) => setDNotes(e.target.value)} />
+                              <span className="tk-field-edit">
+                                <button className="btn btn-primary btn-small" type="button" onClick={() => saveField(sel, "notes")}>Save</button>
+                                <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditField(null)}>Cancel</button>
+                              </span>
+                            </span>
+                          )}
+                          <p className="muted">Private — your team only. The approver never sees this.</p>
+                        </>
+                      ),
+                    )}
+
                     {fieldRow(
                       "Reopen",
                       "Accept responses again at the same link. The confirmed outcome is cleared.",

@@ -1,0 +1,11 @@
+-- Private notes on decisions (v206).
+-- Additive only: one nullable column, no existing row's values change.
+--
+--   notes -- team-only working notes on a decision. This column is NEVER
+--           exposed on the public/share endpoints: decision-public.mts
+--           selects its columns explicitly and does not include notes,
+--           so the approver who opens the shared link sees the title,
+--           context and options only. The internal decisions function
+--           serves notes on the project GET, and a dedicated "notes"
+--           action updates just this column (open or resolved).
+ALTER TABLE decision_requests ADD COLUMN IF NOT EXISTS notes TEXT;

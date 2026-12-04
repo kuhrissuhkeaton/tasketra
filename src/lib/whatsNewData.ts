@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v206",
+    date: "Dec 4, 2026",
+    title: "Private notes on decisions",
+    body: "Each decision now has a Notes field in its detail card, under the deadline. Notes are for your team only — the person deciding never sees them, not even on the shared link. You can add or change notes while a decision is waiting, and after it is decided too.",
+  },
+  {
     version: "v203",
     date: "Dec 4, 2026",
     title: "Learn now has a path",

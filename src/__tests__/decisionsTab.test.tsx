@@ -49,6 +49,7 @@ const decision = (id: string, title: string, extra: Record<string, unknown> = {}
 const DECISIONS = [
   decision("d1", "Approve the charter", {
     context: "The sponsor needs this before Friday.",
+    notes: "Sponsor wants this framed as a pilot.",
     deadline: "2026-12-20",
     recipients: [{ id: "s1", name: "Sponsor Sam" }],
     records: [{ id: "rec1", chosen_option: "Approve", responder_name: "Sponsor Sam", responded_at: fiveDaysAgo, confirmed_at: null }],
@@ -56,6 +57,7 @@ const DECISIONS = [
   decision("d2", "Pick the venue", {}),
   decision("d3", "Choose the printer", {
     status: "resolved", chosen_option: "Reject", responder_name: "Sponsor Sam",
+    notes: "Recorded over the phone — sponsor asked for the paper trail.",
     responded_at: fiveDaysAgo, outcome_confirmed_at: fiveDaysAgo,
     records: [{ id: "rec9", chosen_option: "Reject", responder_name: "Sponsor Sam", responded_at: fiveDaysAgo, confirmed_at: fiveDaysAgo }],
   }),
@@ -128,6 +130,13 @@ async function mount() {
         ...("options" in body ? { options: body.options } : {}),
         ...("deadline" in body ? { deadline: body.deadline } : {}),
         ...("ownerStakeholderId" in body ? { owner_stakeholder_id: body.ownerStakeholderId } : {}),
+      } : d));
+      return json({ ok: true });
+    }
+    if (/\/api\/decisions/.test(url) && method === "PATCH" && body?.action === "notes") {
+      serverDecisions = serverDecisions.map((d) => (d.id === body.id ? {
+        ...d,
+        ...("notes" in body ? { notes: body.notes } : {}),
       } : d));
       return json({ ok: true });
     }
@@ -223,6 +232,47 @@ describe("DecisionsTab (v189 panel template)", () => {
     await click([...editor.querySelectorAll("button")].find((b) => b.textContent === "Save"));
     const patch = requests.find((r) => r.method === "PATCH" && r.body?.action === "edit");
     expect(patch?.body).toEqual({ id: "d1", action: "edit", deadline: null });
+  });
+
+  it("private notes: an open decision shows its notes, and saving sends the notes action", async () => {
+    await mount();
+    const notesField = fieldByLabel("Notes");
+    expect(notesField?.textContent).toContain("Sponsor wants this framed as a pilot.");
+    expect(notesField?.textContent).toContain("Private — your team only. The approver never sees this.");
+    await click(notesField?.querySelector(".tk-action"));
+    const editor = fieldByLabel("Notes")!;
+    const textarea = editor.querySelector<HTMLTextAreaElement>('textarea[aria-label="Notes (private)"]')!;
+    await setValue(textarea, "Sponsor wants this framed as a pilot, not a full rollout.");
+    await click([...editor.querySelectorAll("button")].find((b) => b.textContent === "Save"));
+    const patch = requests.find((r) => r.method === "PATCH" && r.body?.action === "notes");
+    expect(patch?.body).toEqual({ id: "d1", action: "notes", notes: "Sponsor wants this framed as a pilot, not a full rollout." });
+    expect(requests.some((r) => r.method === "PATCH" && r.body?.action === "edit")).toBe(false);
+  });
+
+  it("private notes: clearing the notes sends an explicit null", async () => {
+    await mount();
+    const notesField = fieldByLabel("Notes");
+    await click(notesField?.querySelector(".tk-action"));
+    const editor = fieldByLabel("Notes")!;
+    const textarea = editor.querySelector<HTMLTextAreaElement>('textarea[aria-label="Notes (private)"]')!;
+    await setValue(textarea, "");
+    await click([...editor.querySelectorAll("button")].find((b) => b.textContent === "Save"));
+    const patch = requests.find((r) => r.method === "PATCH" && r.body?.action === "notes");
+    expect(patch?.body).toEqual({ id: "d1", action: "notes", notes: null });
+  });
+
+  it("private notes: a decided decision can still take notes", async () => {
+    await mount();
+    await click(rows()[2].querySelector(".tk-row-title"));
+    const notesField = fieldByLabel("Notes");
+    expect(notesField?.textContent).toContain("Recorded over the phone");
+    await click(notesField?.querySelector(".tk-action"));
+    const editor = fieldByLabel("Notes")!;
+    const textarea = editor.querySelector<HTMLTextAreaElement>('textarea[aria-label="Notes (private)"]')!;
+    await setValue(textarea, "Recorded over the phone — sponsor asked for the paper trail. Follow up in January.");
+    await click([...editor.querySelectorAll("button")].find((b) => b.textContent === "Save"));
+    const patch = requests.find((r) => r.method === "PATCH" && r.body?.action === "notes");
+    expect(patch?.body).toEqual({ id: "d3", action: "notes", notes: "Recorded over the phone — sponsor asked for the paper trail. Follow up in January." });
   });
 
   it("delete offers the 10-second Undo and Undo restores", async () => {

@@ -40,7 +40,7 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const decisions = await database.sql`
-      SELECT dr.id, dr.title, dr.context, dr.options, dr.deadline, dr.public_token, dr.status, dr.created_at,
+      SELECT dr.id, dr.title, dr.context, dr.notes, dr.options, dr.deadline, dr.public_token, dr.status, dr.created_at,
         dr.owner_stakeholder_id,
         -- v162 (F-11): the accountable owner -- a stakeholder or role --
         -- resolved like the recipients below. A soft-deleted stakeholder
@@ -181,6 +181,20 @@ export default withSentry(async (req: Request) => {
         projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title,
         action: "updated", summary: `Decision confirmed: ${outcomeOption}`,
       });
+      return json({ ok: true });
+    }
+
+    // v206: private notes -- team-only working notes on a decision. This
+    // updates ONLY the notes column, on an open OR a resolved decision
+    // (notes are added after a decision too), and touches nothing else:
+    // title, context, options, deadline, owner, recipients and status are
+    // all left alone, so a resolved decision stays resolved. The note text
+    // itself is never logged -- no activity entry is written here.
+    if (body?.action === "notes") {
+      if (existing.deleted_at) return json({ error: "Not found" }, { status: 404 });
+      if (!("notes" in body)) return json({ error: "notes is required." }, { status: 400 });
+      const nextNotes = typeof body.notes === "string" && body.notes.trim() ? body.notes.trim() : null;
+      await database.sql`UPDATE decision_requests SET notes = ${nextNotes} WHERE id = ${id}`;
       return json({ ok: true });
     }
 

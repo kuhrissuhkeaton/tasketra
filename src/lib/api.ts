@@ -453,6 +453,10 @@ export type Decision = {
   id: string;
   title: string;
   context: string | null;
+  // v206: private notes -- team-only, never exposed on the public/share
+  // endpoints. Optional in the type because older payloads and fixtures
+  // built before v206 do not carry it; the API always sends it.
+  notes?: string | null;
   options: string[];
   deadline: string | null;
   public_token: string;
@@ -1511,6 +1515,14 @@ export const api = {
     request<{ ok: true }>("/decisions", {
       method: "PATCH",
       body: JSON.stringify({ id, action: "edit", ...patch }),
+    }),
+  // v206: private notes on a decision -- its own action, because notes
+  // save on resolved decisions too (the edit action refuses those).
+  // A null or empty value clears the notes.
+  updateDecisionNotes: (id: string, notes: string | null) =>
+    request<{ ok: true }>("/decisions", {
+      method: "PATCH",
+      body: JSON.stringify({ id, action: "notes", notes }),
     }),
   // Wave 2 (M2): reopen a decided decision -- clears the confirmed outcome
   // and makes it answerable and editable again under the same link.
