@@ -3455,7 +3455,10 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   background: none;
   border: 1px dashed var(--slate-2);
   border-radius: var(--radius-sm);
-  color: inherit;
+  /* v200.2: was color: inherit, which resolved to the dark body text on
+     the dark sidebar (Phase 1 made the sidebar dark; this button predates
+     it) and left the "+ More sections" label invisible. Match .side-tab. */
+  color: #B9C2A3;
   font: inherit;
   font-size: 13.5px;
   padding: 8px 10px;
@@ -3463,7 +3466,7 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   text-align: left;
   opacity: 0.9;
 }
-.side-grow-btn:hover { opacity: 1; }
+.side-grow-btn:hover { opacity: 1; color: var(--ivory); }
 
 /* v172: status tier (home) + unboxed health strip */
 .hs-strip.hs-bare { background: transparent; border: none; border-radius: 0; padding: 0; margin: 0; }

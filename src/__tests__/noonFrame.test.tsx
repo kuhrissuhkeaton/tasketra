@@ -268,6 +268,17 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(css).toMatch(/\.ov-cols > \*\s*\{\s*min-width:\s*0/);
   });
 
+  it("the sidebar grow button carries its own light color (v200.2)", async () => {
+    const css = await readText("src/index.css");
+    // Kk's Phase 6 gate (Dec 4, 2026): the "+ More sections" button
+    // rendered as an empty dashed box in the dark sidebar -- it used
+    // color: inherit, which resolves to the dark body text. Like
+    // .side-tab, it now names the sidebar's light sage itself.
+    const grow = rule(css, ".side-grow-btn");
+    expect(grow).toContain("color: #B9C2A3");
+    expect(grow).not.toContain("color: inherit;");
+  });
+
   it("tasks tab: two-panel work area, chips and segment, undo bar (v187)", async () => {
     const css = await readText("src/index.css");
     // Phase 4 (Dec 2, 2026): the list and the detail panel sit side by
