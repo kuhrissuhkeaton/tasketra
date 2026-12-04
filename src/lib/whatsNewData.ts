@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v203",
+    date: "Dec 4, 2026",
+    title: "Learn now has a path",
+    body: "The Learn page opens with a Getting started path: five short guides in order, each opening right where it sits, with a Try it button into your own project and one quick question to check it landed. A small level vial fills as you finish each one, and the guides carry colour by topic, so the page is easier to scan.",
+  },
+  {
     version: "v202",
     date: "Dec 4, 2026",
     title: "Lists that fold, so scanning is quicker",

@@ -9,11 +9,22 @@
 
 export type LearnShelf = "learn" | "reference";
 
+// Colour on Learn comes from meaning only: each guide belongs to one
+// topic family, and the family carries one existing tint (see the
+// Learn design note, 2026-12-03).
+export type LearnFamily = "People" | "Track" | "Run" | "Budget & proof";
+
+// One check-yourself question per Getting started lesson, written from
+// the article's own text. `answer` is the index of the right option.
+export type LearnQuiz = { question: string; options: string[]; answer: number; why: string };
+
 export type LearnArticle = {
   slug: string;
   title: string;
   blurb: string;
   shelf: LearnShelf;
+  family: LearnFamily;
+  quiz?: LearnQuiz;
   tab: string;
   tabLabel: string;
   body: string[];
@@ -25,6 +36,13 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How risks work",
     blurb: "Anything that might go wrong, written down before it does.",
     shelf: "reference",
+    family: "Track",
+  quiz: {
+    question: "A risk has no score and no owner yet. What is its state?",
+    options: ["It is being managed", "It is not being managed yet, and the register flags it in Needs a look", "It is effectively closed"],
+    answer: 1,
+    why: "A risk with no score and no owner is not being managed yet, so the register calls it out in the Needs a look group.",
+  },
     tab: "risks",
     tabLabel: "Risks",
     body: [
@@ -38,6 +56,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How issues work",
     blurb: "Problems that are already here, with an owner and a status.",
     shelf: "reference",
+    family: "Track",
     tab: "issues",
     tabLabel: "Issues",
     body: [
@@ -51,6 +70,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How assumptions work",
     blurb: "What the plan treats as true, with a date to re-check it.",
     shelf: "reference",
+    family: "Track",
     tab: "assumptions",
     tabLabel: "Assumptions",
     body: [
@@ -64,6 +84,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How dependencies work",
     blurb: "What this project is waiting on, and when it is needed by.",
     shelf: "reference",
+    family: "Track",
     tab: "dependencies",
     tabLabel: "Dependencies",
     body: [
@@ -77,6 +98,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How quality works",
     blurb: "Standards to meet, reviews to run, defects to answer for.",
     shelf: "reference",
+    family: "Budget & proof",
     tab: "quality",
     tabLabel: "Quality",
     body: [
@@ -90,6 +112,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How compliance works",
     blurb: "Obligations the project has to satisfy, each with a date.",
     shelf: "reference",
+    family: "Budget & proof",
     tab: "compliance",
     tabLabel: "Compliance",
     body: [
@@ -103,6 +126,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How the budget works",
     blurb: "Work budget, reserve, and the earned value picture.",
     shelf: "reference",
+    family: "Budget & proof",
     tab: "budget",
     tabLabel: "Budget",
     body: [
@@ -116,6 +140,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How vendors work",
     blurb: "Who you are buying from, what it costs, where it stands.",
     shelf: "reference",
+    family: "Budget & proof",
     tab: "procurement",
     tabLabel: "Vendors",
     body: [
@@ -129,6 +154,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How documents work",
     blurb: "The project's reference library, close at hand.",
     shelf: "reference",
+    family: "Budget & proof",
     tab: "documents",
     tabLabel: "Documents",
     body: [
@@ -142,6 +168,13 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How stakeholders work",
     blurb: "Power and interest, and how closely to keep each person.",
     shelf: "learn",
+    family: "People",
+  quiz: {
+    question: "A stakeholder has high power but low interest. How should you keep them?",
+    options: ["Closely involved, with real detail and early sight of problems", "Satisfied, with short, high-level updates and no surprises", "Off the register until they ask to be added"],
+    answer: 1,
+    why: "High power and low interest means keep them satisfied: short, high-level updates, and no surprises. Close involvement is for high power AND high interest.",
+  },
     tab: "stakeholders",
     tabLabel: "Stakeholders",
     body: [
@@ -155,6 +188,13 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How decisions work",
     blurb: "Ask for a decision like you mean it: who, what, by when.",
     shelf: "learn",
+    family: "Run",
+  quiz: {
+    question: "A decision has been waiting a week with no answer. What does that usually mean?",
+    options: ["It is being carefully considered", "It is being avoided, not considered, and it is time to nudge", "It should wait for the next phase gate"],
+    answer: 1,
+    why: "A decision that has waited a week is usually not being considered, it is being avoided. The register shows the wait and offers a nudge you can send.",
+  },
     tab: "decisions",
     tabLabel: "Decisions",
     body: [
@@ -168,6 +208,13 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How meetings work",
     blurb: "A record of who was there, what was decided, what is owed.",
     shelf: "learn",
+    family: "Run",
+  quiz: {
+    question: "What is the point of logging a meeting in the meetings log?",
+    options: ["So attendance can be checked later", "The action items: they carry into the project's work instead of evaporating when the call ends", "So the calendar stays full"],
+    answer: 1,
+    why: "Action items are the point. Logged here, they carry into the project's work, and the open count shows whether meetings produce commitments or just conversation.",
+  },
     tab: "meetings",
     tabLabel: "Meetings",
     body: [
@@ -181,6 +228,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How the comms plan works",
     blurb: "One row per audience: what they hear, how often, by what channel.",
     shelf: "learn",
+    family: "People",
     tab: "comms",
     tabLabel: "Communication plan",
     body: [
@@ -194,6 +242,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How change requests work",
     blurb: "Scope changes with a paper trail: what, why, who, and the cost.",
     shelf: "learn",
+    family: "Track",
     tab: "decisions",
     tabLabel: "Decisions",
     body: [
@@ -207,6 +256,7 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How OKRs work",
     blurb: "Outcomes the project is driving toward, and the results that prove them.",
     shelf: "learn",
+    family: "Run",
     tab: "okrs",
     tabLabel: "Goals (OKRs)",
     body: [
@@ -220,6 +270,13 @@ export const LEARN_ARTICLES: LearnArticle[] = [
     title: "How lessons work",
     blurb: "What went well, what did not, logged while it is still fresh.",
     shelf: "learn",
+    family: "Run",
+  quiz: {
+    question: "Which of these is a lesson a future project can actually act on?",
+    options: ["Communication could be better", "The project felt rushed", "Vendor reviews need two weeks, not two days"],
+    answer: 2,
+    why: "A useful lesson names the situation and the change. 'Vendor reviews need two weeks, not two days' is one a future project can act on; the other two are feelings, not instructions.",
+  },
     tab: "closure",
     tabLabel: "Closure",
     body: [
@@ -233,4 +290,14 @@ export const LEARN_ARTICLES: LearnArticle[] = [
 export function articleBySlug(slug: string | null | undefined): LearnArticle | null {
   if (!slug) return null;
   return LEARN_ARTICLES.find((a) => a.slug === slug) ?? null;
+}
+
+// The Getting started path: five guides in the order a new project
+// actually meets them — who is involved, what might go wrong, how
+// choices get made, how the work is coordinated, and what it taught.
+// The other guides stay in the shelves below, one tap away.
+export const PATH_SLUGS = ["stakeholders", "risks", "decisions", "meetings", "lessons"];
+
+export function pathArticles(): LearnArticle[] {
+  return PATH_SLUGS.map((slug) => articleBySlug(slug)).filter((a): a is LearnArticle => a !== null);
 }

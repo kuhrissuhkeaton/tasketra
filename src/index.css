@@ -3501,11 +3501,44 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .charter-row > .charter-section { flex: 1; min-width: 0; }
 
 /* v172: Learn (the hub, renamed) */
-.learn-path { display: flex; gap: 16px; align-items: flex-start; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 20px; }
-.learn-path-label { font-weight: 700; white-space: nowrap; padding-top: 2px; }
-.learn-path-steps { margin: 0; padding-left: 20px; }
-.learn-path-steps li { margin: 3px 0; }
 .learn-article-body { max-width: 680px; }
+.learn-article-body p { line-height: 1.65; }
+.learn-project-card { max-width: 680px; margin-top: 24px; }
+.learn-related { margin-top: 28px; }
+.learn-related ul { padding-left: 20px; }
+.learn-related li { margin: 4px 0; }
+
+/* v203: the Getting started path. Colour comes from meaning only: the
+   topic-family chips reuse the status/tag tints, the vial bubble is
+   ink, and the one lime on the page is the Continue button. */
+.learn-continue { display: flex; align-items: center; gap: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 20px; flex-wrap: wrap; }
+.learn-continue-text { margin: 0; flex: 1; min-width: 220px; font-size: 14.5px; }
+.learn-vial { flex: none; }
+.vial-shell { fill: none; stroke: var(--border); stroke-width: 1.5; }
+.vial-bubble { fill: var(--navy); transition: cx 0.35s ease; }
+@media (prefers-reduced-motion: reduce) { .vial-bubble { transition: none; } }
+.learn-fam-cream { background: var(--cream); border: 1px solid var(--border); color: var(--slate); }
+.learn-path-title { font-family: 'Fraunces', serif; font-size: 20px; margin: 4px 0 10px; }
+.learn-lessons { list-style: none; margin: 0 0 28px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.learn-lesson { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.learn-lesson-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 10px 16px; background: none; border: none; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.learn-lesson-num { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--slate); }
+.learn-lesson-title { font-weight: 600; flex: 1; min-width: 0; }
+.learn-lesson-done { font-size: 12.5px; font-weight: 700; color: #3D5F24; }
+.learn-lesson-chev { color: var(--slate); flex: none; }
+.learn-lesson-body { padding: 4px 20px 18px 54px; max-width: 720px; }
+.learn-lesson-body p { line-height: 1.65; }
+.learn-quiz { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 12px; }
+.learn-quiz-q { font-weight: 600; margin: 0 0 10px; }
+.learn-quiz-opts { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.learn-quiz-opt { font: inherit; font-size: 14px; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 14px; cursor: pointer; min-height: 44px; }
+.learn-quiz-opt:hover:not(:disabled) { border-color: var(--navy); }
+.learn-quiz-opt.is-answer { background: var(--tag-sage); border-color: transparent; }
+.learn-quiz-opt.is-wrong { background: var(--red-border); border-color: transparent; }
+.learn-quiz-feedback { margin: 10px 0 0; font-size: 14px; }
+.learn-quiz-feedback.ok { color: #3D5F24; }
+.learn-quiz-feedback.no { color: #8A3B2C; }
+.learn-tryit { margin-top: 14px; }
 .learn-article-body p { line-height: 1.65; }
 .learn-project-card { max-width: 680px; margin-top: 24px; }
 .learn-related { margin-top: 28px; }

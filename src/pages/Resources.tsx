@@ -12,7 +12,8 @@ import { FormsAndDownloads } from "../components/FormsAndDownloads";
 import { ProjectFlowGuide } from "../components/ProjectFlowGuide";
 import { STAKEHOLDER_QUADRANTS } from "../lib/stakeholderGrid";
 import { useDocumentTitle } from "../lib/documentTitle";
-import { LEARN_ARTICLES, articleBySlug } from "../lib/learnArticles";
+import { LEARN_ARTICLES, articleBySlug, pathArticles, type LearnArticle, type LearnFamily } from "../lib/learnArticles";
+import { readLearnDone, markLearnDone } from "../lib/learnProgress";
 
 type Methodology = { name: string; points: string[]; bestWhen: string };
 
@@ -349,6 +350,115 @@ function HubSection({ def, open, onToggle, children }: {
   );
 }
 
+const PATH = pathArticles();
+
+const FAMILY_PILL: Record<LearnFamily, string> = {
+  People: "pill-navy",
+  Track: "pill-gold",
+  Run: "pill-green",
+  "Budget & proof": "learn-fam-cream",
+};
+
+function FamilyChip({ family }: { family: LearnFamily }) {
+  return <span className={`pill ${FAMILY_PILL[family]}`}>{family}</span>;
+}
+
+// The Level vial: the bubble starts off-centre and settles dead-centre
+// as the Getting started path completes. The one piece of motion on
+// this page, and it only ever reports real progress.
+function LevelVial({ done, total }: { done: number; total: number }) {
+  const p = total > 0 ? done / total : 0;
+  const cx = 26 + p * 14;
+  return (
+    <svg className="learn-vial" viewBox="0 0 80 32" width="80" height="32" role="img" aria-label={`Level vial: ${done} of ${total} lessons done`}>
+      <rect x="2" y="6" width="76" height="20" rx="10" className="vial-shell" />
+      <circle cx={cx} cy="16" r="6.5" className="vial-bubble" />
+    </svg>
+  );
+}
+
+function PathLesson({
+  article,
+  index,
+  project,
+  open,
+  done,
+  onToggle,
+  onComplete,
+}: {
+  article: LearnArticle;
+  index: number;
+  project: { id: string; name: string } | null | undefined;
+  open: boolean;
+  done: boolean;
+  onToggle: () => void;
+  onComplete: (slug: string) => void;
+}) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const quiz = article.quiz;
+  const pickedRight = picked !== null && quiz !== undefined && picked === quiz.answer;
+
+  function pick(i: number) {
+    setPicked(i);
+    if (quiz && i === quiz.answer) onComplete(article.slug);
+  }
+
+  return (
+    <li className="learn-lesson" id={`lesson-${article.slug}`}>
+      <button type="button" className="learn-lesson-head" aria-expanded={open} onClick={onToggle}>
+        <span className="learn-lesson-num" aria-hidden="true">{done ? "✓" : index + 1}</span>
+        <span className="learn-lesson-title">{article.title}</span>
+        <FamilyChip family={article.family} />
+        {done && <span className="learn-lesson-done">Done</span>}
+        <span className="learn-lesson-chev" aria-hidden="true">{open ? "▾" : "▸"}</span>
+      </button>
+      {open && (
+        <div className="learn-lesson-body">
+          {article.body.map((para, i) => (
+            <p key={i}>{para}</p>
+          ))}
+          {quiz && (
+            <div className="learn-quiz">
+              <p className="learn-quiz-q">Check yourself: {quiz.question}</p>
+              <div className="learn-quiz-opts">
+                {quiz.options.map((opt, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className={`learn-quiz-opt${done && i === quiz.answer ? " is-answer" : ""}${picked === i && !pickedRight ? " is-wrong" : ""}`}
+                    onClick={() => pick(i)}
+                    disabled={done}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+              {(picked !== null || done) && (
+                <p className={`learn-quiz-feedback ${pickedRight || done ? "ok" : "no"}`} role="status">
+                  {done || pickedRight ? `Right. ${quiz.why}` : `Not quite. ${quiz.why}`}
+                </p>
+              )}
+            </div>
+          )}
+          <p className="learn-tryit">
+            {project ? (
+              <Link className="btn btn-ghost" to={`/app/projects/${project.id}?tab=${article.tab}`}>
+                Try it in {project.name}: open {article.tabLabel}
+              </Link>
+            ) : project === null ? (
+              <Link className="btn btn-ghost" to="/app/projects">
+                Start a project to try it
+              </Link>
+            ) : (
+              <span className="muted">Loading your projects…</span>
+            )}
+          </p>
+        </div>
+      )}
+    </li>
+  );
+}
+
 export default function Resources() {
   useDocumentTitle("Learn");
   const [query, setQuery] = useState("");
@@ -356,6 +466,8 @@ export default function Resources() {
   const [applyTemplateId, setApplyTemplateId] = useState<string | null>(null);
   const [replayNotice, setReplayNotice] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<ReadonlySet<string>>(new Set());
+  const [doneSlugs, setDoneSlugs] = useState<string[]>(() => readLearnDone());
+  const [openLesson, setOpenLesson] = useState<string | null>(null);
   const navigate = useNavigate();
   const { hash } = useLocation();
   const q = query.trim().toLowerCase();
@@ -382,7 +494,6 @@ export default function Resources() {
   const article = articleBySlug(searchParams.get("article"));
   const [firstProject, setFirstProject] = useState<{ id: string; name: string } | null | undefined>(undefined);
   useEffect(() => {
-    if (!article) return;
     let live = true;
     api
       .listProjects()
@@ -701,7 +812,7 @@ export default function Resources() {
               <RegisterRow
                 key={a.slug}
                 title={<Link to={`/app/resources?article=${a.slug}`}>{a.title}</Link>}
-                meta={a.blurb}
+                meta={<>{a.blurb} <FamilyChip family={a.family} /></>}
               />
             ))}
           </ul>
@@ -720,7 +831,7 @@ export default function Resources() {
         <ContentSheet>
         <PageHeader
           title="Learn"
-          subtitle="Guides, templates, and plain-English reference for running a project. Follow the Start here path if you are new; the guides are the same ones the app's sections link to from their How this works notes."
+          subtitle="Guides, templates, and plain-English reference for running a project. Start with the Getting started path if you are new; the guides are the same ones the app's sections link to from their How this works notes."
         />
 
         <div className="inline-form" style={{ marginBottom: 20, alignItems: "center" }}>
@@ -745,23 +856,56 @@ export default function Resources() {
         />
 
         {!searching && (
-          <div className="learn-path" aria-label="Start here">
-            <span className="learn-path-label">Start here</span>
-            <ol className="learn-path-steps">
-              <li>
-                <Link to="/app/resources#how-it-works">See how a project runs</Link>
-                <span className="muted">, the four stages and what to do in each</span>
-              </li>
-              <li>
-                <Link to="/app/resources#templates">Start from a template</Link>
-                <span className="muted">, with phases, starter tasks and likely risks in place</span>
-              </li>
-              <li>
-                <Link to="/app/resources?article=risks">Read a guide</Link>
-                <span className="muted">, how risks work, in three short paragraphs</span>
-              </li>
-            </ol>
-          </div>
+          <>
+            <section className="learn-continue" aria-label="Your Getting started progress">
+              <LevelVial done={PATH.filter((a) => doneSlugs.includes(a.slug)).length} total={PATH.length} />
+              <p className="learn-continue-text">
+                {PATH.every((a) => doneSlugs.includes(a.slug)) ? (
+                  <>You finished the Getting started path. The shelves below go deeper on every topic.</>
+                ) : (
+                  <>
+                    You&rsquo;re {PATH.filter((a) => doneSlugs.includes(a.slug)).length} of {PATH.length} through
+                    Getting started. Next up: <strong>{PATH.find((a) => !doneSlugs.includes(a.slug))?.title}</strong>.
+                  </>
+                )}
+              </p>
+              {!PATH.every((a) => doneSlugs.includes(a.slug)) && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const next = PATH.find((a) => !doneSlugs.includes(a.slug));
+                    if (!next) return;
+                    setOpenLesson(next.slug);
+                    window.setTimeout(() => {
+                      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+                      document.getElementById(`lesson-${next.slug}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+                    }, 0);
+                  }}
+                >
+                  Continue
+                </button>
+              )}
+            </section>
+
+            <section aria-label="Getting started path">
+              <h2 className="learn-path-title">Getting started</h2>
+              <ol className="learn-lessons">
+                {PATH.map((a, i) => (
+                  <PathLesson
+                    key={a.slug}
+                    article={a}
+                    index={i}
+                    project={firstProject}
+                    open={openLesson === a.slug}
+                    done={doneSlugs.includes(a.slug)}
+                    onToggle={() => setOpenLesson((cur) => (cur === a.slug ? null : a.slug))}
+                    onComplete={(slug) => setDoneSlugs(markLearnDone(slug))}
+                  />
+                ))}
+              </ol>
+            </section>
+          </>
         )}
 
         {!searching && (
