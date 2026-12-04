@@ -4079,14 +4079,21 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
   color: var(--muted); margin: 0 0 var(--space-2);
 }
-.tn-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-5); margin-bottom: var(--space-6); }
+/* v201.1: the row may wrap -- when the headline and the action buttons
+   cannot share the row, the buttons drop below and the headline takes
+   the full width (see the h1 rule below). */
+.tn-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--space-5); margin-bottom: var(--space-6); }
 /* v201: the cap was 24ch, which wrapped the waiting headline as
    "11 decisions are waiting" / "on you" (Kk's Phase 6 gate note,
-   Dec 4, 2026). 34ch fits the longest headline variant on one line;
-   balance keeps any narrow-screen wrap even instead of orphaned. */
-.tn-head h1 { margin: 0; max-width: 34ch; text-wrap: balance; }
+   Dec 4, 2026). v201 widened it to 34ch, but the live check showed the
+   headline still wrapping: the cap was never the binding constraint --
+   the action buttons share the headline's row and squeeze it. v201.1:
+   the cap goes away and the row wraps instead (the .tn-head rule
+   above), so the headline gets the full width and sits on one line;
+   balance keeps any genuinely narrow-screen wrap even. */
+.tn-head h1 { margin: 0; max-width: none; text-wrap: balance; }
 .tn-sub { margin-top: var(--space-2); max-width: 62ch; }
-.tn-head-actions { display: flex; gap: var(--space-2); align-items: center; flex-shrink: 0; }
+.tn-head-actions { display: flex; gap: var(--space-2); align-items: center; flex-shrink: 0; margin-left: auto; }
 .tn-panel {
   background: var(--card); border: 1px solid var(--border); border-radius: 16px;
   padding: var(--space-5); margin-bottom: var(--space-5);

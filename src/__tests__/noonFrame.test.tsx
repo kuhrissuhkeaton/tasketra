@@ -279,14 +279,18 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(grow).not.toContain("color: inherit;");
   });
 
-  it("the Today headline fits on one line at desktop widths (v201)", async () => {
+  it("the Today headline fits on one line at desktop widths (v201.1)", async () => {
     const css = await readText("src/index.css");
     // Kk's Phase 6 note (Dec 4, 2026): the 24ch cap wrapped
     // "11 decisions are waiting on you" with "on you" orphaned on a
-    // second line. The cap is widened to fit the longest variant, and
+    // second line. v201's wider cap did not fix it live -- the action
+    // buttons share the headline's row and squeeze it. v201.1: no cap,
+    // the head row wraps (buttons drop below, right-aligned), and
     // balance keeps any narrow-screen wrap even.
-    expect(css).toMatch(/\.tn-head h1\s*\{[^}]*max-width:\s*34ch/);
+    expect(css).toMatch(/\.tn-head h1\s*\{[^}]*max-width:\s*none/);
     expect(css).toMatch(/\.tn-head h1\s*\{[^}]*text-wrap:\s*balance/);
+    expect(css).toMatch(/\.tn-head\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.tn-head-actions\s*\{[^}]*margin-left:\s*auto/);
   });
 
   it("tasks tab: two-panel work area, chips and segment, undo bar (v187)", async () => {
