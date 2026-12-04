@@ -44,10 +44,15 @@ describe("the five Phase 6 placements exist in source", () => {
     expect(src).toContain('l.role === "A"');
   });
 
-  it("Stage gates: beside the stage rail label", async () => {
+  it("Stage gates: beside the Monitor and control band title", async () => {
     const src = await read("src/components/StageRail.tsx");
     expect(src).toContain('label="Help: Stage gates"');
     expect(src).toContain("That sign-off is the stage gate");
+    // v200.1: NOT inside .stage-rail-label -- that label is visually
+    // hidden on wide screens (the v186.3 rail rework), which clipped
+    // the circle with it. The band title is visible at every width.
+    expect(src).toContain('stage-band-title">Monitor and control <HelpCircle');
+    expect(src).not.toContain('stage-rail-label">Where this project is <HelpCircle');
   });
 
   it("Charter approval: beside the Approval card label", async () => {

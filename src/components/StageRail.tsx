@@ -186,7 +186,7 @@ export function StageRail({
   return (
     <section className="stage-rail" aria-label="Project stage">
       <div className="stage-rail-top">
-        <p className="stage-rail-label">Where this project is <HelpCircle label="Help: Stage gates" what="Moving to the next stage can ask your sponsor to sign off first. That sign-off is the stage gate, and the answer is recorded here." tip="Gates are optional. A project is never blocked waiting on one." /></p>
+        <p className="stage-rail-label">Where this project is</p>
         {isOwner && (
           <div className="stage-rail-actions" ref={menuRef}>
             <button type="button" className="btn btn-ghost" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen}>
@@ -230,7 +230,7 @@ export function StageRail({
       </ol>
 
       <div className="stage-band" role={data.band.state === "escalate" ? "alert" : undefined}>
-        <span className="stage-band-title">Monitor and control</span>
+        <span className="stage-band-title">Monitor and control <HelpCircle label="Help: Stage gates" what="Moving to the next stage can ask your sponsor to sign off first. That sign-off is the stage gate, and the answer is recorded here." tip="Gates are optional. A project is never blocked waiting on one." /></span>
         <span className="stage-band-msg">{data.band.message}</span>
       </div>
 
