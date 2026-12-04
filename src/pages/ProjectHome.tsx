@@ -455,7 +455,7 @@ export default function ProjectHome() {
         {tab === "decisions" && <DecisionsTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "team" && <TeamTab projectId={id} isOwner={project?.is_owner ?? false} onSetupChange={(patch) => setProject((p) => (p ? { ...p, ...patch } : p))} />}
         {tab === "procurement" && <ProcurementTab projectId={id} projectName={project?.name || "Project"} />}
-        {tab === "comms" && <CommsPlanTab projectId={id} />}
+        {tab === "comms" && <CommsPlanTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "closure" && <ClosureTab projectId={id} />}
         {tab === "report" && <ReportTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "templates" && <TemplatesTab projectId={id} projectName={project?.name || "project"} />}
@@ -4637,8 +4637,7 @@ const CHANNEL_LABEL: Record<CommPlanItem["channel"], string> = {
   other: "Other",
 };
 
-function CommsPlanTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function CommsPlanTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [items, setItems] = useState<CommPlanItem[]>([]);
   const [audience, setAudience] = useState("");
   const [topic, setTopic] = useState("");
@@ -4646,15 +4645,22 @@ function CommsPlanTab({ projectId }: { projectId: string }) {
   const [channel, setChannel] = useState<CommPlanItem["channel"]>("email");
   const [owner, setOwner] = useState("");
   const [notes, setNotes] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editAudience, setEditAudience] = useState("");
-  const [editTopic, setEditTopic] = useState("");
-  const [editFrequency, setEditFrequency] = useState<CommPlanItem["frequency"]>("weekly");
-  const [editChannel, setEditChannel] = useState<CommPlanItem["channel"]>("email");
-  const [editOwner, setEditOwner] = useState("");
-  const [editNotes, setEditNotes] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | CommPlanItem["frequency"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState("");
+  const [editAudience, setEditAudience] = useState("");
+  const [editTopic, setEditTopic] = useState("");
+  const [editOwner, setEditOwner] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+
+  const [deleted, setDeleted] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
 
   async function load() {
     const { commPlanItems } = await api.listCommPlan(projectId);
@@ -4667,12 +4673,28 @@ function CommsPlanTab({ projectId }: { projectId: string }) {
     load();
   }, [projectId]);
 
+  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+        {fieldError && editor ? <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p> : null}
+      </div>
+    );
+  }
+
   async function addItem(e: React.FormEvent) {
     e.preventDefault();
     if (!audience.trim() || !topic.trim()) return;
     setError("");
     try {
-      await api.createCommPlanItem(projectId, audience.trim(), topic.trim(), frequency, channel, owner || undefined, notes || undefined);
+      const { commPlanItem } = await api.createCommPlanItem(projectId, audience.trim(), topic.trim(), frequency, channel, owner || undefined, notes || undefined);
       setAudience("");
       setTopic("");
       setFrequency("weekly");
@@ -4680,143 +4702,319 @@ function CommsPlanTab({ projectId }: { projectId: string }) {
       setOwner("");
       setNotes("");
       announce("Plan item added.");
-      load();
+      setSelId(commPlanItem.id);
+      setChip("all");
+      setQuery("");
+      await load();
     } catch (err: any) {
       setError(err.message || "Couldn't add that to the plan.");
     }
   }
 
-  function startEdit(item: CommPlanItem) {
-    setEditingId(item.id);
-    setEditAudience(item.audience);
-    setEditTopic(item.topic);
-    setEditFrequency(item.frequency);
-    setEditChannel(item.channel);
-    setEditOwner(item.owner_name || "");
-    setEditNotes(item.notes || "");
+  async function saveField(patch: Parameters<typeof api.updateCommPlanItem>[1]) {
+    if (!sel) return;
+    setFieldError("");
+    try {
+      await api.updateCommPlanItem(sel.id, patch);
+      setEditingField(null);
+      await load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
+    }
   }
 
-  async function saveEdit(id: string) {
-    if (!editAudience.trim() || !editTopic.trim()) return;
-    await api.updateCommPlanItem(id, {
-      audience: editAudience.trim(), topic: editTopic.trim(), frequency: editFrequency, channel: editChannel,
-      owner_name: editOwner || undefined, notes: editNotes || undefined,
-    } as any);
-    setEditingId(null);
-    load();
+  async function changeFrequency(value: CommPlanItem["frequency"]) {
+    if (!sel) return;
+    setFieldError("");
+    try {
+      await api.updateCommPlanItem(sel.id, { frequency: value });
+      await load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
+    }
   }
 
-  async function removeItem(id: string, label: string) {
-    if (!(await confirmDialog(`Remove "${label}" from the communications plan? You can restore it from Trash.`))) return;
-    await api.deleteCommPlanItem(id);
+  async function changeChannel(value: CommPlanItem["channel"]) {
+    if (!sel) return;
+    setFieldError("");
+    try {
+      await api.updateCommPlanItem(sel.id, { channel: value });
+      await load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
+    }
+  }
+
+  async function removeItem(item: CommPlanItem) {
+    await api.deleteCommPlanItem(item.id);
     announce("Deleted.");
-    load();
+    if (selId === item.id) setSelId(null);
+    window.clearTimeout(undoTimer.current);
+    setDeleted({ id: item.id, label: `${item.audience}: ${item.topic}` });
+    undoTimer.current = window.setTimeout(() => setDeleted(null), 10000);
+    await load();
   }
+
+  async function undoDelete() {
+    if (!deleted) return;
+    const d = deleted;
+    setDeleted(null);
+    window.clearTimeout(undoTimer.current);
+    await api.restoreCommPlanItem(d.id);
+    announce("Restored.");
+    await load();
+  }
+
+  const weeklyOrMore = items.filter((i) => i.frequency === "weekly" || i.frequency === "daily");
+  const ownerless = items.filter((i) => !i.owner_name);
+  const channelCounts = (Object.keys(CHANNEL_LABEL) as CommPlanItem["channel"][])
+    .map((c) => ({ channel: c, n: items.filter((i) => i.channel === c).length }))
+    .filter((c) => c.n > 0);
+
+  const q = query.trim().toLowerCase();
+  const visibleItems = items.filter((i) =>
+    (chip === "all" || i.frequency === chip) &&
+    (!q || i.audience.toLowerCase().includes(q) || i.topic.toLowerCase().includes(q) || (i.owner_name || "").toLowerCase().includes(q))
+  );
+  const sel = items.find((i) => i.id === selId) ?? visibleItems[0] ?? null;
+
+  const headline = `${items.length} audience${items.length === 1 ? "" : "s"}${weeklyOrMore.length > 0 ? `, ${weeklyOrMore.length} weekly or more` : ""}`;
+  const subParts: string[] = [];
+  for (const c of channelCounts) subParts.push(`${c.n} by ${CHANNEL_LABEL[c.channel].toLowerCase()}`);
+  if (ownerless.length > 0) subParts.push(`${ownerless.length} without an owner`);
+
+  const CHIPS: { id: "all" | CommPlanItem["frequency"]; label: string }[] = [
+    { id: "all", label: "All" },
+    ...(Object.entries(FREQUENCY_LABEL) as [CommPlanItem["frequency"], string][]).map(([id, label]) => ({ id, label })),
+  ];
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
     <div>
-      <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
-        Who needs what information, how often, and by what channel -- a reference plan rather than
-        a tracked workflow, so entries don't have a status; edit or remove one when the arrangement
-        changes.
-      </p>
-      <HowItWorks label="How the comms plan works" article="comms">
-        One row per audience. The plan carries no statuses on purpose: when the arrangement changes, edit the row, and when an audience stops mattering, remove it.
-      </HowItWorks>
-      <QuickAddForm
-        storageKey="comms-plan"
-        hasRows={items.length > 0}
-        startExpanded={false}
-        onSubmit={addItem}
-        quick={
-          <>
-            <label htmlFor="f-projecthome-3608" className="sr-only">Audience</label>
-            <input id="f-projecthome-3608" className="quick-add-title" aria-required="true" placeholder="Who needs it?" value={audience} onChange={(e) => setAudience(e.target.value)} />
-            <label htmlFor="f-projecthome-3610" className="sr-only">What they need</label>
-            <input id="f-projecthome-3610" className="quick-add-title" aria-required="true" placeholder="What do they need?" value={topic} onChange={(e) => setTopic(e.target.value)} />
-            <select aria-label="Frequency" value={frequency} onChange={(e) => setFrequency(e.target.value as CommPlanItem["frequency"])}>
-              {Object.entries(FREQUENCY_LABEL).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-            <button className="btn btn-primary">Add to plan</button>
-          </>
-        }
-        more={
-          <>
-            <div className="inline-form" style={{ marginBottom: 0 }}>
-              <select aria-label="Channel" value={channel} onChange={(e) => setChannel(e.target.value as CommPlanItem["channel"])}>
-                {Object.entries(CHANNEL_LABEL).map(([value, label]) => (
+      <section className="tk-panel">
+        <p className="tk-eyebrow">{projectName} · People · Communication plan</p>
+        <h1 className="tk-headline">{headline}</h1>
+        {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
+        <div style={{ marginBottom: 16 }}>
+          <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
+            Who needs what information, how often, and by what channel -- a reference plan rather than
+            a tracked workflow, so entries don't have a status; edit or remove one when the arrangement
+            changes.
+          </p>
+          <HowItWorks label="How the comms plan works" article="comms">
+            One row per audience. The plan carries no statuses on purpose: when the arrangement changes, edit the row, and when an audience stops mattering, remove it.
+          </HowItWorks>
+        </div>
+
+        <QuickAddForm
+          storageKey="comms-plan"
+          hasRows={items.length > 0}
+          startExpanded={false}
+          onSubmit={addItem}
+          quick={
+            <>
+              <label htmlFor="f-projecthome-3608" className="sr-only">Audience</label>
+              <input id="f-projecthome-3608" className="quick-add-title" aria-required="true" placeholder="Who needs it?" value={audience} onChange={(e) => setAudience(e.target.value)} />
+              <label htmlFor="f-projecthome-3610" className="sr-only">What they need</label>
+              <input id="f-projecthome-3610" className="quick-add-title" aria-required="true" placeholder="What do they need?" value={topic} onChange={(e) => setTopic(e.target.value)} />
+              <select aria-label="Frequency" value={frequency} onChange={(e) => setFrequency(e.target.value as CommPlanItem["frequency"])}>
+                {Object.entries(FREQUENCY_LABEL).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
               </select>
-              <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
-            </div>
-            <label htmlFor="f-projecthome-3612">Notes (optional)</label>
-            <textarea id="f-projecthome-3612" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
-          </>
-        }
-      />
-      {error && <p className="form-error">{error}</p>}
+              <button className="btn btn-primary">Add to plan</button>
+            </>
+          }
+          more={
+            <>
+              <div className="inline-form" style={{ marginBottom: 0 }}>
+                <select aria-label="Channel" value={channel} onChange={(e) => setChannel(e.target.value as CommPlanItem["channel"])}>
+                  {Object.entries(CHANNEL_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
+              </div>
+              <label htmlFor="f-projecthome-3612">Notes (optional)</label>
+              <textarea id="f-projecthome-3612" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
+            </>
+          }
+        />
+        {error && <p className="form-error">{error}</p>}
+      </section>
 
-      <StatCards>
-        <StatCard label="Audiences" value={String(items.length)} />
-        <StatCard label="Weekly or more" value={String(items.filter((i) => i.frequency === "weekly" || i.frequency === "daily").length)} sub="Hear from you weekly or daily" />
-      </StatCards>
       {items.length === 0 ? (
-        <TeachEmpty title="No communications plan yet" body="Add a row for who needs to hear what, and how often. A comms plan is a reference, not a workflow: one row per audience, with the channel and the rhythm." article="comms" />
+        <section className="tk-panel" aria-label="Communications plan">
+          <TeachEmpty title="No communications plan yet" body="Add a row for who needs to hear what, and how often. A comms plan is a reference, not a workflow: one row per audience, with the channel and the rhythm." article="comms" />
+        </section>
       ) : (
-        <ul className="rg-list" aria-label="Communications plan">
-          {items.map((item) => (
-            editingId === item.id ? (
-              <li key={item.id} className="rg-edit">
-                <div className="rg-edit-fields">
-                  <input aria-label="Audience" value={editAudience} onChange={(e) => setEditAudience(e.target.value)} />
-                  <input aria-label="Topic" value={editTopic} onChange={(e) => setEditTopic(e.target.value)} />
-                  <textarea aria-label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} rows={2} placeholder="Notes" />
-                  <select aria-label="Frequency" value={editFrequency} onChange={(e) => setEditFrequency(e.target.value as CommPlanItem["frequency"])}>
-                    {Object.entries(FREQUENCY_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                  <select aria-label="Channel" value={editChannel} onChange={(e) => setEditChannel(e.target.value as CommPlanItem["channel"])}>
-                    {Object.entries(CHANNEL_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                  <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
+        <>
+          <StatCards>
+            <StatCard label="Audiences" value={String(items.length)} />
+            <StatCard label="Weekly or more" value={String(weeklyOrMore.length)} sub="Hear from you weekly or daily" />
+          </StatCards>
+
+          <div className="tk-work">
+            <section className="tk-panel" aria-label="Communications plan">
+              <div className="tk-toolbar">
+                <input
+                  className="tk-search"
+                  type="search"
+                  placeholder="Search the plan"
+                  aria-label="Search the plan"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="tk-chips">
+                  {CHIPS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={chip === c.id ? "tk-chip on" : "tk-chip"}
+                      aria-pressed={chip === c.id}
+                      onClick={() => setChip(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
                 </div>
-                <div className="rg-edit-actions">
-                  <button className="btn btn-primary" type="button" onClick={() => saveEdit(item.id)}>Save</button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
+              </div>
+
+              {visibleItems.length === 0 ? (
+                <p className="tk-empty">
+                  Nothing matches that search and filter.{" "}
+                  <button type="button" className="tk-action" onClick={() => { setQuery(""); setChip("all"); }}>
+                    Clear the search and filters
+                  </button>
+                </p>
+              ) : (
+                <ul className="tk-list">
+                  {visibleItems.map((item) => (
+                    <li key={item.id} className={sel && sel.id === item.id ? "tk-row tk-row-selected" : "tk-row"}>
+                      <button type="button" className="tk-row-title" onClick={() => { setSelId(item.id); setEditingField(null); }}>
+                        {item.audience}
+                      </button>
+                      <span className="tk-row-meta">
+                        {[item.topic, CHANNEL_LABEL[item.channel], item.owner_name || "No owner", item.notes].filter(Boolean).join(" · ")}
+                      </span>
+                      <span className="pill pill-navy">{FREQUENCY_LABEL[item.frequency]}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="tk-foot">
+                <span>Showing {visibleItems.length} of {items.length}</span>
+              </div>
+            </section>
+
+            {sel && (
+              <section className="tk-panel tk-detail">
+                <p className="tk-eyebrow">Plan detail</p>
+                {editingField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Audience" value={editAudience} onChange={(e) => setEditAudience(e.target.value)} />
+                    <button type="button" className="btn btn-primary btn-small" onClick={() => { if (editAudience.trim()) saveField({ audience: editAudience.trim() }); }}>Save</button>
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    {fieldError && <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p>}
+                  </div>
+                ) : (
+                  <div className="tk-field-val" style={{ marginBottom: 4 }}>
+                    <h2 className="tk-detail-title">{sel.audience}</h2>
+                    <button type="button" className="tk-action" onClick={() => { setEditAudience(sel.audience); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                  </div>
+                )}
+
+                {fieldRow(
+                  "What they need",
+                  sel.topic,
+                  <button type="button" className="tk-action" onClick={() => { setEditTopic(sel.topic); setFieldError(""); setEditingField(editingField === "topic" ? null : "topic"); }}>Edit</button>,
+                  editingField === "topic" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Topic" value={editTopic} onChange={(e) => setEditTopic(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => { if (editTopic.trim()) saveField({ topic: editTopic.trim() }); }}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Frequency</span>
+                  <div className="tk-field-val">
+                    <select aria-label="Frequency" value={sel.frequency} onChange={(e) => changeFrequency(e.target.value as CommPlanItem["frequency"])}>
+                      {Object.entries(FREQUENCY_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </li>
-            ) : (
-              <RegisterRow
-                key={item.id}
-                title={item.audience}
-                meta={<>{item.topic} {"\u00b7"} {CHANNEL_LABEL[item.channel]} {"\u00b7"} {item.owner_name || "No owner"}{item.notes ? ` \u00b7 ${item.notes}` : ""}</>}
-                pill={<span className="pill pill-navy">{FREQUENCY_LABEL[item.frequency]}</span>}
-                actions={
-                  <>
-                    <button className="btn-link" type="button" onClick={() => startEdit(item)}>Edit</button>
-                    <RowActionsMenu
-                      label={`More actions for ${`${item.audience}: ${item.topic}`}`}
-                      items={[{ label: "Delete", danger: true, onSelect: () => removeItem(item.id, `${item.audience}: ${item.topic}`) }]}
-                    />
-                  </>
-                }
-              />
-            )
-          ))}
-        </ul>
+
+                <div className="tk-field">
+                  <span className="tk-field-lab">Channel</span>
+                  <div className="tk-field-val">
+                    <select aria-label="Channel" value={sel.channel} onChange={(e) => changeChannel(e.target.value as CommPlanItem["channel"])}>
+                      {Object.entries(CHANNEL_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditOwner(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}>{sel.owner_name ? "Edit" : "Add"}</button>,
+                  editingField === "owner" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ owner_name: editOwner.trim() || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Notes",
+                  sel.notes ? sel.notes : <span className="tk-notset">No notes</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditNotes(sel.notes || ""); setFieldError(""); setEditingField(editingField === "notes" ? null : "notes"); }}>{sel.notes ? "Edit" : "Add"}</button>,
+                  editingField === "notes" ? (
+                    <span className="tk-field-edit-block">
+                      <textarea aria-label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} rows={3} />
+                      <span style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                        <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ notes: editNotes.trim() || null })}>Save</button>
+                        <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeItem(sel)}>Remove from plan</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {deleted && (
+            <div className="tk-undo" role="status">
+              <span>“{deleted.label}” is in Trash.</span>
+              <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+              <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setDeleted(null); window.clearTimeout(undoTimer.current); }}>×</button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
 }
-
 const PROCUREMENT_CATEGORY_LABEL: Record<ProcurementItem["category"], string> = {
   vendor: "Vendor",
   contract: "Contract",

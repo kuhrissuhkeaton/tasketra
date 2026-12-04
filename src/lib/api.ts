@@ -1751,6 +1751,8 @@ export const api = {
       method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name }),
     }),
   deleteCommPlanItem: (id: string) => request<{ ok: true }>(`/communications?id=${id}`, { method: "DELETE" }),
+  restoreCommPlanItem: (id: string) =>
+    request<{ ok: true }>("/communications", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listCompliance: (projectId: string) => request<{ complianceItems: ComplianceItem[] }>(`/compliance?projectId=${projectId}`),
   createCompliance: (

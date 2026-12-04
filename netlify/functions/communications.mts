@@ -84,14 +84,23 @@ export default withSentry(async (req: Request) => {
       return json({ error: "Invalid channel." }, { status: 400 });
     }
 
+    // v198: owner_name and notes are set-or-clear by key presence (the
+    // Wave 2 M5 rule the other registers already follow): an absent key
+    // leaves the stored value alone, an explicit null clears it. Before
+    // this they were COALESCE-only, so once set they could never be
+    // cleared through the API. audience, topic, frequency and channel
+    // stay COALESCE -- required / enum fields, never cleared.
+    const hasOwner = "ownerName" in body;
+    const hasNotes = "notes" in body;
+
     const [commPlanItem] = await database.sql`
       UPDATE comm_plan_items SET
         audience = COALESCE(${body.audience ?? null}, audience),
         topic = COALESCE(${body.topic ?? null}, topic),
         frequency = COALESCE(${body.frequency ?? null}, frequency),
         channel = COALESCE(${body.channel ?? null}, channel),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
-        notes = COALESCE(${body.notes ?? null}, notes),
+        owner_name = CASE WHEN ${hasOwner} THEN ${body.ownerName ?? null} ELSE owner_name END,
+        notes = CASE WHEN ${hasNotes} THEN ${body.notes ?? null} ELSE notes END,
         updated_at = now()
       WHERE id = ${id}
       RETURNING id, audience, topic, frequency, channel, owner_name, notes, created_at, updated_at

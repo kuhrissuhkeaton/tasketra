@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v198",
+    date: "Dec 3, 2026",
+    title: "Communication plan, rebuilt",
+    body: "The Communication plan now works like the other registers: one row per audience in a list with search and frequency filters on the left, and the selected row in a panel on the right. Frequency and channel save the moment you pick them, and what they need, the owner and notes can each be changed or cleared in the panel — clearing works now, where before a value once set could never be removed. Removing a row offers a 10-second Undo.",
+  },
+  {
     version: "v197",
     date: "Dec 3, 2026",
     title: "Vendors, rebuilt",
