@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type CharterApproval } from "../lib/api";
 import { HowItWorks } from "./Layered";
+import { HelpCircle } from "./HelpCircle";
 import { fmtMoment } from "../lib/format";
 import {
   CHARTER_LIGHT_FIELDS, cleanCharter, isCharterComplete, objectiveLines, sameCharter,
@@ -284,7 +285,7 @@ export function CharterTab({
 
 
       <div className="settings-card charter-approval no-print">
-        <p className="settings-card-label">Approval</p>
+        <p className="settings-card-label">Approval <HelpCircle label="Help: Charter approval" what="Your sponsor's formal yes to the charter. They get a link and answer on it, no account needed." tip="Send it once the charter reads final. Their answer shows here and on the Overview." /></p>
         <p className="muted">Optional. Turns the charter into a Decision your sponsor can approve or ask to change, from a link. Nothing is blocked either way.</p>
         <p className="charter-approval-status">
           <span className={`charter-dot charter-dot-${approval?.status ?? "none"}`} />

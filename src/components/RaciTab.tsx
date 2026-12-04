@@ -3,6 +3,7 @@ import { breakable } from "../lib/breakable";
 import { Link } from "react-router-dom";
 import { api, type RaciData, type Task } from "../lib/api";
 import { useConfirm } from "./ConfirmDialog";
+import { HelpCircle } from "./HelpCircle";
 import {
   RACI_LEGEND, RACI_ROLE_LABEL, ROW_WARNING_TEXT, cellMap, nextRole, rolesForRow, rowWarnings, rowsNeedingAttention, rowHeadLabel, startsOtherTasks,
   type RaciRole,
@@ -106,7 +107,7 @@ export function RaciTab({ projectId }: { projectId: string }) {
 
       <ul className="raci-legend raci-legend-inline" aria-label="RACI legend">
         {RACI_LEGEND.map((l) => (
-          <li key={l.role}><span className={`raci-key raci-${l.role}`}>{l.role}</span> {l.text}</li>
+          <li key={l.role}><span className={`raci-key raci-${l.role}`}>{l.role}</span> {l.text}{l.role === "A" && <> <HelpCircle label="Help: Accountable" what="The one person who answers for the result of this row. Doing the work and answering for it can be two different people." tip="If two people seem accountable, pick the one who would sign off." /></>}</li>
         ))}
       </ul>
 

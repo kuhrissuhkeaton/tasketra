@@ -1467,7 +1467,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     );
   }
 
-  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+  function fieldRow(label: React.ReactNode, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
     return (
       <div className="tk-field">
         <div className="tk-field-lab">{label}</div>
@@ -1661,7 +1661,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               )}
 
               {fieldRow(
-                "Due date",
+                <>Due date <HelpCircle label="Help: Due dates" what="The date this task is due. It drives the Today page, the workload view, and overdue flags." tip="Leave it unset while the date is not real yet. A wrong date cries wolf." /></>,
                 sel.due_date ? fmtDayWithWeekday(sel.due_date.slice(0, 10)) : <span className="tk-notset">Not set</span>,
                 <>
                   <button type="button" className="tk-action" onClick={() => { setEditDue((sel.due_date || "").slice(0, 10)); setEditingField(editingField === "due" ? null : "due"); }}>{sel.due_date ? "Change" : "Set"}</button>

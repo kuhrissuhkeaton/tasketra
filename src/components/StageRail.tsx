@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ProjectStage, type StageData, type StageGate } from "../lib/api";
+import { HelpCircle } from "./HelpCircle";
 
 export const STAGES: { id: ProjectStage; label: string }[] = [
   { id: "initiate", label: "Initiate" },
@@ -185,7 +186,7 @@ export function StageRail({
   return (
     <section className="stage-rail" aria-label="Project stage">
       <div className="stage-rail-top">
-        <p className="stage-rail-label">Where this project is</p>
+        <p className="stage-rail-label">Where this project is <HelpCircle label="Help: Stage gates" what="Moving to the next stage can ask your sponsor to sign off first. That sign-off is the stage gate, and the answer is recorded here." tip="Gates are optional. A project is never blocked waiting on one." /></p>
         {isOwner && (
           <div className="stage-rail-actions" ref={menuRef}>
             <button type="button" className="btn btn-ghost" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen}>

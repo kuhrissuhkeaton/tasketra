@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v200",
+    date: "Dec 4, 2026",
+    title: "Help circles in the spots that need them",
+    body: "Small ? circles now sit beside five things that deserve a word of explanation: the baseline, the Accountable entry in the RACI legend, stage gates, charter approval, and task due dates. Tap one for a short explanation of what it is, plus one quick tip.",
+  },
+  {
     version: "v199",
     date: "Dec 3, 2026",
     title: "Meetings, rebuilt",

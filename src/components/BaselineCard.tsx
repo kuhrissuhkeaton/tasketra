@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type BaselineData } from "../lib/api";
 import { fmtDay, fmtMoment, fmtMoney } from "../lib/format";
 import { useConfirm } from "./ConfirmDialog";
+import { HelpCircle } from "./HelpCircle";
 
 const money = fmtMoney;
 
@@ -59,7 +60,7 @@ export function BaselineCard({ projectId, isOwner, showBudget }: { projectId: st
   return (
     <div className="settings-card baseline-card">
       <div className="baseline-head">
-        <p className="settings-card-label">Baseline</p>
+        <p className="settings-card-label">Baseline <HelpCircle label="Help: Baseline" what="A locked snapshot of the plan as agreed: task dates and the budget at that moment. Later changes are measured against it." tip="Lock it once the plan is agreed. Nothing is blocked before you do." /></p>
         <span className={baseline ? "pill pill-green" : "pill pill-gold"}>{baseline ? "Locked" : "Not locked"}</span>
       </div>
 
