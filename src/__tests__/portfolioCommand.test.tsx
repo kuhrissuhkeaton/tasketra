@@ -212,6 +212,53 @@ describe("Cross-project views (v164)", () => {
   });
 });
 
+describe("v202.1 portfolio collapse", () => {
+  function groupBtn(title: string) {
+    return [...container.querySelectorAll<HTMLButtonElement>(".layer-group-btn")]
+      .find((b) => b.querySelector(".layer-group-title")?.textContent === title);
+  }
+
+  it("Risks & Issues blocks fold under their headers, counts and badges showing", async () => {
+    await renderAt("/app/risks", "/app/risks", <PortfolioRisks />);
+    const risksBtn = groupBtn("Risks");
+    expect(risksBtn?.querySelector(".layer-group-count")?.textContent).toBe("3");
+    // r2 and r3 are both high exposure in the fixture.
+    expect(risksBtn?.querySelector(".layer-group-attn")?.textContent).toBe("2");
+    expect(groupBtn("Issues")?.querySelector(".layer-group-count")?.textContent).toBe("0");
+    expect(container.textContent).toContain("Launch date at risk");
+    await act(async () => { risksBtn?.click(); });
+    expect(container.textContent).not.toContain("Launch date at risk");
+    expect(window.localStorage.getItem("tasketra:layer:portfolio-risks")).toBe("0");
+  });
+
+  it("Decisions groups by project, oldest project first, overdue badged", async () => {
+    const fixture = portfolioFixture();
+    // d1 (Website relaunch) gets a needed-by date already past.
+    (fixture.openDecisions![1] as any).deadline = keyIn(-2);
+    // renderAt always re-mocks with a fresh fixture, so render by hand.
+    calls.listProjects.mockResolvedValue({ projects: PROJECTS });
+    calls.getPortfolio.mockResolvedValue(fixture);
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/app/decisions"]}>
+          <ConfirmProvider>
+            <Routes><Route path="/app/decisions" element={<PortfolioDecisions />} /></Routes>
+          </ConfirmProvider>
+        </MemoryRouter>
+      );
+    });
+    await flush();
+    await flush();
+    const titles = [...container.querySelectorAll(".layer-group-title")].map((h) => h.textContent);
+    expect(titles).toEqual(["Office move", "Website relaunch"]);
+    expect(groupBtn("Website relaunch")?.querySelector(".layer-group-attn")?.textContent).toBe("1");
+    expect(groupBtn("Office move")?.querySelector(".layer-group-attn")).toBeNull();
+    await act(async () => { groupBtn("Office move")?.click(); });
+    expect(container.textContent).not.toContain("Pick the venue");
+    expect(container.textContent).toContain("Approve the design budget");
+  });
+});
+
 describe("v164.1 hotfix", () => {
   function emptyPortfolioFixture(): PortfolioData {
     const base = portfolioFixture();

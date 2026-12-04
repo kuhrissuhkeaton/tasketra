@@ -38,6 +38,9 @@ export default function MyActivity() {
   // each day is a collapsible section -- Today open, earlier days
   // folded, the choice remembered per day (LayerGroup's store).
   const todayKey = todayKeyInZone();
+  // v202.1 (Kk's v202 gate): Yesterday stays open too -- it is the
+  // other day you are usually still working from.
+  const yesterdayKey = addDays(todayKey, -1);
   const dayGroups: { key: string; title: string; items: ActivityItem[] }[] = [];
   if (items) {
     for (const it of items) {
@@ -67,7 +70,7 @@ export default function MyActivity() {
         {items && items.length > 0 && (
           <div className="ui-narrow">
             {dayGroups.map((g) => (
-              <LayerGroup key={g.key} id={`activity-${g.key}`} title={g.title} count={g.items.length} defaultOpen={g.key === todayKey}>
+              <LayerGroup key={g.key} id={`activity-${g.key}`} title={g.title} count={g.items.length} defaultOpen={g.key === todayKey || g.key === yesterdayKey}>
                 <AlignedList label="Your recent activity">
                   {g.items.map((it) => (
                     <ListRow

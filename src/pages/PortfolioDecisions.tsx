@@ -6,6 +6,7 @@ import { ContentSheet } from "../components/ContentSheet";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { fmtDay } from "../lib/format";
 import { decisionWaitWords } from "../lib/decisionWait";
+import { LayerGroup } from "../components/Layered";
 
 // Decisions across every project (v164, Portfolio Command): the
 // cross-project view behind the top tab. It reads the portfolio payload's
@@ -56,6 +57,24 @@ export default function PortfolioDecisions() {
   const decisions = data?.openDecisions ?? [];
   const projectCount = new Set(decisions.map((d) => d.projectId)).size;
 
+  // v202.1 (collapse pattern, extended at Kk's v202 gate): the list
+  // groups by project -- fold a project away to scan the rest. The
+  // list arrives longest-wait first, so groups order by their oldest
+  // decision and cards keep that order inside each group. A project's
+  // header carries a red badge with its overdue count (needed-by date
+  // already passed). All groups start open.
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const decisionGroups: { projectId: string; projectName: string; items: PortfolioDecision[]; overdue: number }[] = [];
+  for (const d of decisions) {
+    let g = decisionGroups.find((x) => x.projectId === d.projectId);
+    if (!g) {
+      g = { projectId: d.projectId, projectName: d.projectName, items: [], overdue: 0 };
+      decisionGroups.push(g);
+    }
+    g.items.push(d);
+    if (d.deadline && d.deadline.slice(0, 10) < todayStr) g.overdue += 1;
+  }
+
   return (
     <div className="project-shell">
       <AppSidebar />
@@ -82,8 +101,10 @@ export default function PortfolioDecisions() {
           </p>
         )}
 
+        {decisionGroups.map((g) => (
+        <LayerGroup key={g.projectId} id={`portfolio-decisions-${g.projectId}`} title={g.projectName} count={g.items.length} attention={g.overdue}>
         <div className="decision-list">
-          {decisions.map((d) => (
+          {g.items.map((d) => (
             <div className="decision-card open" key={d.id}>
               <div className="decision-card-head">
                 <h4>{d.title}</h4>
@@ -116,6 +137,8 @@ export default function PortfolioDecisions() {
             </div>
           ))}
         </div>
+        </LayerGroup>
+        ))}
         </ContentSheet>
       </main>
     </div>

@@ -4,7 +4,8 @@ import { api, type PortfolioData, type PortfolioIssue, type PortfolioRisk } from
 import { AppSidebar } from "../components/AppSidebar";
 import { ContentSheet } from "../components/ContentSheet";
 import { useDocumentTitle } from "../lib/documentTitle";
-import { sortRisks, riskScore } from "../lib/riskExposure";
+import { sortRisks, riskScore, isHighExposureRisk } from "../lib/riskExposure";
+import { LayerGroup } from "../components/Layered";
 
 // Risks & Issues across every project (v164, Portfolio Command): the
 // cross-project view behind the top tab. It reads the portfolio payload's
@@ -70,7 +71,11 @@ export default function PortfolioRisks() {
 
         {data && !error && (
           <>
-            <h2 style={{ marginTop: 8 }}>Risks</h2>
+            {/* v202.1 (collapse pattern, extended at Kk's v202 gate):
+                the two blocks are LayerGroups -- fold one away to scan
+                the other; headers keep the count and the red
+                needs-attention badge either way. Both start open. */}
+            <LayerGroup id="portfolio-risks" title="Risks" count={risks.length} attention={risks.filter((r) => isHighExposureRisk(r)).length}>
             {risks.length === 0 ? (
               <p className="muted">
                 No open risks right now. Risks you log on a project show up here, biggest exposure first. <Link to="/app/projects">Open a project</Link> to log one.
@@ -89,8 +94,9 @@ export default function PortfolioRisks() {
                 ))}
               </div>
             )}
+            </LayerGroup>
 
-            <h2 style={{ marginTop: 28 }}>Issues</h2>
+            <LayerGroup id="portfolio-issues" title="Issues" count={issues.length} attention={issues.filter((i) => i.severity === "high" || i.severity === "critical").length}>
             {issues.length === 0 ? (
               <p className="muted">
                 No open issues right now. Issues you log on a project show up here, most severe first. <Link to="/app/projects">Open a project</Link> to log one.
@@ -109,6 +115,7 @@ export default function PortfolioRisks() {
                 ))}
               </div>
             )}
+            </LayerGroup>
           </>
         )}
         </ContentSheet>
