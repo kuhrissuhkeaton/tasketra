@@ -2232,6 +2232,11 @@ a.dash-list-title:hover { text-decoration: underline; }
 .hub-section-blurb { font-size: 13.5px; color: var(--slate); }
 .hub-section-chevron { color: var(--slate); font-size: 15px; padding-top: 5px; }
 .hub-section-body { margin-top: 16px; }
+/* v203.1: consecutive shelf sections in a door group were stacking
+   flush (their headings' top margin collapses away between siblings,
+   so the cards shared one border line). The gap lives on the
+   sections themselves, at the app's stack standard. */
+.hub-section + .hub-section { margin-top: var(--gap-stack); }
 .resource-grid ~ h2[id], h2[id] { scroll-margin-top: 16px; }
 
 /* Resource Hub: project flow guide (one stage open at a time) */

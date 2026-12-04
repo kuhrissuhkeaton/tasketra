@@ -130,3 +130,12 @@ describe("Resource hub, three doors (v166)", () => {
     expect(host.querySelector(".hub-doors")).toBeNull();
   });
 });
+
+describe("Learn shelf spacing (v203.1)", () => {
+  it("consecutive hub sections carry the stack gap on the sections themselves", async () => {
+    // @ts-ignore node types are not in the app tsconfig
+    const { readFileSync } = await import("node:fs");
+    const css: string = readFileSync("src/index.css", "utf8");
+    expect(css).toContain(".hub-section + .hub-section { margin-top: var(--gap-stack); }");
+  });
+});
