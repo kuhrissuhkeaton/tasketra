@@ -221,14 +221,52 @@ describe("v202.1 portfolio collapse", () => {
   it("Risks & Issues blocks fold under their headers, counts and badges showing", async () => {
     await renderAt("/app/risks", "/app/risks", <PortfolioRisks />);
     const risksBtn = groupBtn("Risks");
-    expect(risksBtn?.querySelector(".layer-group-count")?.textContent).toBe("3");
+    // v204: with the filter wired, the numbers are buttons beside the
+    // toggle, so they are queried on the header, not inside the button.
+    const risksHead = risksBtn?.closest(".layer-group-head");
+    expect(risksHead?.querySelector(".layer-group-count")?.textContent).toBe("3");
     // r2 and r3 are both high exposure in the fixture.
-    expect(risksBtn?.querySelector(".layer-group-attn")?.textContent).toBe("2");
-    expect(groupBtn("Issues")?.querySelector(".layer-group-count")?.textContent).toBe("0");
+    expect(risksHead?.querySelector(".layer-group-attn")?.textContent).toBe("2");
+    expect(groupBtn("Issues")?.closest(".layer-group-head")?.querySelector(".layer-group-count")?.textContent).toBe("0");
     expect(container.textContent).toContain("Launch date at risk");
     await act(async () => { risksBtn?.click(); });
     expect(container.textContent).not.toContain("Launch date at risk");
     expect(window.localStorage.getItem("tasketra:layer:portfolio-risks")).toBe("0");
+  });
+
+  it("Risks & Issues headers carry help circles explaining the grey and red numbers", async () => {
+    await renderAt("/app/risks", "/app/risks", <PortfolioRisks />);
+    const risksHelp = container.querySelector<HTMLButtonElement>('button[aria-label="Help: the numbers beside Risks"]');
+    const issuesHelp = container.querySelector<HTMLButtonElement>('button[aria-label="Help: the numbers beside Issues"]');
+    expect(risksHelp).not.toBeNull();
+    expect(issuesHelp).not.toBeNull();
+    // The circles sit beside the headers, never inside the toggle buttons.
+    expect(risksHelp!.closest(".layer-group-btn")).toBeNull();
+    await act(async () => {
+      risksHelp!.click();
+    });
+    const card = container.querySelector(".help-tip-card");
+    expect(card?.textContent).toContain("every open risk across your projects");
+    expect(card?.textContent).toContain("high exposure");
+  });
+
+  it("the red badge filters Risks to high exposure only; the grey count restores all", async () => {
+    await renderAt("/app/risks", "/app/risks", <PortfolioRisks />);
+    const section = groupBtn("Risks")!.closest("section")!;
+    const rows = () => [...section.querySelectorAll(".dash-list-row")];
+    expect(rows().length).toBe(3);
+    const badge = container.querySelector<HTMLButtonElement>('button[aria-label="Show only the 2 high-exposure risks"]')!;
+    expect(badge).not.toBeNull();
+    await act(async () => { badge.click(); });
+    expect(rows().length).toBe(2);
+    expect(section.textContent).not.toContain("Vendor slips");
+    expect(section.textContent).toContain("Launch date at risk");
+    expect(section.textContent).toContain("Showing only the high-exposure risks (2 of 3)");
+    expect(badge.getAttribute("aria-pressed")).toBe("true");
+    const count = container.querySelector<HTMLButtonElement>('button[aria-label="Show all 3 open risks"]')!;
+    await act(async () => { count.click(); });
+    expect(rows().length).toBe(3);
+    expect(section.textContent).toContain("Vendor slips");
   });
 
   it("Decisions groups by project, oldest project first, overdue badged", async () => {

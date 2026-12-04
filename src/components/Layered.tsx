@@ -10,6 +10,7 @@
 // collapsed on the next visit.
 
 import { useId, useState } from "react";
+import { HelpCircle } from "./HelpCircle";
 import { Link } from "react-router-dom";
 
 export function StatCards({ children }: { children: React.ReactNode }) {
@@ -87,6 +88,8 @@ export function LayerGroup({
   title,
   count,
   attention,
+  help,
+  filter,
   defaultOpen = true,
   children,
 }: {
@@ -96,6 +99,22 @@ export function LayerGroup({
   /** v202 (collapse pattern, Wren Dec 3): a collapsed-or-not header
    *  still reports what needs attention as a red badge, capped 9+. */
   attention?: number;
+  /** v204: an optional help circle beside the header, for headers whose
+   *  count + red badge pair needs a word of explanation. Rendered as a
+   *  sibling of the toggle button, never inside it. */
+  help?: { label: string; what: string; tip: string };
+  /** v204: when present, the grey count and the red badge become
+   *  buttons -- the count shows everything, the badge shows only the
+   *  needs-attention rows. They render as siblings of the toggle
+   *  button (buttons cannot nest), and clicking one opens the group
+   *  if it was folded. */
+  filter?: {
+    mode: "all" | "attention";
+    onShowAll: () => void;
+    onShowAttention: () => void;
+    allLabel: string;
+    attentionLabel: string;
+  };
   defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
@@ -117,11 +136,40 @@ export function LayerGroup({
             ▸
           </span>
           <span className="layer-group-title">{title}</span>
-          {typeof count === "number" && <span className="layer-group-count">{count}</span>}
-          {typeof attention === "number" && attention > 0 && (
+          {!filter && typeof count === "number" && <span className="layer-group-count">{count}</span>}
+          {!filter && typeof attention === "number" && attention > 0 && (
             <span className="layer-group-attn">{badgeCount(attention)}</span>
           )}
         </button>
+        {filter && typeof count === "number" && (
+          <button
+            type="button"
+            className={`layer-group-count layer-group-num-btn${filter.mode === "all" ? " is-active" : ""}`}
+            aria-pressed={filter.mode === "all"}
+            aria-label={filter.allLabel}
+            onClick={() => {
+              if (!open) toggle();
+              filter.onShowAll();
+            }}
+          >
+            {count}
+          </button>
+        )}
+        {filter && typeof attention === "number" && attention > 0 && (
+          <button
+            type="button"
+            className={`layer-group-attn layer-group-num-btn${filter.mode === "attention" ? " is-active" : ""}`}
+            aria-pressed={filter.mode === "attention"}
+            aria-label={filter.attentionLabel}
+            onClick={() => {
+              if (!open) toggle();
+              filter.onShowAttention();
+            }}
+          >
+            {badgeCount(attention)}
+          </button>
+        )}
+        {help && <HelpCircle label={help.label} what={help.what} tip={help.tip} />}
       </h3>
       <div id={panelId} className="layer-group-body" hidden={!open}>
         {open ? children : null}
