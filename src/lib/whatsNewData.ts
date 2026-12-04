@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v197",
+    date: "Dec 3, 2026",
+    title: "Vendors, rebuilt",
+    body: "The Vendors tab now works like the other registers: your vendors, contracts and purchase orders in one list with search and status filters on the left, and the selected vendor in a panel on the right. Status and type save the moment you pick them, and owner, role, category, cost, dates and description can each be changed or cleared in the panel — clearing works now, where before a value once set could never be removed. The board view is still there with drag-and-drop, and deleting a vendor offers a 10-second Undo.",
+  },
+  {
     version: "v196",
     date: "Dec 3, 2026",
     title: "Goals (OKRs), rebuilt",

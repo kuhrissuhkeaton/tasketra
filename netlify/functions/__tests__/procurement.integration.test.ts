@@ -197,6 +197,41 @@ describe("procurement", () => {
     });
   });
 
+  describe("PATCH /api/procurement", () => {
+    // v197: the nullable fields are set-or-clear by key presence -- an
+    // explicit null clears, an absent key keeps the stored value. Before
+    // v197 they were COALESCE-only and could never be cleared.
+    it("clears description, owner, role, cost and dates on explicit null, and keeps them when the keys are absent", async () => {
+      const owner = await createTestUser("p-clear@example.com");
+      const project = await createTestProject(owner.id);
+      const create = await procurementHandler(
+        asUser(owner, { method: "POST", url: "https://tasketra.com/api/procurement", body: { projectId: project.id, vendorName: "Acme", description: "Tooling", ownerName: "Karissa", role: "Subcontractor", cost: 500, startDate: "2026-10-01", endDate: "2027-01-01" } })
+      );
+      const { procurementItem } = await jsonBody<{ procurementItem: any }>(create);
+
+      const keep = await procurementHandler(
+        asUser(owner, { method: "PATCH", url: "https://tasketra.com/api/procurement", body: { id: procurementItem.id, status: "active" } })
+      );
+      const kept = await jsonBody<{ procurementItem: any }>(keep);
+      expect(kept.procurementItem.description).toBe("Tooling");
+      expect(kept.procurementItem.owner_name).toBe("Karissa");
+      expect(Number(kept.procurementItem.cost)).toBe(500);
+      expect(kept.procurementItem.start_date).toBeTruthy();
+
+      const clear = await procurementHandler(
+        asUser(owner, { method: "PATCH", url: "https://tasketra.com/api/procurement", body: { id: procurementItem.id, description: null, ownerName: null, role: null, cost: null, startDate: null, endDate: null } })
+      );
+      expect(clear.status).toBe(200);
+      const cleared = await jsonBody<{ procurementItem: any }>(clear);
+      expect(cleared.procurementItem.description).toBeNull();
+      expect(cleared.procurementItem.owner_name).toBeNull();
+      expect(cleared.procurementItem.role).toBeNull();
+      expect(cleared.procurementItem.cost).toBeNull();
+      expect(cleared.procurementItem.start_date).toBeNull();
+      expect(cleared.procurementItem.end_date).toBeNull();
+    });
+  });
+
   describe("DELETE /api/procurement", () => {
     it("blocks a stranger from deleting an item", async () => {
       const owner = await createTestUser("p-delowner@example.com");

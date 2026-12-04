@@ -98,8 +98,23 @@ export default withSentry(async (req: Request) => {
     if (body.category && !VALID_CATEGORIES.includes(body.category)) {
       return json({ error: "Invalid category." }, { status: 400 });
     }
+    // v197: the nullable fields are set-or-clear by key presence (the
+    // Wave 2 M5 rule the other registers already follow): an absent key
+    // leaves the stored value alone, an explicit null clears it. Before
+    // this, description, owner, vendor category/subcategory, role, cost
+    // and the dates were COALESCE-only, so once set they could never be
+    // cleared through the API. vendor_name, category and status stay
+    // COALESCE -- they are required / enum fields, never cleared.
+    const hasDescription = "description" in body;
+    const hasOwner = "ownerName" in body;
+    const hasVendorCategory = "vendorCategory" in body;
+    const hasVendorSubcategory = "vendorSubcategory" in body;
+    const hasRole = "role" in body;
+    const hasCost = "cost" in body;
+    const hasStartDate = "startDate" in body;
+    const hasEndDate = "endDate" in body;
     let cost: number | null = null;
-    if (body.cost !== undefined && body.cost !== null && body.cost !== "") {
+    if (hasCost && body.cost !== null && body.cost !== "") {
       cost = Number(body.cost);
       if (!Number.isFinite(cost)) return json({ error: "Cost must be a number." }, { status: 400 });
     }
@@ -107,16 +122,16 @@ export default withSentry(async (req: Request) => {
     const [procurementItem] = await database.sql`
       UPDATE procurement_items SET
         vendor_name = COALESCE(${body.vendorName ?? null}, vendor_name),
-        description = COALESCE(${body.description ?? null}, description),
+        description = CASE WHEN ${hasDescription} THEN ${body.description ?? null} ELSE description END,
         category = COALESCE(${body.category ?? null}, category),
-        owner_name = COALESCE(${body.ownerName ?? null}, owner_name),
-        vendor_category = COALESCE(${body.vendorCategory ?? null}, vendor_category),
-        vendor_subcategory = COALESCE(${body.vendorSubcategory ?? null}, vendor_subcategory),
-        role = COALESCE(${body.role ?? null}, role),
+        owner_name = CASE WHEN ${hasOwner} THEN ${body.ownerName ?? null} ELSE owner_name END,
+        vendor_category = CASE WHEN ${hasVendorCategory} THEN ${body.vendorCategory ?? null} ELSE vendor_category END,
+        vendor_subcategory = CASE WHEN ${hasVendorSubcategory} THEN ${body.vendorSubcategory ?? null} ELSE vendor_subcategory END,
+        role = CASE WHEN ${hasRole} THEN ${body.role ?? null} ELSE role END,
         status = COALESCE(${body.status ?? null}, status),
-        cost = COALESCE(${cost}, cost),
-        start_date = COALESCE(${body.startDate ?? null}, start_date),
-        end_date = COALESCE(${body.endDate ?? null}, end_date),
+        cost = CASE WHEN ${hasCost} THEN ${cost} ELSE cost END,
+        start_date = CASE WHEN ${hasStartDate} THEN ${body.startDate ?? null} ELSE start_date END,
+        end_date = CASE WHEN ${hasEndDate} THEN ${body.endDate ?? null} ELSE end_date END,
         closed_at = CASE WHEN ${body.status ?? null} IN ('completed','cancelled') THEN now() ELSE closed_at END,
         updated_at = now()
       WHERE id = ${id}

@@ -1735,6 +1735,8 @@ export const api = {
       }),
     }),
   deleteProcurement: (id: string) => request<{ ok: true }>(`/procurement?id=${id}`, { method: "DELETE" }),
+  restoreProcurement: (id: string) =>
+    request<{ ok: true }>("/procurement", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listCommPlan: (projectId: string) => request<{ commPlanItems: CommPlanItem[] }>(`/communications?projectId=${projectId}`),
   createCommPlanItem: (

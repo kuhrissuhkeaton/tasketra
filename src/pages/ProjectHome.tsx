@@ -454,7 +454,7 @@ export default function ProjectHome() {
         {tab === "raci" && <RaciTab projectId={id} />}
         {tab === "decisions" && <DecisionsTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "team" && <TeamTab projectId={id} isOwner={project?.is_owner ?? false} onSetupChange={(patch) => setProject((p) => (p ? { ...p, ...patch } : p))} />}
-        {tab === "procurement" && <ProcurementTab projectId={id} />}
+        {tab === "procurement" && <ProcurementTab projectId={id} projectName={project?.name || "Project"} />}
         {tab === "comms" && <CommsPlanTab projectId={id} />}
         {tab === "closure" && <ClosureTab projectId={id} />}
         {tab === "report" && <ReportTab projectId={id} projectName={project?.name || "Project"} />}
@@ -4831,8 +4831,7 @@ const PROCUREMENT_STATUS_LABEL: Record<ProcurementItem["status"], string> = {
   cancelled: "Cancelled",
 };
 
-function ProcurementTab({ projectId }: { projectId: string }) {
-  const confirmDialog = useConfirm();
+function ProcurementTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const [items, setItems] = useState<ProcurementItem[]>([]);
   const [vendorName, setVendorName] = useState("");
   const [description, setDescription] = useState("");
@@ -4847,10 +4846,17 @@ function ProcurementTab({ projectId }: { projectId: string }) {
   const [endDate, setEndDate] = useState("");
   const [view, setView] = useState<"list" | "board">("list");
   const [dragOverStatus, setDragOverStatus] = useState<ProcurementItem["status"] | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<"all" | ProcurementItem["status"]>("all");
+  const [selId, setSelId] = useState<string | null>(null);
+
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState("");
   const [editVendorName, setEditVendorName] = useState("");
   const [editDescription, setEditDescription] = useState("");
-  const [editCategory, setEditCategory] = useState<ProcurementItem["category"]>("vendor");
   const [editOwner, setEditOwner] = useState("");
   const [editVendorCategory, setEditVendorCategory] = useState("");
   const [editVendorSubcategory, setEditVendorSubcategory] = useState("");
@@ -4858,8 +4864,11 @@ function ProcurementTab({ projectId }: { projectId: string }) {
   const [editCost, setEditCost] = useState("");
   const [editStartDate, setEditStartDate] = useState("");
   const [editEndDate, setEditEndDate] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [statusEditing, setStatusEditing] = useState(false);
+  const [categoryEditing, setCategoryEditing] = useState(false);
+
+  const [deleted, setDeleted] = useState<{ id: string; label: string } | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
 
   async function load() {
     const { procurementItems } = await api.listProcurement(projectId);
@@ -4872,12 +4881,28 @@ function ProcurementTab({ projectId }: { projectId: string }) {
     load();
   }, [projectId]);
 
+  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+
+  function fieldRow(label: string, value: React.ReactNode, actions: React.ReactNode, editor: React.ReactNode) {
+    return (
+      <div className="tk-field">
+        <div className="tk-field-lab">{label}</div>
+        <div className="tk-field-val">
+          <span className="tk-field-value">{value}</span>
+          {actions}
+        </div>
+        {editor}
+        {fieldError && editor ? <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p> : null}
+      </div>
+    );
+  }
+
   async function addItem(e: React.FormEvent) {
     e.preventDefault();
     if (!vendorName.trim()) return;
     setError("");
     try {
-      await api.createProcurement(
+      const { procurementItem } = await api.createProcurement(
         projectId, vendorName.trim(), description || undefined, category, owner || undefined,
         newStatus, cost.trim() ? Number(cost) : null, startDate || undefined, endDate || undefined,
         vendorCategory || undefined, vendorSubcategory || undefined, role || undefined,
@@ -4894,13 +4919,30 @@ function ProcurementTab({ projectId }: { projectId: string }) {
       setStartDate("");
       setEndDate("");
       announce("Vendor added.");
-      load();
+      setSelId(procurementItem.id);
+      setChip("all");
+      setQuery("");
+      await load();
     } catch (err: any) {
       setError(err.message || "Couldn't log that vendor.");
     }
   }
 
-  async function setStatus(id: string, status: ProcurementItem["status"]) {
+  async function saveField(patch: Parameters<typeof api.updateProcurement>[1]) {
+    if (!sel) return;
+    setFieldError("");
+    try {
+      await api.updateProcurement(sel.id, patch);
+      setEditingField(null);
+      setStatusEditing(false);
+      setCategoryEditing(false);
+      await load();
+    } catch (err: any) {
+      setFieldError(err.message || "Couldn't save that change.");
+    }
+  }
+
+  async function changeStatus(id: string, status: ProcurementItem["status"]) {
     await api.updateProcurement(id, { status });
     load();
   }
@@ -4909,249 +4951,433 @@ function ProcurementTab({ projectId }: { projectId: string }) {
     e.preventDefault();
     setDragOverStatus(null);
     const itemId = e.dataTransfer.getData("text/plain");
-    if (itemId) setStatus(itemId, status);
+    if (itemId) changeStatus(itemId, status);
   }
 
-  function startEdit(p: ProcurementItem) {
-    setEditingId(p.id);
-    setEditVendorName(p.vendor_name);
-    setEditDescription(p.description || "");
-    setEditCategory(p.category);
-    setEditOwner(p.owner_name || "");
-    setEditVendorCategory(p.vendor_category || "");
-    setEditVendorSubcategory(p.vendor_subcategory || "");
-    setEditRole(p.role || "");
-    setEditCost(p.cost === null ? "" : String(p.cost));
-    setEditStartDate(p.start_date ? p.start_date.slice(0, 10) : "");
-    setEditEndDate(p.end_date ? p.end_date.slice(0, 10) : "");
-  }
-
-  async function saveEdit(id: string) {
-    if (!editVendorName.trim()) return;
-    await api.updateProcurement(id, {
-      vendor_name: editVendorName.trim(),
-      description: editDescription || undefined,
-      category: editCategory,
-      owner_name: editOwner || undefined,
-      vendor_category: editVendorCategory || undefined,
-      vendor_subcategory: editVendorSubcategory || undefined,
-      role: editRole || undefined,
-      cost: editCost.trim() ? Number(editCost) : null,
-      start_date: editStartDate || undefined,
-      end_date: editEndDate || undefined,
-    } as any);
-    setEditingId(null);
-    load();
-  }
-
-  async function removeItem(id: string, label: string) {
-    if (!(await confirmDialog(`Delete "${label}"? You can restore it from Trash.`))) return;
-    await api.deleteProcurement(id);
+  async function removeItem(p: ProcurementItem) {
+    await api.deleteProcurement(p.id);
     announce("Deleted.");
-    load();
+    if (selId === p.id) setSelId(null);
+    window.clearTimeout(undoTimer.current);
+    setDeleted({ id: p.id, label: p.vendor_name });
+    undoTimer.current = window.setTimeout(() => setDeleted(null), 10000);
+    await load();
   }
+
+  async function undoDelete() {
+    if (!deleted) return;
+    const d = deleted;
+    setDeleted(null);
+    window.clearTimeout(undoTimer.current);
+    await api.restoreProcurement(d.id);
+    announce("Restored.");
+    await load();
+  }
+
+  const openItems = items.filter((p) => p.status === "active" || p.status === "in_progress" || p.status === "requested");
+  const activeItems = items.filter((p) => p.status === "active");
+  const finishedItems = items.filter((p) => p.status === "completed" || p.status === "cancelled");
+  const requestedItems = items.filter((p) => p.status === "requested");
+  const sourcingItems = items.filter((p) => p.status === "in_progress");
+  const costedItems = items.filter((p) => p.status !== "cancelled" && p.cost !== null);
+  const totalCost = costedItems.reduce((t, p) => t + Number(p.cost || 0), 0);
+
+  const q = query.trim().toLowerCase();
+  const visibleItems = items.filter((p) =>
+    (chip === "all" || p.status === chip) &&
+    (!q || p.vendor_name.toLowerCase().includes(q) || (p.description || "").toLowerCase().includes(q) || (p.owner_name || "").toLowerCase().includes(q))
+  );
+  const sel = items.find((p) => p.id === selId) ?? visibleItems[0] ?? null;
+
+  const headline = `${items.length} vendor${items.length === 1 ? "" : "s"}${openItems.length > 0 ? `, ${openItems.length} open` : items.length > 0 ? ", all finished" : ""}`;
+  const subParts: string[] = [];
+  if (requestedItems.length > 0) subParts.push(`${requestedItems.length} requested`);
+  if (sourcingItems.length > 0) subParts.push(`${sourcingItems.length} sourcing`);
+  if (activeItems.length > 0) subParts.push(`${activeItems.length} active`);
+  if (finishedItems.length > 0) subParts.push(`${finishedItems.length} finished`);
+  if (costedItems.length > 0) subParts.push(`${fmtMoney(totalCost)} in vendor costs`);
+
+  const STATUS_PILL: Record<ProcurementItem["status"], string> = {
+    requested: "pill pill-gold",
+    in_progress: "pill pill-navy",
+    active: "pill pill-green",
+    completed: "pill pill-neutral",
+    cancelled: "pill pill-red",
+  };
+
+  const CHIPS: { id: "all" | ProcurementItem["status"]; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "requested", label: "Requested" },
+    { id: "in_progress", label: "Sourcing" },
+    { id: "active", label: "Active" },
+    { id: "completed", label: "Completed" },
+    { id: "cancelled", label: "Cancelled" },
+  ];
 
   if (loading) return <div className="skel-loading-block"><div className="skel skel-text" style={{ width: "45%" }} /><div className="skel skel-text" style={{ width: "80%" }} /><div className="skel skel-text" style={{ width: "60%", marginBottom: 0 }} /></div>;
 
   return (
     <div>
-      <p className="muted" style={{ marginBottom: 16, maxWidth: 640 }}>
-        Who you're buying from or contracting with, what it costs, and where it stands -- tracked
-        the same way as the rest of RAID, since "do we have an agreement with this vendor" is a
-        different question from "is this task done."
-      </p>
-      <HowItWorks label="How vendors work" article="vendors">
-        Log a vendor when sourcing starts, not when the contract signs. The requested and in-progress states are where the delays live, and a register that only shows signed contracts hides exactly that part.
-      </HowItWorks>
-      <QuickAddForm
-        storageKey="vendors"
-        hasRows={items.length > 0}
-        startExpanded={false}
-        onSubmit={addItem}
-        quick={
-          <>
-            <label htmlFor="f-projecthome-3832" className="sr-only">Vendor or contract</label>
-            <input id="f-projecthome-3832" className="quick-add-title" aria-required="true" placeholder="Who are you buying from, or what's the agreement?" value={vendorName} onChange={(e) => setVendorName(e.target.value)} />
-            <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value as ProcurementItem["category"])}>
-              {Object.entries(PROCUREMENT_CATEGORY_LABEL).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-            <input className="quick-add-num" aria-label="Cost (optional)" type="number" step="0.01" placeholder="Cost (optional)" value={cost} onChange={(e) => setCost(e.target.value)} />
-            <button className="btn btn-primary">Log vendor</button>
-          </>
-        }
-        more={
-          <>
-            <label htmlFor="f-projecthome-3834">Description (optional)</label>
-            <textarea id="f-projecthome-3834" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
-            <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-              <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
-              <select value={newStatus} onChange={(e) => setNewStatus(e.target.value as ProcurementItem["status"])} title="Status" aria-label="Status">
-                {Object.entries(PROCUREMENT_STATUS_LABEL).map(([value, label]) => (
+      <section className="tk-panel">
+        <p className="tk-eyebrow">{projectName} · People · Vendors</p>
+        <h1 className="tk-headline">{headline}</h1>
+        {subParts.length > 0 && <p className="tk-sub">{subParts.join(" · ")}</p>}
+        <div style={{ marginBottom: 16 }}>
+          <p className="muted" style={{ margin: "0 0 6px", maxWidth: 640 }}>
+            Who you're buying from or contracting with, what it costs, and where it stands -- tracked
+            the same way as the rest of RAID, since "do we have an agreement with this vendor" is a
+            different question from "is this task done."
+          </p>
+          <HowItWorks label="How vendors work" article="vendors">
+            Log a vendor when sourcing starts, not when the contract signs. The requested and in-progress states are where the delays live, and a register that only shows signed contracts hides exactly that part.
+          </HowItWorks>
+        </div>
+
+        <QuickAddForm
+          storageKey="vendors"
+          hasRows={items.length > 0}
+          startExpanded={false}
+          onSubmit={addItem}
+          quick={
+            <>
+              <label htmlFor="f-projecthome-3832" className="sr-only">Vendor or contract</label>
+              <input id="f-projecthome-3832" className="quick-add-title" aria-required="true" placeholder="Who are you buying from, or what's the agreement?" value={vendorName} onChange={(e) => setVendorName(e.target.value)} />
+              <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value as ProcurementItem["category"])}>
+                {Object.entries(PROCUREMENT_CATEGORY_LABEL).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
               </select>
-            </div>
-            <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-              <input aria-label="Role (optional), e.g. Vendor for, Subcontractor to" placeholder="Role (optional), e.g. Vendor for, Subcontractor to" value={role} onChange={(e) => setRole(e.target.value)} />
-              <input aria-label="Category (optional), e.g. Software, Catering" placeholder="Category (optional), e.g. Software, Catering" value={vendorCategory} onChange={(e) => setVendorCategory(e.target.value)} />
-              <input aria-label="Sub-category (optional)" placeholder="Sub-category (optional)" value={vendorSubcategory} onChange={(e) => setVendorSubcategory(e.target.value)} />
-            </div>
-            <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
-              <span className="datefield">
-                <span className="datefield-label" aria-hidden="true">Start</span>
-                <DateField title="Start date (optional)" ariaLabel="Start date (optional)" value={startDate} onChange={setStartDate} />
-              </span>
-              <span className="datefield">
-                <span className="datefield-label" aria-hidden="true">End</span>
-                <DateField title="End date (optional)" ariaLabel="End date (optional)" value={endDate} onChange={setEndDate} />
-              </span>
-            </div>
-          </>
-        }
-      />
-      {error && <p className="form-error">{error}</p>}
-
-      <div className="view-toggle">
-        <button
-          className={view === "list" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("list")}
-        >
-          List
-        </button>
-        <button
-          className={view === "board" ? "btn btn-primary" : "btn btn-ghost"}
-          type="button"
-          onClick={() => setView("board")}
-        >
-          Board
-        </button>
-      </div>
-
-      {view === "board" ? (
-        <div className="kanban-board">
-          {(Object.keys(PROCUREMENT_STATUS_LABEL) as ProcurementItem["status"][]).map((status) => (
-            <div
-              key={status}
-              className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
-              onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
-              onDragLeave={() => setDragOverStatus(null)}
-              onDrop={(e) => onDropOnColumn(e, status)}
-            >
-              <div className="kanban-column-head">
-                {PROCUREMENT_STATUS_LABEL[status]}
-                <span className="kanban-column-count">{items.filter((p) => p.status === status).length}</span>
+              <input className="quick-add-num" aria-label="Cost (optional)" type="number" step="0.01" placeholder="Cost (optional)" value={cost} onChange={(e) => setCost(e.target.value)} />
+              <button className="btn btn-primary">Log vendor</button>
+            </>
+          }
+          more={
+            <>
+              <label htmlFor="f-projecthome-3834">Description (optional)</label>
+              <textarea id="f-projecthome-3834" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
+              <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
+                <input aria-label="Owner (optional)" placeholder="Owner (optional)" value={owner} onChange={(e) => setOwner(e.target.value)} />
+                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value as ProcurementItem["status"])} title="Status" aria-label="Status">
+                  {Object.entries(PROCUREMENT_STATUS_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
               </div>
-              {items.filter((p) => p.status === status).map((p) => (
-                <div
-                  key={p.id}
-                  className="kanban-card"
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", p.id)}
-                >
-                  <span className="pill pill-navy" style={{ marginBottom: 6, display: "inline-block" }}>
-                    {PROCUREMENT_CATEGORY_LABEL[p.category]}
-                  </span>
-                  <div>{p.vendor_name}</div>
-                  <div className="muted">{p.owner_name || "unassigned"}{p.cost !== null ? ` -- ${fmtMoney(p.cost)}` : ""}</div>
-                  {p.role && <div className="muted">{p.role}</div>}
-                </div>
-              ))}
-              {items.filter((p) => p.status === status).length === 0 && (
-                <div className="muted kanban-empty">Drop vendors here</div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-      <>
-      <StatCards>
-        <StatCard label="Open" value={String(items.filter((p) => p.status === "active" || p.status === "in_progress" || p.status === "requested").length)} />
-        <StatCard label="Active" value={String(items.filter((p) => p.status === "active").length)} />
-        <StatCard label="Finished" value={String(items.filter((p) => p.status === "completed" || p.status === "cancelled").length)} />
-      </StatCards>
+              <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
+                <input aria-label="Role (optional), e.g. Vendor for, Subcontractor to" placeholder="Role (optional), e.g. Vendor for, Subcontractor to" value={role} onChange={(e) => setRole(e.target.value)} />
+                <input aria-label="Category (optional), e.g. Software, Catering" placeholder="Category (optional), e.g. Software, Catering" value={vendorCategory} onChange={(e) => setVendorCategory(e.target.value)} />
+                <input aria-label="Sub-category (optional)" placeholder="Sub-category (optional)" value={vendorSubcategory} onChange={(e) => setVendorSubcategory(e.target.value)} />
+              </div>
+              <div className="inline-form" style={{ marginTop: 8, marginBottom: 0 }}>
+                <span className="datefield">
+                  <span className="datefield-label" aria-hidden="true">Start</span>
+                  <DateField title="Start date (optional)" ariaLabel="Start date (optional)" value={startDate} onChange={setStartDate} />
+                </span>
+                <span className="datefield">
+                  <span className="datefield-label" aria-hidden="true">End</span>
+                  <DateField title="End date (optional)" ariaLabel="End date (optional)" value={endDate} onChange={setEndDate} />
+                </span>
+              </div>
+            </>
+          }
+        />
+        {error && <p className="form-error">{error}</p>}
+      </section>
+
       {items.length === 0 ? (
-        <TeachEmpty title="No vendors or contracts logged yet" body="Add one above when you are sourcing or have an agreement in place. Vendors are tracked separately from tasks because having an agreement and finishing the work are different questions." article="vendors" />
+        <section className="tk-panel" aria-label="Vendors">
+          <TeachEmpty title="No vendors or contracts logged yet" body="Add one above when you are sourcing or have an agreement in place. Vendors are tracked separately from tasks because having an agreement and finishing the work are different questions." article="vendors" />
+        </section>
       ) : (
-        <ul className="rg-list" aria-label="Vendors">
-          {items.map((p) => (
-            editingId === p.id ? (
-              <li key={p.id} className="rg-edit">
-                <div className="rg-edit-fields">
-                  <input aria-label="Vendor name" value={editVendorName} onChange={(e) => setEditVendorName(e.target.value)} />
-                  <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={2} placeholder="Description" />
-                  <select aria-label="Category" value={editCategory} onChange={(e) => setEditCategory(e.target.value as ProcurementItem["category"])}>
-                    {Object.entries(PROCUREMENT_CATEGORY_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                  <input aria-label="Role" value={editRole} onChange={(e) => setEditRole(e.target.value)} placeholder="Role" />
-                  <input aria-label="Category" value={editVendorCategory} onChange={(e) => setEditVendorCategory(e.target.value)} placeholder="Category" />
-                  <input aria-label="Sub-category" value={editVendorSubcategory} onChange={(e) => setEditVendorSubcategory(e.target.value)} placeholder="Sub-category" />
-                  <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
-                  <input aria-label="Cost" type="number" step="0.01" value={editCost} onChange={(e) => setEditCost(e.target.value)} />
-                  <DateField title="Start date" ariaLabel="Start date" value={editStartDate} onChange={setEditStartDate} />
-                  <DateField title="End date" ariaLabel="End date" value={editEndDate} onChange={setEditEndDate} />
+        <>
+          <StatCards>
+            <StatCard label="Open" value={String(openItems.length)} />
+            <StatCard label="Active" value={String(activeItems.length)} />
+            <StatCard label="Finished" value={String(finishedItems.length)} />
+          </StatCards>
+
+          <div className="tk-work">
+            <section className="tk-panel" aria-label="Vendors">
+              <div className="tk-toolbar">
+                <input
+                  className="tk-search"
+                  type="search"
+                  placeholder="Search vendors"
+                  aria-label="Search vendors"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="tk-chips">
+                  {CHIPS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={chip === c.id ? "tk-chip on" : "tk-chip"}
+                      aria-pressed={chip === c.id}
+                      onClick={() => setChip(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
                 </div>
-                <div className="rg-edit-actions">
-                  <span className="muted">{PROCUREMENT_STATUS_LABEL[p.status]}</span>
-                  <button className="btn btn-primary" type="button" onClick={() => saveEdit(p.id)}>Save</button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setEditingId(null)}>Cancel</button>
+                <div className="tk-seg" role="group" aria-label="View">
+                  <button type="button" className={view === "list" ? "on" : ""} onClick={() => setView("list")}>List</button>
+                  <button type="button" className={view === "board" ? "on" : ""} onClick={() => setView("board")}>Board</button>
                 </div>
-              </li>
-            ) : (
-              <RegisterRow
-                key={p.id}
-                title={p.vendor_name}
-                meta={
-                  <>
-                    {[
-                      p.cost !== null ? fmtMoney(p.cost) : null,
-                      p.role,
-                      [p.vendor_category, p.vendor_subcategory].filter(Boolean).join(" \u203a ") || null,
-                      p.owner_name || "No owner",
-                      p.start_date ? `From ${fmtDay(p.start_date)}` : null,
-                      p.description,
-                    ].filter(Boolean).join(" \u00b7 ")}
-                  </>
-                }
-                pill={<span className="pill pill-navy">{PROCUREMENT_CATEGORY_LABEL[p.category]}</span>}
-                flag={expiryFlag(p.end_date, p.status === "active" || p.status === "in_progress")}
-                date={p.end_date ? fmtDay(p.end_date) : null}
-                dateLabel="Ends"
-                control={
-                  <select aria-label="Status"
-                    className={`status-select status-select-${p.status}`}
-                    value={p.status}
-                    onChange={(e) => setStatus(p.id, e.target.value as ProcurementItem["status"])}
-                  >
-                    {Object.entries(PROCUREMENT_STATUS_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                }
-                actions={
-                  <>
-                    <button className="btn-link" type="button" onClick={() => startEdit(p)}>Edit</button>
-                    <RowActionsMenu
-                      label={`More actions for ${p.vendor_name}`}
-                      items={[{ label: "Delete", danger: true, onSelect: () => removeItem(p.id, p.vendor_name) }]}
-                    />
-                  </>
-                }
-              />
-            )
-          ))}
-        </ul>
-      )}
-      </>
+              </div>
+
+              {view === "board" ? (
+                <div className="kanban-board">
+                  {(Object.keys(PROCUREMENT_STATUS_LABEL) as ProcurementItem["status"][]).map((status) => (
+                    <div
+                      key={status}
+                      className={dragOverStatus === status ? "kanban-column kanban-column-over" : "kanban-column"}
+                      onDragOver={(e) => { e.preventDefault(); setDragOverStatus(status); }}
+                      onDragLeave={() => setDragOverStatus(null)}
+                      onDrop={(e) => onDropOnColumn(e, status)}
+                    >
+                      <div className="kanban-column-head">
+                        {PROCUREMENT_STATUS_LABEL[status]}
+                        <span className="kanban-column-count">{visibleItems.filter((p) => p.status === status).length}</span>
+                      </div>
+                      {visibleItems.filter((p) => p.status === status).map((p) => (
+                        <div
+                          key={p.id}
+                          className="kanban-card"
+                          draggable
+                          onDragStart={(e) => e.dataTransfer.setData("text/plain", p.id)}
+                          onClick={() => { setSelId(p.id); setEditingField(null); setStatusEditing(false); setCategoryEditing(false); }}
+                        >
+                          <span className="pill pill-navy" style={{ marginBottom: 6, display: "inline-block" }}>
+                            {PROCUREMENT_CATEGORY_LABEL[p.category]}
+                          </span>
+                          <div>{p.vendor_name}</div>
+                          <div className="muted">{p.owner_name || "unassigned"}{p.cost !== null ? ` -- ${fmtMoney(p.cost)}` : ""}</div>
+                          {p.role && <div className="muted">{p.role}</div>}
+                        </div>
+                      ))}
+                      {visibleItems.filter((p) => p.status === status).length === 0 && (
+                        <div className="muted kanban-empty">Drop vendors here</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : visibleItems.length === 0 ? (
+                <p className="tk-empty">
+                  Nothing matches that search and filter.{" "}
+                  <button type="button" className="tk-action" onClick={() => { setQuery(""); setChip("all"); }}>
+                    Clear the search and filters
+                  </button>
+                </p>
+              ) : (
+                <ul className="tk-list">
+                  {visibleItems.map((p) => {
+                    const flag = expiryFlag(p.end_date, p.status === "active" || p.status === "in_progress");
+                    return (
+                      <li key={p.id} className={sel && sel.id === p.id ? "tk-row tk-row-selected" : "tk-row"}>
+                        <button type="button" className="tk-row-title" onClick={() => { setSelId(p.id); setEditingField(null); setStatusEditing(false); setCategoryEditing(false); }}>
+                          {p.vendor_name}
+                        </button>
+                        <span className="tk-row-meta">
+                          {[
+                            PROCUREMENT_CATEGORY_LABEL[p.category],
+                            p.owner_name || "No owner",
+                            p.role,
+                            [p.vendor_category, p.vendor_subcategory].filter(Boolean).join(" \u203a ") || null,
+                            p.cost !== null ? fmtMoney(p.cost) : null,
+                            p.start_date ? `From ${fmtDay(p.start_date)}` : null,
+                            p.end_date ? `Ends ${fmtDay(p.end_date)}` : null,
+                            flag ? flag.text : null,
+                            p.description,
+                          ].filter(Boolean).join(" \u00b7 ")}
+                        </span>
+                        <span className={STATUS_PILL[p.status]}>{PROCUREMENT_STATUS_LABEL[p.status]}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="tk-foot">
+                <span>Showing {visibleItems.length} of {items.length}</span>
+              </div>
+            </section>
+
+            {sel && (
+              <section className="tk-panel tk-detail">
+                <p className="tk-eyebrow">Vendor detail</p>
+                {editingField === "title" ? (
+                  <div className="tk-title-edit">
+                    <input aria-label="Vendor name" value={editVendorName} onChange={(e) => setEditVendorName(e.target.value)} />
+                    <button type="button" className="btn btn-primary btn-small" onClick={() => { if (editVendorName.trim()) saveField({ vendor_name: editVendorName.trim() }); }}>Save</button>
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    {fieldError && <p className="form-error" style={{ marginTop: 6 }}>{fieldError}</p>}
+                  </div>
+                ) : (
+                  <div className="tk-field-val" style={{ marginBottom: 4 }}>
+                    <h2 className="tk-detail-title">{sel.vendor_name}</h2>
+                    <button type="button" className="tk-action" onClick={() => { setEditVendorName(sel.vendor_name); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                  </div>
+                )}
+
+                {fieldRow(
+                  "Status",
+                  PROCUREMENT_STATUS_LABEL[sel.status],
+                  <button type="button" className="tk-action" onClick={() => { setFieldError(""); setStatusEditing(!statusEditing); }}>Change</button>,
+                  statusEditing ? (
+                    <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={(e) => saveField({ status: e.target.value as ProcurementItem["status"] })}>
+                      {Object.entries(PROCUREMENT_STATUS_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Type",
+                  PROCUREMENT_CATEGORY_LABEL[sel.category],
+                  <button type="button" className="tk-action" onClick={() => { setFieldError(""); setCategoryEditing(!categoryEditing); }}>Change</button>,
+                  categoryEditing ? (
+                    <select aria-label="Type" value={sel.category} onChange={(e) => saveField({ category: e.target.value as ProcurementItem["category"] })}>
+                      {Object.entries(PROCUREMENT_CATEGORY_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Owner",
+                  sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditOwner(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}>{sel.owner_name ? "Edit" : "Add"}</button>,
+                  editingField === "owner" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ owner_name: editOwner.trim() || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Role",
+                  sel.role ? sel.role : <span className="tk-notset">No role noted</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditRole(sel.role || ""); setFieldError(""); setEditingField(editingField === "role" ? null : "role"); }}>{sel.role ? "Edit" : "Add"}</button>,
+                  editingField === "role" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Role" value={editRole} onChange={(e) => setEditRole(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ role: editRole.trim() || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Vendor category",
+                  sel.vendor_category ? sel.vendor_category : <span className="tk-notset">No category</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditVendorCategory(sel.vendor_category || ""); setFieldError(""); setEditingField(editingField === "vendorCategory" ? null : "vendorCategory"); }}>{sel.vendor_category ? "Edit" : "Add"}</button>,
+                  editingField === "vendorCategory" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Vendor category" value={editVendorCategory} onChange={(e) => setEditVendorCategory(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ vendor_category: editVendorCategory.trim() || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Sub-category",
+                  sel.vendor_subcategory ? sel.vendor_subcategory : <span className="tk-notset">No sub-category</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditVendorSubcategory(sel.vendor_subcategory || ""); setFieldError(""); setEditingField(editingField === "vendorSubcategory" ? null : "vendorSubcategory"); }}>{sel.vendor_subcategory ? "Edit" : "Add"}</button>,
+                  editingField === "vendorSubcategory" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Sub-category" value={editVendorSubcategory} onChange={(e) => setEditVendorSubcategory(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ vendor_subcategory: editVendorSubcategory.trim() || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Cost",
+                  sel.cost !== null ? fmtMoney(Number(sel.cost)) : <span className="tk-notset">No cost logged</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditCost(sel.cost === null ? "" : String(sel.cost)); setFieldError(""); setEditingField(editingField === "cost" ? null : "cost"); }}>{sel.cost !== null ? "Edit" : "Add"}</button>,
+                  editingField === "cost" ? (
+                    <span className="tk-field-edit">
+                      <input aria-label="Cost" type="number" step="0.01" value={editCost} onChange={(e) => setEditCost(e.target.value)} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ cost: editCost.trim() ? Number(editCost) : null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Start date",
+                  sel.start_date ? fmtDay(sel.start_date) : <span className="tk-notset">No start date</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditStartDate(sel.start_date ? sel.start_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "start" ? null : "start"); }}>{sel.start_date ? "Edit" : "Add"}</button>,
+                  editingField === "start" ? (
+                    <span className="tk-field-edit">
+                      <DateField title="Start date" ariaLabel="Start date" value={editStartDate} onChange={setEditStartDate} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ start_date: editStartDate || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "End date",
+                  sel.end_date ? fmtDay(sel.end_date) : <span className="tk-notset">No end date</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditEndDate(sel.end_date ? sel.end_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "end" ? null : "end"); }}>{sel.end_date ? "Edit" : "Add"}</button>,
+                  editingField === "end" ? (
+                    <span className="tk-field-edit">
+                      <DateField title="End date" ariaLabel="End date" value={editEndDate} onChange={setEditEndDate} />
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ end_date: editEndDate || null })}>Save</button>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Description",
+                  sel.description ? sel.description : <span className="tk-notset">Not written yet</span>,
+                  <button type="button" className="tk-action" onClick={() => { setEditDescription(sel.description || ""); setFieldError(""); setEditingField(editingField === "description" ? null : "description"); }}>{sel.description ? "Edit" : "Add"}</button>,
+                  editingField === "description" ? (
+                    <span className="tk-field-edit-block">
+                      <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={3} />
+                      <span style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                        <button type="button" className="btn btn-primary btn-small" onClick={() => saveField({ description: editDescription.trim() || null })}>Save</button>
+                        <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingField(null)}>Cancel</button>
+                      </span>
+                    </span>
+                  ) : null
+                )}
+
+                {fieldRow(
+                  "Logged",
+                  fmtMoment(sel.created_at, null, { dayOnly: true }),
+                  null,
+                  null
+                )}
+
+                <div className="tk-danger">
+                  <button type="button" className="tk-delete" onClick={() => removeItem(sel)}>Delete vendor</button>
+                  <span>Goes to Trash · restorable</span>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {deleted && (
+            <div className="tk-undo" role="status">
+              <span>“{deleted.label}” is in Trash.</span>
+              <button type="button" className="tk-undo-btn" onClick={undoDelete}>Undo</button>
+              <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setDeleted(null); window.clearTimeout(undoTimer.current); }}>×</button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
 }
-
 function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (tab: string) => void }) {
   const confirmDialog = useConfirm();
   const costDescRef = useRef<HTMLInputElement>(null);
