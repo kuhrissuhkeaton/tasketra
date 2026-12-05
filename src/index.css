@@ -4455,6 +4455,14 @@ a.tn-row-title:hover { text-decoration: underline; }
   color: var(--navy); cursor: pointer; white-space: nowrap;
 }
 .tk-action:hover { text-decoration: underline; }
+/* v208: the pencil variant of a field action — a round hit area around the
+   glyph; the hover underline gives way to a soft disc. */
+.pencil-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border-radius: 50%; flex-shrink: 0;
+}
+.pencil-btn svg { display: block; }
+.pencil-btn:hover { text-decoration: none; background: color-mix(in srgb, currentColor 9%, transparent); }
 .tk-empty { color: var(--muted); font-size: 14px; padding: var(--space-3) 0; margin: 0; }
 .tk-detail-title { font-size: 19px; margin: 0 0 var(--space-1); line-height: 1.35; }
 .tk-detail-title .tk-action { font-size: 13px; vertical-align: 2px; }

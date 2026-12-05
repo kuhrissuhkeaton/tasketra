@@ -4,6 +4,7 @@ import { api, ApiError, type Project, type Task, type Stakeholder, type Decision
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ShareBox } from "../components/ShareBox";
 import { QuickAddForm } from "../components/QuickAddForm";
+import { PencilIcon } from "../components/PencilIcon";
 import { RoadmapTimeline, ROADMAP_TYPE_LABEL, ROADMAP_STATUS_LABEL } from "../components/RoadmapTimeline";
 import { DateField } from "../components/DateField";
 import { fmtRoadmapRange } from "../lib/roadmapDates";
@@ -838,7 +839,7 @@ function FeedTab({ projectId, focusComposerNonce = 0 }: { projectId: string; foc
                   </div>
                   {canEditCheckIn && (
                     <div className="feed-item-actions">
-                      <button className="btn-link" type="button" onClick={() => startCheckInEdit(item)}>Edit</button>
+                      <button className="btn-link pencil-btn" aria-label="Edit check-in" title="Edit check-in" type="button" onClick={() => startCheckInEdit(item)}><PencilIcon /></button>
                       <RowActionsMenu
                         label={`More actions for check-in ${item.body ? `"${item.body.slice(0, 40)}"` : ""}`.trim()}
                         items={[{ label: "Delete", danger: true, onSelect: () => removeCheckIn(checkInId, item.body ? item.body.slice(0, 60) : (item.health ? STATED_HEALTH_LABEL[item.health] : "check-in")) }]}
@@ -1619,14 +1620,14 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               ) : (
                 <h2 className="tk-detail-title">
                   {sel.title}{" "}
-                  <button type="button" className="tk-action" onClick={() => { setEditTitle(sel.title); setEditingField("title"); }}>Edit</button>
+                  <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => { setEditTitle(sel.title); setEditingField("title"); }}><PencilIcon /></button>
                 </h2>
               )}
 
               {fieldRow(
                 "Status",
                 STATUS_LABEL[sel.status],
-                <button type="button" className="tk-action" onClick={() => setEditingField(editingField === "status" ? null : "status")}>Change</button>,
+                <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => setEditingField(editingField === "status" ? null : "status")}><PencilIcon /></button>,
                 editingField === "status" && (
                   <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={(e) => saveField(sel.id, { status: e.target.value as Task["status"] })}>
                     {Object.entries(STATUS_LABEL).map(([value, label]) => (
@@ -1646,7 +1647,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               {(stakeholders.length > 0 || !!sel.stakeholder_id) && fieldRow(
                 "Stakeholder / role",
                 sel.stakeholder_id && stakeholderById.get(sel.stakeholder_id) ? stakeholderById.get(sel.stakeholder_id)!.name : <span className="tk-notset">None</span>,
-                <button type="button" className="tk-action" onClick={() => { setEditStakeholder(sel.stakeholder_id || ""); setEditingField(editingField === "stakeholder" ? null : "stakeholder"); }}>Change</button>,
+                <button type="button" className="tk-action pencil-btn" aria-label="Change stakeholder or role" title="Change stakeholder or role" onClick={() => { setEditStakeholder(sel.stakeholder_id || ""); setEditingField(editingField === "stakeholder" ? null : "stakeholder"); }}><PencilIcon /></button>,
                 editingField === "stakeholder" && (
                   <>
                     <select aria-label="Stakeholder or role" value={stakeholderById.has(editStakeholder) ? editStakeholder : ""} onChange={(e) => saveField(sel.id, { stakeholder_id: e.target.value || null })}>
@@ -1664,7 +1665,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
                 <>Due date <HelpCircle label="Help: Due dates" what="The date this task is due. It drives the Today page, the workload view, and overdue flags." tip="Leave it unset while the date is not real yet. A wrong date cries wolf." /></>,
                 sel.due_date ? fmtDayWithWeekday(sel.due_date.slice(0, 10)) : <span className="tk-notset">Not set</span>,
                 <>
-                  <button type="button" className="tk-action" onClick={() => { setEditDue((sel.due_date || "").slice(0, 10)); setEditingField(editingField === "due" ? null : "due"); }}>{sel.due_date ? "Change" : "Set"}</button>
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.due_date ? "Change due date" : "Set due date"} title={sel.due_date ? "Change due date" : "Set due date"} onClick={() => { setEditDue((sel.due_date || "").slice(0, 10)); setEditingField(editingField === "due" ? null : "due"); }}><PencilIcon /></button>
                   {sel.due_date && <button type="button" className="tk-action" onClick={() => saveField(sel.id, { due_date: null })}>Clear</button>}
                 </>,
                 editingField === "due" && (
@@ -1680,7 +1681,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
                 "Start date",
                 sel.start_date ? fmtDayWithWeekday(sel.start_date.slice(0, 10)) : <span className="tk-notset">Not set</span>,
                 <>
-                  <button type="button" className="tk-action" onClick={() => { setEditStart((sel.start_date || "").slice(0, 10)); setEditingField(editingField === "start" ? null : "start"); }}>{sel.start_date ? "Change" : "Set"}</button>
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.start_date ? "Change start date" : "Set start date"} title={sel.start_date ? "Change start date" : "Set start date"} onClick={() => { setEditStart((sel.start_date || "").slice(0, 10)); setEditingField(editingField === "start" ? null : "start"); }}><PencilIcon /></button>
                   {sel.start_date && <button type="button" className="tk-action" onClick={() => saveField(sel.id, { start_date: null })}>Clear</button>}
                 </>,
                 editingField === "start" && (
@@ -1695,7 +1696,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               {fieldRow(
                 "Priority",
                 sel.priority ? `${sel.priority === "high" ? "High" : sel.priority === "medium" ? "Medium" : "Low"}` : <span className="tk-notset">No priority</span>,
-                <button type="button" className="tk-action" onClick={() => { setEditPriority(sel.priority || ""); setEditingField(editingField === "priority" ? null : "priority"); }}>Change</button>,
+                <button type="button" className="tk-action pencil-btn" aria-label="Change priority" title="Change priority" onClick={() => { setEditPriority(sel.priority || ""); setEditingField(editingField === "priority" ? null : "priority"); }}><PencilIcon /></button>,
                 editingField === "priority" && (
                   <select aria-label="Priority" value={editPriority} onChange={(e) => saveField(sel.id, { priority: (e.target.value || null) as Task["priority"] })}>
                     <option value="">No priority</option>
@@ -1709,7 +1710,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               {(phases.length > 0 || !!sel.roadmap_item_id) && fieldRow(
                 "Phase",
                 sel.roadmap_item_id && phaseById.get(sel.roadmap_item_id) ? phaseById.get(sel.roadmap_item_id)!.title : <span className="tk-notset">No phase</span>,
-                <button type="button" className="tk-action" onClick={() => { setEditPhase(sel.roadmap_item_id || ""); setEditingField(editingField === "phase" ? null : "phase"); }}>Change</button>,
+                <button type="button" className="tk-action pencil-btn" aria-label="Change phase" title="Change phase" onClick={() => { setEditPhase(sel.roadmap_item_id || ""); setEditingField(editingField === "phase" ? null : "phase"); }}><PencilIcon /></button>,
                 editingField === "phase" && (
                   <select aria-label="Phase" value={phaseById.has(editPhase) ? editPhase : ""} onChange={(e) => saveField(sel.id, { roadmap_item_id: e.target.value || null })}>
                     <option value="">No phase</option>
@@ -1723,7 +1724,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               {fieldRow(
                 "Parent task",
                 sel.parent_task_id && taskById.get(sel.parent_task_id) ? taskById.get(sel.parent_task_id)!.title : <span className="tk-notset">None</span>,
-                <button type="button" className="tk-action" onClick={() => { setEditParent(sel.parent_task_id || ""); setEditingField(editingField === "parent" ? null : "parent"); }}>Change</button>,
+                <button type="button" className="tk-action pencil-btn" aria-label="Change parent task" title="Change parent task" onClick={() => { setEditParent(sel.parent_task_id || ""); setEditingField(editingField === "parent" ? null : "parent"); }}><PencilIcon /></button>,
                 editingField === "parent" && (
                   <select aria-label="Parent task" value={editParent} onChange={(e) => saveField(sel.id, { parent_task_id: e.target.value || null })}>
                     <option value="">No parent</option>
@@ -1737,7 +1738,7 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
               {fieldRow(
                 "Notes",
                 sel.description ? sel.description : <span className="tk-notset">No notes yet</span>,
-                <button type="button" className="tk-action" onClick={() => { setEditDescription(sel.description || ""); setEditingField(editingField === "notes" ? null : "notes"); }}>{sel.description ? "Edit" : "Add"}</button>,
+                <button type="button" className="tk-action pencil-btn" aria-label={sel.description ? "Edit notes" : "Add notes"} title={sel.description ? "Edit notes" : "Add notes"} onClick={() => { setEditDescription(sel.description || ""); setEditingField(editingField === "notes" ? null : "notes"); }}><PencilIcon /></button>,
                 editingField === "notes" && (
                   <span className="tk-field-edit tk-field-edit-block">
                     <textarea aria-label="Notes" rows={4} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} placeholder="Add context, links, anything worth keeping with this task." />
@@ -2402,14 +2403,14 @@ function IssuesTab({ projectId, projectName, highlightId }: { projectId: string;
                 ) : (
                   <h2 className="tk-detail-title">
                     {sel.title}{" "}
-                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => beginEdit("title", sel)}><PencilIcon /></button>
                   </h2>
                 )}
 
                 {fieldRow(
                   "Status",
                   ISSUE_STATUS_LABEL[sel.status],
-                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => setStatusEditing(!statusEditing)}><PencilIcon /></button>,
                   statusEditing && (
                     <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Issue["status"]); setStatusEditing(false); }}>
                       {Object.entries(ISSUE_STATUS_LABEL).map(([value, label]) => (
@@ -2422,7 +2423,7 @@ function IssuesTab({ projectId, projectName, highlightId }: { projectId: string;
                 {fieldRow(
                   "Severity",
                   SEVERITY_LABEL[sel.severity],
-                  <button type="button" className="tk-action" onClick={() => setSeverityEditing(!severityEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change severity" title="Change severity" onClick={() => setSeverityEditing(!severityEditing)}><PencilIcon /></button>,
                   severityEditing && (
                     <select aria-label="Severity" value={sel.severity} onChange={async (e) => { await changeSeverity(sel.id, e.target.value as Issue["severity"]); setSeverityEditing(false); }}>
                       {Object.entries(SEVERITY_LABEL).map(([value, label]) => (
@@ -2435,7 +2436,7 @@ function IssuesTab({ projectId, projectName, highlightId }: { projectId: string;
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Change owner" : "Assign owner"} title={sel.owner_name ? "Change owner" : "Assign owner"} onClick={() => beginEdit("owner", sel)}><PencilIcon /></button>,
                   editField === "owner" && (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
@@ -2448,7 +2449,7 @@ function IssuesTab({ projectId, projectName, highlightId }: { projectId: string;
                 {fieldRow(
                   "Description",
                   sel.description ? sel.description : <span className="tk-notset">No description</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("description", sel)}>{sel.description ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.description ? "Edit description" : "Add description"} title={sel.description ? "Edit description" : "Add description"} onClick={() => beginEdit("description", sel)}><PencilIcon /></button>,
                   editField === "description" && (
                     <span className="tk-field-edit tk-field-edit-block">
                       <textarea aria-label="Description" rows={4} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
@@ -2463,7 +2464,7 @@ function IssuesTab({ projectId, projectName, highlightId }: { projectId: string;
                 {fieldRow(
                   "Resolution",
                   sel.resolution ? sel.resolution : <span className="tk-notset">Not written yet</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("resolution", sel)}>{sel.resolution ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.resolution ? "Edit resolution" : "Add resolution"} title={sel.resolution ? "Edit resolution" : "Add resolution"} onClick={() => beginEdit("resolution", sel)}><PencilIcon /></button>,
                   editField === "resolution" && (
                     <span className="tk-field-edit tk-field-edit-block">
                       <textarea aria-label="Resolution" rows={2} value={dResolution} onChange={(e) => setDResolution(e.target.value)} placeholder="How was this resolved?" />
@@ -3113,14 +3114,14 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                 ) : (
                   <h2 className="tk-detail-title">
                     {sel.title}{" "}
-                    <button type="button" className="tk-action" onClick={() => beginEdit("title")}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => beginEdit("title")}><PencilIcon /></button>
                   </h2>
                 )}
 
                 {fieldRow(
                   "Status",
                   RISK_STATUS_LABEL[sel.status],
-                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => setStatusEditing(!statusEditing)}><PencilIcon /></button>,
                   statusEditing && (
                     <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Risk["status"]); setStatusEditing(false); }}>
                       {Object.entries(RISK_STATUS_LABEL).map(([value, label]) => (
@@ -3140,7 +3141,7 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                         : ` · P ${LEVEL_LABEL[sel.probability]} · I ${LEVEL_LABEL[sel.impact]}`}
                     </>
                   ) : "",
-                  <button type="button" className="tk-action" onClick={() => beginEdit("rating")}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change rating" title="Change rating" onClick={() => beginEdit("rating")}><PencilIcon /></button>,
                   editField === "rating" && (
                     <>
                       <span className="tk-field-edit">
@@ -3173,7 +3174,7 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                 {fieldRow(
                   "Mitigation plan",
                   sel.mitigation ? sel.mitigation : <span className="tk-notset">No mitigation written</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("mitigation")}>{sel.mitigation ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.mitigation ? "Edit mitigation plan" : "Add mitigation plan"} title={sel.mitigation ? "Edit mitigation plan" : "Add mitigation plan"} onClick={() => beginEdit("mitigation")}><PencilIcon /></button>,
                   editField === "mitigation" && (
                     <span className="tk-field-edit tk-field-edit-block">
                       <textarea aria-label="Mitigation plan" rows={3} value={dMit} onChange={(e) => setDMit(e.target.value)} />
@@ -3188,7 +3189,7 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("owner")}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Change owner" : "Assign owner"} title={sel.owner_name ? "Change owner" : "Assign owner"} onClick={() => beginEdit("owner")}><PencilIcon /></button>,
                   editField === "owner" && (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
@@ -3201,7 +3202,7 @@ function RisksTab({ projectId, projectName, highlightId }: { projectId: string; 
                 {fieldRow(
                   "Description",
                   sel.description ? sel.description : <span className="tk-notset">No description</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("description")}>{sel.description ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.description ? "Edit description" : "Add description"} title={sel.description ? "Edit description" : "Add description"} onClick={() => beginEdit("description")}><PencilIcon /></button>,
                   editField === "description" && (
                     <span className="tk-field-edit tk-field-edit-block">
                       <textarea aria-label="Description" rows={4} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
@@ -3609,14 +3610,14 @@ function AssumptionsTab({ projectId, projectName }: { projectId: string; project
                 ) : (
                   <h2 className="tk-detail-title">
                     {sel.statement}{" "}
-                    <button type="button" className="tk-action" onClick={() => beginEdit("statement", sel)}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit statement" title="Edit statement" onClick={() => beginEdit("statement", sel)}><PencilIcon /></button>
                   </h2>
                 )}
 
                 {fieldRow(
                   "Status",
                   ASSUMPTION_STATUS_LABEL[sel.status],
-                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => setStatusEditing(!statusEditing)}><PencilIcon /></button>,
                   statusEditing && (
                     <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Assumption["status"]); setStatusEditing(false); }}>
                       {Object.entries(ASSUMPTION_STATUS_LABEL).map(([value, label]) => (
@@ -3629,7 +3630,7 @@ function AssumptionsTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Change owner" : "Assign owner"} title={sel.owner_name ? "Change owner" : "Assign owner"} onClick={() => beginEdit("owner", sel)}><PencilIcon /></button>,
                   editField === "owner" && (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
@@ -3642,7 +3643,7 @@ function AssumptionsTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Check by",
                   sel.check_by ? fmtDay(sel.check_by) : <span className="tk-notset">No check date</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("checkby", sel)}>{sel.check_by ? "Change" : "Set"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.check_by ? "Change check-by name" : "Set check-by name"} title={sel.check_by ? "Change check-by name" : "Set check-by name"} onClick={() => beginEdit("checkby", sel)}><PencilIcon /></button>,
                   editField === "checkby" && (
                     <span className="tk-field-edit">
                       <DateField ariaLabel="Check by" value={dCheckBy} onChange={setDCheckBy} />
@@ -3655,7 +3656,7 @@ function AssumptionsTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Notes",
                   sel.notes ? sel.notes : <span className="tk-notset">No notes</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("notes", sel)}>{sel.notes ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.notes ? "Edit notes" : "Add notes"} title={sel.notes ? "Edit notes" : "Add notes"} onClick={() => beginEdit("notes", sel)}><PencilIcon /></button>,
                   editField === "notes" && (
                     <span className="tk-field-edit tk-field-edit-block">
                       <textarea aria-label="Notes" rows={3} value={dNotes} onChange={(e) => setDNotes(e.target.value)} />
@@ -4043,14 +4044,14 @@ function DependenciesTab({ projectId, projectName }: { projectId: string; projec
                 ) : (
                   <h2 className="tk-detail-title">
                     {sel.title}{" "}
-                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => beginEdit("title", sel)}><PencilIcon /></button>
                   </h2>
                 )}
 
                 {fieldRow(
                   "Status",
                   DEPENDENCY_STATUS_LABEL[sel.status],
-                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => setStatusEditing(!statusEditing)}><PencilIcon /></button>,
                   statusEditing && (
                     <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as Dependency["status"]); setStatusEditing(false); }}>
                       {Object.entries(DEPENDENCY_STATUS_LABEL).map(([value, label]) => (
@@ -4063,7 +4064,7 @@ function DependenciesTab({ projectId, projectName }: { projectId: string; projec
                 {fieldRow(
                   "Direction",
                   DEPENDENCY_DIRECTION_LABEL[sel.direction],
-                  <button type="button" className="tk-action" onClick={() => setDirectionEditing(!directionEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change direction" title="Change direction" onClick={() => setDirectionEditing(!directionEditing)}><PencilIcon /></button>,
                   directionEditing && (
                     <select aria-label="Direction" value={sel.direction} onChange={async (e) => { await changeDirection(sel.id, e.target.value as Dependency["direction"]); setDirectionEditing(false); }}>
                       {Object.entries(DEPENDENCY_DIRECTION_LABEL).map(([value, label]) => (
@@ -4076,7 +4077,7 @@ function DependenciesTab({ projectId, projectName }: { projectId: string; projec
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Change owner" : "Assign owner"} title={sel.owner_name ? "Change owner" : "Assign owner"} onClick={() => beginEdit("owner", sel)}><PencilIcon /></button>,
                   editField === "owner" && (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
@@ -4089,7 +4090,7 @@ function DependenciesTab({ projectId, projectName }: { projectId: string; projec
                 {fieldRow(
                   "Needed by",
                   sel.needed_by ? fmtDay(sel.needed_by) : <span className="tk-notset">No date set</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("neededby", sel)}>{sel.needed_by ? "Change" : "Set"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.needed_by ? "Change needed-by date" : "Set needed-by date"} title={sel.needed_by ? "Change needed-by date" : "Set needed-by date"} onClick={() => beginEdit("neededby", sel)}><PencilIcon /></button>,
                   editField === "neededby" && (
                     <span className="tk-field-edit">
                       <DateField ariaLabel="Needed by" value={dNeededBy} onChange={setDNeededBy} />
@@ -4102,7 +4103,7 @@ function DependenciesTab({ projectId, projectName }: { projectId: string; projec
                 {fieldRow(
                   "Description",
                   sel.description ? sel.description : <span className="tk-notset">No description</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("description", sel)}>{sel.description ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.description ? "Edit description" : "Add description"} title={sel.description ? "Edit description" : "Add description"} onClick={() => beginEdit("description", sel)}><PencilIcon /></button>,
                   editField === "description" && (
                     <span className="tk-field-edit tk-field-edit-block">
                       <textarea aria-label="Description" rows={3} value={dDesc} onChange={(e) => setDDesc(e.target.value)} />
@@ -4539,14 +4540,14 @@ function OkrsTab({ projectId, projectName }: { projectId: string; projectName: s
                 ) : (
                   <div className="tk-field-val" style={{ marginBottom: 4 }}>
                     <h2 className="tk-detail-title">{sel.title}</h2>
-                    <button type="button" className="tk-action" onClick={() => { setEditTitle(sel.title); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => { setEditTitle(sel.title); setFieldError(""); setEditingField("title"); }}><PencilIcon /></button>
                   </div>
                 )}
 
                 {fieldRow(
                   "Status",
                   OBJECTIVE_STATUS_LABEL[sel.status],
-                  <button type="button" className="tk-action" onClick={() => { setFieldError(""); setStatusEditing(!statusEditing); }}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => { setFieldError(""); setStatusEditing(!statusEditing); }}><PencilIcon /></button>,
                   statusEditing ? (
                     <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={(e) => saveField({ status: e.target.value as Objective["status"] })}>
                       {Object.entries(OBJECTIVE_STATUS_LABEL).map(([value, label]) => (
@@ -4575,7 +4576,7 @@ function OkrsTab({ projectId, projectName }: { projectId: string; projectName: s
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditOwnerName(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}>{sel.owner_name ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Edit owner" : "Add owner"} title={sel.owner_name ? "Edit owner" : "Add owner"} onClick={() => { setEditOwnerName(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}><PencilIcon /></button>,
                   editingField === "owner" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={editOwnerName} onChange={(e) => setEditOwnerName(e.target.value)} />
@@ -4588,7 +4589,7 @@ function OkrsTab({ projectId, projectName }: { projectId: string; projectName: s
                 {fieldRow(
                   "Target date",
                   sel.target_date ? fmtDay(sel.target_date) : <span className="tk-notset">No target date</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditTargetDate(sel.target_date ? sel.target_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "target" ? null : "target"); }}>{sel.target_date ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.target_date ? "Edit target date" : "Add target date"} title={sel.target_date ? "Edit target date" : "Add target date"} onClick={() => { setEditTargetDate(sel.target_date ? sel.target_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "target" ? null : "target"); }}><PencilIcon /></button>,
                   editingField === "target" ? (
                     <span className="tk-field-edit">
                       <DateField title="Target date" ariaLabel="Target date" value={editTargetDate} onChange={setEditTargetDate} />
@@ -4601,7 +4602,7 @@ function OkrsTab({ projectId, projectName }: { projectId: string; projectName: s
                 {fieldRow(
                   "Description",
                   sel.description ? sel.description : <span className="tk-notset">Not written yet</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditDescription(sel.description || ""); setFieldError(""); setEditingField(editingField === "description" ? null : "description"); }}>{sel.description ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.description ? "Edit description" : "Add description"} title={sel.description ? "Edit description" : "Add description"} onClick={() => { setEditDescription(sel.description || ""); setFieldError(""); setEditingField(editingField === "description" ? null : "description"); }}><PencilIcon /></button>,
                   editingField === "description" ? (
                     <span className="tk-field-edit-block">
                       <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={3} />
@@ -4648,7 +4649,7 @@ function OkrsTab({ projectId, projectName }: { projectId: string; projectName: s
                                 ? fmtKeyResultValue(kr, kr.current_value)
                                 : `${fmtKeyResultValue(kr, kr.current_value)} of ${fmtKeyResultValue(kr, kr.target_value)}`}
                             </div>
-                            <button className="tk-action" type="button" onClick={() => startEditKr(kr)}>Edit</button>
+                            <button className="tk-action pencil-btn" aria-label="Edit key result" title="Edit key result" type="button" onClick={() => startEditKr(kr)}><PencilIcon /></button>
                             <button className="tk-action" type="button" onClick={() => removeKeyResult(kr)}>Delete</button>
                           </div>
                           <div className="progress-track" style={{ marginTop: 6 }}>
@@ -5008,14 +5009,14 @@ function CommsPlanTab({ projectId, projectName }: { projectId: string; projectNa
                 ) : (
                   <div className="tk-field-val" style={{ marginBottom: 4 }}>
                     <h2 className="tk-detail-title">{sel.audience}</h2>
-                    <button type="button" className="tk-action" onClick={() => { setEditAudience(sel.audience); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit audience" title="Edit audience" onClick={() => { setEditAudience(sel.audience); setFieldError(""); setEditingField("title"); }}><PencilIcon /></button>
                   </div>
                 )}
 
                 {fieldRow(
                   "What they need",
                   sel.topic,
-                  <button type="button" className="tk-action" onClick={() => { setEditTopic(sel.topic); setFieldError(""); setEditingField(editingField === "topic" ? null : "topic"); }}>Edit</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Edit what they need" title="Edit what they need" onClick={() => { setEditTopic(sel.topic); setFieldError(""); setEditingField(editingField === "topic" ? null : "topic"); }}><PencilIcon /></button>,
                   editingField === "topic" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Topic" value={editTopic} onChange={(e) => setEditTopic(e.target.value)} />
@@ -5050,7 +5051,7 @@ function CommsPlanTab({ projectId, projectName }: { projectId: string; projectNa
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditOwner(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}>{sel.owner_name ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Edit owner" : "Add owner"} title={sel.owner_name ? "Edit owner" : "Add owner"} onClick={() => { setEditOwner(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}><PencilIcon /></button>,
                   editingField === "owner" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
@@ -5063,7 +5064,7 @@ function CommsPlanTab({ projectId, projectName }: { projectId: string; projectNa
                 {fieldRow(
                   "Notes",
                   sel.notes ? sel.notes : <span className="tk-notset">No notes</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditNotes(sel.notes || ""); setFieldError(""); setEditingField(editingField === "notes" ? null : "notes"); }}>{sel.notes ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.notes ? "Edit notes" : "Add notes"} title={sel.notes ? "Edit notes" : "Add notes"} onClick={() => { setEditNotes(sel.notes || ""); setFieldError(""); setEditingField(editingField === "notes" ? null : "notes"); }}><PencilIcon /></button>,
                   editingField === "notes" ? (
                     <span className="tk-field-edit-block">
                       <textarea aria-label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} rows={3} />
@@ -5500,14 +5501,14 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 ) : (
                   <div className="tk-field-val" style={{ marginBottom: 4 }}>
                     <h2 className="tk-detail-title">{sel.vendor_name}</h2>
-                    <button type="button" className="tk-action" onClick={() => { setEditVendorName(sel.vendor_name); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit vendor name" title="Edit vendor name" onClick={() => { setEditVendorName(sel.vendor_name); setFieldError(""); setEditingField("title"); }}><PencilIcon /></button>
                   </div>
                 )}
 
                 {fieldRow(
                   "Status",
                   PROCUREMENT_STATUS_LABEL[sel.status],
-                  <button type="button" className="tk-action" onClick={() => { setFieldError(""); setStatusEditing(!statusEditing); }}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => { setFieldError(""); setStatusEditing(!statusEditing); }}><PencilIcon /></button>,
                   statusEditing ? (
                     <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={(e) => saveField({ status: e.target.value as ProcurementItem["status"] })}>
                       {Object.entries(PROCUREMENT_STATUS_LABEL).map(([value, label]) => (
@@ -5520,7 +5521,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Type",
                   PROCUREMENT_CATEGORY_LABEL[sel.category],
-                  <button type="button" className="tk-action" onClick={() => { setFieldError(""); setCategoryEditing(!categoryEditing); }}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change type" title="Change type" onClick={() => { setFieldError(""); setCategoryEditing(!categoryEditing); }}><PencilIcon /></button>,
                   categoryEditing ? (
                     <select aria-label="Type" value={sel.category} onChange={(e) => saveField({ category: e.target.value as ProcurementItem["category"] })}>
                       {Object.entries(PROCUREMENT_CATEGORY_LABEL).map(([value, label]) => (
@@ -5533,7 +5534,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditOwner(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}>{sel.owner_name ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Edit owner" : "Add owner"} title={sel.owner_name ? "Edit owner" : "Add owner"} onClick={() => { setEditOwner(sel.owner_name || ""); setFieldError(""); setEditingField(editingField === "owner" ? null : "owner"); }}><PencilIcon /></button>,
                   editingField === "owner" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={editOwner} onChange={(e) => setEditOwner(e.target.value)} />
@@ -5546,7 +5547,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Role",
                   sel.role ? sel.role : <span className="tk-notset">No role noted</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditRole(sel.role || ""); setFieldError(""); setEditingField(editingField === "role" ? null : "role"); }}>{sel.role ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.role ? "Edit role" : "Add role"} title={sel.role ? "Edit role" : "Add role"} onClick={() => { setEditRole(sel.role || ""); setFieldError(""); setEditingField(editingField === "role" ? null : "role"); }}><PencilIcon /></button>,
                   editingField === "role" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Role" value={editRole} onChange={(e) => setEditRole(e.target.value)} />
@@ -5559,7 +5560,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Vendor category",
                   sel.vendor_category ? sel.vendor_category : <span className="tk-notset">No category</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditVendorCategory(sel.vendor_category || ""); setFieldError(""); setEditingField(editingField === "vendorCategory" ? null : "vendorCategory"); }}>{sel.vendor_category ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.vendor_category ? "Edit vendor category" : "Add vendor category"} title={sel.vendor_category ? "Edit vendor category" : "Add vendor category"} onClick={() => { setEditVendorCategory(sel.vendor_category || ""); setFieldError(""); setEditingField(editingField === "vendorCategory" ? null : "vendorCategory"); }}><PencilIcon /></button>,
                   editingField === "vendorCategory" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Vendor category" value={editVendorCategory} onChange={(e) => setEditVendorCategory(e.target.value)} />
@@ -5572,7 +5573,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Sub-category",
                   sel.vendor_subcategory ? sel.vendor_subcategory : <span className="tk-notset">No sub-category</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditVendorSubcategory(sel.vendor_subcategory || ""); setFieldError(""); setEditingField(editingField === "vendorSubcategory" ? null : "vendorSubcategory"); }}>{sel.vendor_subcategory ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.vendor_subcategory ? "Edit sub-category" : "Add sub-category"} title={sel.vendor_subcategory ? "Edit sub-category" : "Add sub-category"} onClick={() => { setEditVendorSubcategory(sel.vendor_subcategory || ""); setFieldError(""); setEditingField(editingField === "vendorSubcategory" ? null : "vendorSubcategory"); }}><PencilIcon /></button>,
                   editingField === "vendorSubcategory" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Sub-category" value={editVendorSubcategory} onChange={(e) => setEditVendorSubcategory(e.target.value)} />
@@ -5585,7 +5586,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Cost",
                   sel.cost !== null ? fmtMoney(Number(sel.cost)) : <span className="tk-notset">No cost logged</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditCost(sel.cost === null ? "" : String(sel.cost)); setFieldError(""); setEditingField(editingField === "cost" ? null : "cost"); }}>{sel.cost !== null ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.cost !== null ? "Edit cost" : "Add cost"} title={sel.cost !== null ? "Edit cost" : "Add cost"} onClick={() => { setEditCost(sel.cost === null ? "" : String(sel.cost)); setFieldError(""); setEditingField(editingField === "cost" ? null : "cost"); }}><PencilIcon /></button>,
                   editingField === "cost" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Cost" type="number" step="0.01" value={editCost} onChange={(e) => setEditCost(e.target.value)} />
@@ -5598,7 +5599,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Start date",
                   sel.start_date ? fmtDay(sel.start_date) : <span className="tk-notset">No start date</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditStartDate(sel.start_date ? sel.start_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "start" ? null : "start"); }}>{sel.start_date ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.start_date ? "Edit start date" : "Add start date"} title={sel.start_date ? "Edit start date" : "Add start date"} onClick={() => { setEditStartDate(sel.start_date ? sel.start_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "start" ? null : "start"); }}><PencilIcon /></button>,
                   editingField === "start" ? (
                     <span className="tk-field-edit">
                       <DateField title="Start date" ariaLabel="Start date" value={editStartDate} onChange={setEditStartDate} />
@@ -5611,7 +5612,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "End date",
                   sel.end_date ? fmtDay(sel.end_date) : <span className="tk-notset">No end date</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditEndDate(sel.end_date ? sel.end_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "end" ? null : "end"); }}>{sel.end_date ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.end_date ? "Edit end date" : "Add end date"} title={sel.end_date ? "Edit end date" : "Add end date"} onClick={() => { setEditEndDate(sel.end_date ? sel.end_date.slice(0, 10) : ""); setFieldError(""); setEditingField(editingField === "end" ? null : "end"); }}><PencilIcon /></button>,
                   editingField === "end" ? (
                     <span className="tk-field-edit">
                       <DateField title="End date" ariaLabel="End date" value={editEndDate} onChange={setEditEndDate} />
@@ -5624,7 +5625,7 @@ function ProcurementTab({ projectId, projectName }: { projectId: string; project
                 {fieldRow(
                   "Description",
                   sel.description ? sel.description : <span className="tk-notset">Not written yet</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditDescription(sel.description || ""); setFieldError(""); setEditingField(editingField === "description" ? null : "description"); }}>{sel.description ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.description ? "Edit description" : "Add description"} title={sel.description ? "Edit description" : "Add description"} onClick={() => { setEditDescription(sel.description || ""); setFieldError(""); setEditingField(editingField === "description" ? null : "description"); }}><PencilIcon /></button>,
                   editingField === "description" ? (
                     <span className="tk-field-edit-block">
                       <textarea aria-label="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={3} />
@@ -5805,7 +5806,7 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
             {contingencyReserve !== null && (
               <div className="stat"><strong>{fmtMoney(budgetAtCompletion + contingencyReserve)}</strong> cost baseline</div>
             )}
-            <button className="btn btn-ghost" type="button" onClick={() => setEditingBac(true)}>Edit</button>
+            <button className="btn btn-ghost pencil-btn" aria-label="Edit budget at completion" title="Edit budget at completion" type="button" onClick={() => setEditingBac(true)}><PencilIcon /></button>
           </div>
         )}
       </div>
@@ -5980,7 +5981,7 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
                 dateLabel="Incurred"
                 actions={
                   <>
-                    <button className="btn-link" type="button" onClick={() => startCostEdit(c)}>Edit</button>
+                    <button className="btn-link pencil-btn" aria-label="Edit cost entry" title="Edit cost entry" type="button" onClick={() => startCostEdit(c)}><PencilIcon /></button>
                     <RowActionsMenu
                       label={`More actions for ${c.description}`}
                       items={[{ label: "Delete", danger: true, onSelect: () => removeCost(c.id, c.description) }]}
@@ -6786,7 +6787,7 @@ function MeetingsTab({ projectId, projectName }: { projectId: string; projectNam
                 ) : (
                   <div className="tk-field-val" style={{ marginBottom: 4 }}>
                     <h2 className="tk-detail-title">{sel.title}</h2>
-                    <button type="button" className="tk-action" onClick={() => { setEditTitle(sel.title); setFieldError(""); setEditingField("title"); }}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => { setEditTitle(sel.title); setFieldError(""); setEditingField("title"); }}><PencilIcon /></button>
                   </div>
                 )}
 
@@ -6804,7 +6805,7 @@ function MeetingsTab({ projectId, projectName }: { projectId: string; projectNam
                 {fieldRow(
                   "Date",
                   sel.meeting_date ? fmtDay(sel.meeting_date) : <span className="tk-notset">No date set</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditDate(sel.meeting_date || ""); setFieldError(""); setEditingField(editingField === "date" ? null : "date"); }}>{sel.meeting_date ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.meeting_date ? "Edit date" : "Add date"} title={sel.meeting_date ? "Edit date" : "Add date"} onClick={() => { setEditDate(sel.meeting_date || ""); setFieldError(""); setEditingField(editingField === "date" ? null : "date"); }}><PencilIcon /></button>,
                   editingField === "date" ? (
                     <span className="tk-field-edit">
                       <DateField title="Meeting date" ariaLabel="Meeting date" value={editDate} onChange={setEditDate} />
@@ -6817,7 +6818,7 @@ function MeetingsTab({ projectId, projectName }: { projectId: string; projectNam
                 {fieldRow(
                   "Attendees",
                   sel.attendees ? sel.attendees : <span className="tk-notset">Not recorded</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditAttendees(sel.attendees || ""); setFieldError(""); setEditingField(editingField === "attendees" ? null : "attendees"); }}>{sel.attendees ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.attendees ? "Edit attendees" : "Add attendees"} title={sel.attendees ? "Edit attendees" : "Add attendees"} onClick={() => { setEditAttendees(sel.attendees || ""); setFieldError(""); setEditingField(editingField === "attendees" ? null : "attendees"); }}><PencilIcon /></button>,
                   editingField === "attendees" ? (
                     <span className="tk-field-edit">
                       <input aria-label="Attendees" value={editAttendees} onChange={(e) => setEditAttendees(e.target.value)} placeholder="Who was there" />
@@ -6830,7 +6831,7 @@ function MeetingsTab({ projectId, projectName }: { projectId: string; projectNam
                 {fieldRow(
                   "Notes",
                   sel.notes ? sel.notes : <span className="tk-notset">No notes</span>,
-                  <button type="button" className="tk-action" onClick={() => { setEditNotes(sel.notes || ""); setFieldError(""); setEditingField(editingField === "notes" ? null : "notes"); }}>{sel.notes ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.notes ? "Edit notes" : "Add notes"} title={sel.notes ? "Edit notes" : "Add notes"} onClick={() => { setEditNotes(sel.notes || ""); setFieldError(""); setEditingField(editingField === "notes" ? null : "notes"); }}><PencilIcon /></button>,
                   editingField === "notes" ? (
                     <span className="tk-field-edit-block">
                       <textarea aria-label="Notes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} rows={6} />
@@ -7265,8 +7266,8 @@ function StakeholdersTab({ projectId, projectName }: { projectId: string; projec
             ? <span className="tk-field-value">{opts?.render ? opts.render(current) : current}</span>
             : <span className="tk-notset">Not set</span>}
           {!isEditing && (
-            <button type="button" className="tk-action" onClick={() => startFieldEdit(field, current)}>
-              {current ? "Edit" : "Add"}
+            <button type="button" className="tk-action pencil-btn" aria-label={current ? `Edit ${label.toLowerCase()}` : `Add ${label.toLowerCase()}`} title={current ? `Edit ${label.toLowerCase()}` : `Add ${label.toLowerCase()}`} onClick={() => startFieldEdit(field, current)}>
+              <PencilIcon />
             </button>
           )}
         </div>
@@ -7448,7 +7449,7 @@ function StakeholdersTab({ projectId, projectName }: { projectId: string; projec
                 ) : (
                   <div className="tk-field-val" style={{ marginBottom: 12 }}>
                     <h2 className="tk-detail-title">{sel.name}</h2>
-                    <button type="button" className="tk-action" onClick={() => { setTitleDraft(sel.name); setTitleEditing(true); setFieldError(""); }}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit name" title="Edit name" onClick={() => { setTitleDraft(sel.name); setTitleEditing(true); setFieldError(""); }}><PencilIcon /></button>
                   </div>
                 )}
 
@@ -8083,7 +8084,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                   <h2 className="tk-detail-title">
                     {sel.title}{" "}
                     {sel.status === "open" && (
-                      <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                      <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => beginEdit("title", sel)}><PencilIcon /></button>
                     )}
                   </h2>
                 )}
@@ -8153,7 +8154,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                     {fieldRow(
                       "Send to",
                       sel.recipients?.length ? sel.recipients.map((r) => r.name).join(", ") : <span className="tk-notset">Not sent to anyone yet</span>,
-                      <button type="button" className="tk-action" onClick={() => beginEdit("recipients", sel)}>Change</button>,
+                      <button type="button" className="tk-action pencil-btn" aria-label="Change who it's sent to" title="Change who it's sent to" onClick={() => beginEdit("recipients", sel)}><PencilIcon /></button>,
                       editField === "recipients" && (
                         <span className="tk-field-edit tk-field-edit-block">
                           <span className="checkbox-list">
@@ -8187,7 +8188,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                       sel.owner
                         ? `${sel.owner.name}${sel.owner.role && sel.owner.role !== sel.owner.name ? ` (${sel.owner.role})` : ""}`
                         : <span className="tk-notset">No owner</span>,
-                      <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner ? "Change" : "Assign"}</button>,
+                      <button type="button" className="tk-action pencil-btn" aria-label={sel.owner ? "Change owner" : "Assign owner"} title={sel.owner ? "Change owner" : "Assign owner"} onClick={() => beginEdit("owner", sel)}><PencilIcon /></button>,
                       editField === "owner" && (
                         <span className="tk-field-edit">
                           <select aria-label="Decision owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)}>
@@ -8205,7 +8206,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                     {fieldRow(
                       "Context",
                       sel.context ? sel.context : <span className="tk-notset">No context</span>,
-                      <button type="button" className="tk-action" onClick={() => beginEdit("context", sel)}>{sel.context ? "Edit" : "Add"}</button>,
+                      <button type="button" className="tk-action pencil-btn" aria-label={sel.context ? "Edit context" : "Add context"} title={sel.context ? "Edit context" : "Add context"} onClick={() => beginEdit("context", sel)}><PencilIcon /></button>,
                       editField === "context" && (
                         <span className="tk-field-edit tk-field-edit-block">
                           <textarea aria-label="Context" rows={3} value={dContext} onChange={(e) => setDContext(e.target.value)} />
@@ -8226,7 +8227,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                           ))}
                         </span>
                       ),
-                      <button type="button" className="tk-action" onClick={() => beginEdit("options", sel)}>Change</button>,
+                      <button type="button" className="tk-action pencil-btn" aria-label="Change options" title="Change options" onClick={() => beginEdit("options", sel)}><PencilIcon /></button>,
                       editField === "options" && (
                         <>
                           <span className="tk-field-edit">
@@ -8245,7 +8246,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                     {fieldRow(
                       "Deadline",
                       sel.deadline ? fmtDay(sel.deadline) : <span className="tk-notset">No deadline</span>,
-                      <button type="button" className="tk-action" onClick={() => beginEdit("deadline", sel)}>Change</button>,
+                      <button type="button" className="tk-action pencil-btn" aria-label="Change deadline" title="Change deadline" onClick={() => beginEdit("deadline", sel)}><PencilIcon /></button>,
                       editField === "deadline" && (
                         <span className="tk-field-edit">
                           <DateField id="f-decision-panel-deadline" value={dDeadline} onChange={setDDeadline} />
@@ -8258,7 +8259,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                     {fieldRow(
                       "Notes",
                       sel.notes ? sel.notes : <span className="tk-notset">No notes yet</span>,
-                      <button type="button" className="tk-action" onClick={() => beginEdit("notes", sel)}>{sel.notes ? "Edit" : "Add"}</button>,
+                      <button type="button" className="tk-action pencil-btn" aria-label={sel.notes ? "Edit notes" : "Add notes"} title={sel.notes ? "Edit notes" : "Add notes"} onClick={() => beginEdit("notes", sel)}><PencilIcon /></button>,
                       (
                         <>
                           {editField === "notes" && (
@@ -8359,7 +8360,7 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
                     {fieldRow(
                       "Notes",
                       sel.notes ? sel.notes : <span className="tk-notset">No notes yet</span>,
-                      <button type="button" className="tk-action" onClick={() => beginEdit("notes", sel)}>{sel.notes ? "Edit" : "Add"}</button>,
+                      <button type="button" className="tk-action pencil-btn" aria-label={sel.notes ? "Edit notes" : "Add notes"} title={sel.notes ? "Edit notes" : "Add notes"} onClick={() => beginEdit("notes", sel)}><PencilIcon /></button>,
                       (
                         <>
                           {editField === "notes" && (
@@ -8782,14 +8783,14 @@ function ChangeRequestsTab({ projectId, projectName }: { projectId: string; proj
                 ) : (
                   <h2 className="tk-detail-title">
                     {sel.title}{" "}
-                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit title" title="Edit title" onClick={() => beginEdit("title", sel)}><PencilIcon /></button>
                   </h2>
                 )}
 
                 {fieldRow(
                   "Status",
                   CR_STATUS_LABEL[sel.status],
-                  <button type="button" className="tk-action" onClick={() => setStatusEditing(!statusEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change status" title="Change status" onClick={() => setStatusEditing(!statusEditing)}><PencilIcon /></button>,
                   statusEditing && (
                     <select aria-label="Status" className={`status-select status-select-${sel.status}`} value={sel.status} onChange={async (e) => { await setStatus(sel.id, e.target.value as ChangeRequest["status"]); setStatusEditing(false); }}>
                       {Object.entries(CR_STATUS_LABEL).map(([value, label]) => (
@@ -8811,21 +8812,21 @@ function ChangeRequestsTab({ projectId, projectName }: { projectId: string; proj
                 {fieldRow(
                   "Requested by",
                   sel.requested_by ? sel.requested_by : <span className="tk-notset">No requester</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("requestedby", sel)}>{sel.requested_by ? "Change" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.requested_by ? "Change requested by" : "Add requested by"} title={sel.requested_by ? "Change requested by" : "Add requested by"} onClick={() => beginEdit("requestedby", sel)}><PencilIcon /></button>,
                   textEditor(sel, "requestedby", "Requested by", false),
                 )}
 
                 {fieldRow(
                   "Description",
                   sel.description ? sel.description : <span className="tk-notset">No description</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("description", sel)}>{sel.description ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.description ? "Edit description" : "Add description"} title={sel.description ? "Edit description" : "Add description"} onClick={() => beginEdit("description", sel)}><PencilIcon /></button>,
                   textEditor(sel, "description", "Description", true),
                 )}
 
                 {fieldRow(
                   "Reason",
                   sel.reason ? sel.reason : <span className="tk-notset">No reason given</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("reason", sel)}>{sel.reason ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.reason ? "Edit reason" : "Add reason"} title={sel.reason ? "Edit reason" : "Add reason"} onClick={() => beginEdit("reason", sel)}><PencilIcon /></button>,
                   textEditor(sel, "reason", "Reason", true),
                 )}
 
@@ -8846,7 +8847,7 @@ function ChangeRequestsTab({ projectId, projectName }: { projectId: string; proj
                 {fieldRow(
                   "Decided by",
                   sel.decided_by ? sel.decided_by : <span className="tk-notset">Not decided yet</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("decidedby", sel)}>{sel.decided_by ? "Change" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.decided_by ? "Change decided by" : "Add decided by"} title={sel.decided_by ? "Change decided by" : "Add decided by"} onClick={() => beginEdit("decidedby", sel)}><PencilIcon /></button>,
                   textEditor(sel, "decidedby", "Decided by", false),
                 )}
 
@@ -9800,7 +9801,7 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
                 {s.body}
                 {s.can_edit && (
                   <span className="feed-item-actions" style={{ display: "inline-flex", marginTop: 0, marginLeft: 10 }}>
-                    <button className="btn-link" type="button" onClick={() => startNoteEdit(s)}>Edit</button>
+                    <button className="btn-link pencil-btn" aria-label="Edit note" title="Edit note" type="button" onClick={() => startNoteEdit(s)}><PencilIcon /></button>
                     <RowActionsMenu
                       label={`More actions for check-in ${s.rawBody ? `"${s.rawBody.slice(0, 40)}"` : ""}`.trim()}
                       items={[{ label: "Delete", danger: true, onSelect: () => removeNote(s.id, s.rawBody ? s.rawBody.slice(0, 60) : (s.health ? STATED_HEALTH_LABEL[s.health] : "check-in")) }]}
@@ -10098,14 +10099,14 @@ function LessonsLearnedTab({ projectId, projectName }: { projectId: string; proj
                 ) : (
                   <h2 className="tk-detail-title">
                     {sel.summary}{" "}
-                    <button type="button" className="tk-action" onClick={() => beginEdit("title", sel)}>Edit</button>
+                    <button type="button" className="tk-action pencil-btn" aria-label="Edit summary" title="Edit summary" onClick={() => beginEdit("title", sel)}><PencilIcon /></button>
                   </h2>
                 )}
 
                 {fieldRow(
                   "Category",
                   LESSON_CATEGORY_LABEL[sel.category],
-                  <button type="button" className="tk-action" onClick={() => setCategoryEditing(!categoryEditing)}>Change</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label="Change category" title="Change category" onClick={() => setCategoryEditing(!categoryEditing)}><PencilIcon /></button>,
                   categoryEditing && (
                     <select aria-label="Category" value={sel.category} onChange={async (e) => { await changeCategory(sel.id, e.target.value as Lesson["category"]); setCategoryEditing(false); }}>
                       {Object.entries(LESSON_CATEGORY_LABEL).map(([value, label]) => (
@@ -10125,7 +10126,7 @@ function LessonsLearnedTab({ projectId, projectName }: { projectId: string; proj
                 {fieldRow(
                   "Owner",
                   sel.owner_name ? sel.owner_name : <span className="tk-notset">No owner</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("owner", sel)}>{sel.owner_name ? "Change" : "Assign"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.owner_name ? "Change owner" : "Assign owner"} title={sel.owner_name ? "Change owner" : "Assign owner"} onClick={() => beginEdit("owner", sel)}><PencilIcon /></button>,
                   editField === "owner" && (
                     <span className="tk-field-edit">
                       <input aria-label="Owner" value={dOwner} onChange={(e) => setDOwner(e.target.value)} placeholder="Unassigned" />
@@ -10138,7 +10139,7 @@ function LessonsLearnedTab({ projectId, projectName }: { projectId: string; proj
                 {fieldRow(
                   "Details",
                   sel.details ? sel.details : <span className="tk-notset">No details</span>,
-                  <button type="button" className="tk-action" onClick={() => beginEdit("details", sel)}>{sel.details ? "Edit" : "Add"}</button>,
+                  <button type="button" className="tk-action pencil-btn" aria-label={sel.details ? "Edit details" : "Add details"} title={sel.details ? "Edit details" : "Add details"} onClick={() => beginEdit("details", sel)}><PencilIcon /></button>,
                   editField === "details" && (
                     <span className="tk-field-edit tk-field-edit-block">
                       <textarea aria-label="Details" rows={3} value={dDetails} onChange={(e) => setDDetails(e.target.value)} />

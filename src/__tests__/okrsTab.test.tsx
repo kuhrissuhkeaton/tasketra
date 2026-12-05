@@ -270,7 +270,7 @@ describe("OkrsTab (v196 panel template)", () => {
     expect(krField.textContent).toContain("50% of 100%");
     // Edit kr-1's current value.
     const krRow = [...krField.querySelectorAll("div")].find((d) => d.textContent?.startsWith("Beta signups"));
-    await click([...krField.querySelectorAll("button")].filter((b) => b.textContent === "Edit")[0]);
+    await click([...krField.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") === "Edit key result")[0]);
     const currentInput = krField.querySelector<HTMLInputElement>('input[aria-label="Current"]')!;
     await setValue(currentInput, "75");
     await click([...krField.querySelectorAll("button")].find((b) => b.textContent === "Save"));

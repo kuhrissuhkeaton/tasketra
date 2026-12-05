@@ -213,7 +213,7 @@ describe("ProjectOverview (v186)", () => {
     expect(text()).toContain("Latest check-in");
     expect(text()).toContain("Project stood up from the approved management plan.");
     expect(text()).toContain("On track");
-    const edit = [...container.querySelectorAll("button")].find((b) => b.textContent === "Edit");
+    const edit = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Edit check-in");
     expect(edit).toBeDefined();
     expect(text()).toContain("Post a check-in");
     expect(text()).toContain("Open the Feed →");

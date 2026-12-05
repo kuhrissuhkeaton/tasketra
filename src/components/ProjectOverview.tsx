@@ -43,6 +43,7 @@ import {
 } from "../lib/api";
 import { computeNextStep } from "../lib/nextStep";
 import { StatCard, StatCardRow } from "./StatCard";
+import { PencilIcon } from "./PencilIcon";
 import { STAGES, STAGE_LABEL } from "./StageRail";
 import { plannedWindow } from "../lib/workGroups";
 import {
@@ -379,7 +380,7 @@ function CheckInCard({
           {latest.body && <blockquote className="ov-quote">{latest.body}</blockquote>}
           <div className="ov-card-actions">
             {canEdit && (
-              <button type="button" className="btn btn-ghost" onClick={startEdit}>Edit</button>
+              <button type="button" className="btn btn-ghost pencil-btn" aria-label="Edit check-in" title="Edit check-in" onClick={startEdit}><PencilIcon /></button>
             )}
             <button type="button" className="btn btn-ghost" onClick={onPostCheckIn}>Post a check-in</button>
             {canEdit && checkInId && (

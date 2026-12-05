@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type CharterApproval } from "../lib/api";
 import { HowItWorks } from "./Layered";
+import { PencilIcon } from "./PencilIcon";
 import { HelpCircle } from "./HelpCircle";
 import { fmtMoment } from "../lib/format";
 import {
@@ -199,8 +200,8 @@ export function CharterTab({
         <div className="charter-section-head">
           <h3>{DOC_LABEL[f.key]}</h3>
           {isOwner && (
-            <button type="button" className="btn-link no-print" onClick={() => setEditingKey(f.key)}>
-              {value ? "Edit" : "Add"}
+            <button type="button" className="btn-link no-print pencil-btn" aria-label={value ? `Edit ${DOC_LABEL[f.key]}` : `Add ${DOC_LABEL[f.key]}`} title={value ? `Edit ${DOC_LABEL[f.key]}` : `Add ${DOC_LABEL[f.key]}`} onClick={() => setEditingKey(f.key)}>
+              <PencilIcon />
             </button>
           )}
         </div>

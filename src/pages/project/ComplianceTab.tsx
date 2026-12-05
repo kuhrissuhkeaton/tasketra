@@ -3,6 +3,7 @@
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import { api, type ComplianceItem } from "../../lib/api";
 import { RowActionsMenu } from "../../components/RowActionsMenu";
+import { PencilIcon } from "../../components/PencilIcon";
 import { QuickAddForm } from "../../components/QuickAddForm";
 import { DateField } from "../../components/DateField";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -265,7 +266,7 @@ export function ComplianceTab({ projectId }: { projectId: string }) {
                 }
                 actions={
                   <>
-                    <button className="btn-link" type="button" onClick={() => startEdit(c)}>Edit</button>
+                    <button className="btn-link pencil-btn" type="button" aria-label={`Edit ${c.title}`} title={`Edit ${c.title}`} onClick={() => startEdit(c)}><PencilIcon /></button>
                     <RowActionsMenu
                       label={`More actions for ${c.title}`}
                       items={[{ label: "Delete", danger: true, onSelect: () => removeItem(c.id, c.title) }]}

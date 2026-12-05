@@ -76,7 +76,7 @@ describe("CharterTab document view (v172)", () => {
 
   it("Edit opens just that section's field, and Cancel restores it", async () => {
     await mount({ purpose: "Old purpose", objectives: "One goal", scope_in: "X", sponsor: "Sam" });
-    const editBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Edit") as HTMLButtonElement;
+    const editBtn = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Edit")) as HTMLButtonElement;
     await act(async () => editBtn.click());
     const area = container.querySelector("textarea") as HTMLTextAreaElement;
     expect(area).not.toBeNull();
@@ -91,6 +91,6 @@ describe("CharterTab document view (v172)", () => {
   it("non-owners get the document without edit controls", async () => {
     await mount({ purpose: "Read only purpose" }, false);
     expect(container.textContent).toContain("Read only purpose");
-    expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Edit" || b.textContent === "Add")).toBe(false);
+    expect([...container.querySelectorAll("button")].some((b) => /^(Edit|Add)\b/.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
   });
 });

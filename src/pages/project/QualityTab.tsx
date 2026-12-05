@@ -3,6 +3,7 @@
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import { api, type QualityItem } from "../../lib/api";
 import { RowActionsMenu } from "../../components/RowActionsMenu";
+import { PencilIcon } from "../../components/PencilIcon";
 import { QuickAddForm } from "../../components/QuickAddForm";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { RegisterRow } from "../../components/ui";
@@ -251,7 +252,7 @@ export function QualityTab({ projectId }: { projectId: string }) {
                 }
                 actions={
                   <>
-                    <button className="btn-link" type="button" onClick={() => startEdit(q)}>Edit</button>
+                    <button className="btn-link pencil-btn" type="button" aria-label={`Edit ${q.title}`} title={`Edit ${q.title}`} onClick={() => startEdit(q)}><PencilIcon /></button>
                     <RowActionsMenu
                       label={`More actions for ${q.title}`}
                       items={[{ label: "Delete", danger: true, onSelect: () => removeItem(q.id, q.title) }]}
