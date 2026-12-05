@@ -1056,6 +1056,11 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
   // Trash immediately; the bar offers the restore for 10 seconds.
   const [undoDelete, setUndoDelete] = useState<{ id: string; title: string } | null>(null);
   const undoTimer = useRef<number | null>(null);
+  // v211: marking a task done from its row circle was silent -- no hint
+  // before the click and no sign after. The circle now carries a tooltip,
+  // and a mark-done offers the same 10-second Undo as deletes.
+  const [undoStatus, setUndoStatus] = useState<{ id: string; title: string; prev: Task["status"] } | null>(null);
+  const undoStatusTimer = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   // Sort (remembered in this browser only) and which groups are open. All
@@ -1223,6 +1228,30 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
     await api.updateTask(taskId, { status });
     noteProjectActivity(projectId, "task");
     load();
+  }
+
+  // The row circle's click (v211): done <-> reopen, with the mark-done
+  // direction offering a 10-second Undo so a stray click is one tap to
+  // reverse -- and so the bar itself says what just happened.
+  async function toggleDone(t: Task) {
+    if (t.status === "done") {
+      await setStatus(t.id, "not_started");
+      return;
+    }
+    const prev = t.status;
+    await setStatus(t.id, "done");
+    if (undoStatusTimer.current) window.clearTimeout(undoStatusTimer.current);
+    setUndoStatus({ id: t.id, title: t.title, prev });
+    announce(`Task "${t.title}" marked done. Undo available for 10 seconds.`);
+    undoStatusTimer.current = window.setTimeout(() => setUndoStatus(null), 10000);
+  }
+
+  async function undoLastStatus() {
+    if (!undoStatus) return;
+    const { id, prev } = undoStatus;
+    setUndoStatus(null);
+    if (undoStatusTimer.current) window.clearTimeout(undoStatusTimer.current);
+    await setStatus(id, prev);
   }
 
   // One field at a time, saved on its own (the drawer's immediate-save
@@ -1408,7 +1437,8 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
             className={`tk-check${done ? " tk-check-done" : ""}`}
             aria-pressed={done}
             aria-label={done ? `Reopen "${t.title}"` : `Mark "${t.title}" done`}
-            onClick={() => setStatus(t.id, done ? "not_started" : "done")}
+            title={done ? `Reopen "${t.title}"` : `Mark "${t.title}" done`}
+            onClick={() => toggleDone(t)}
           >
             {done && (
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 6.5 4.8 9 10 3" /></svg>
@@ -1862,6 +1892,14 @@ function TasksTab({ projectId, projectName, highlightId, defaultView = "list" }:
           <span>“{undoDelete.title}” is in Trash.</span>
           <button type="button" className="tk-undo-btn" onClick={undoLastDelete}>Undo</button>
           <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndoDelete(null); if (undoTimer.current) window.clearTimeout(undoTimer.current); }}>&times;</button>
+        </div>
+      )}
+
+      {undoStatus && !undoDelete && (
+        <div className="tk-undo" role="status">
+          <span>“{undoStatus.title}” marked done.</span>
+          <button type="button" className="tk-undo-btn" onClick={undoLastStatus}>Undo</button>
+          <button type="button" className="tk-undo-x" aria-label="Dismiss" onClick={() => { setUndoStatus(null); if (undoStatusTimer.current) window.clearTimeout(undoStatusTimer.current); }}>&times;</button>
         </div>
       )}
     </div>

@@ -203,4 +203,27 @@ describe("Tasks tab (Phase 4)", () => {
     const patch = requests.find((r) => r.method === "PATCH" && r.body?.id === "a");
     expect(patch!.body.status).toBe("done");
   });
+
+  it("v211: the row check carries a tooltip saying what it does", async () => {
+    await mount([task("a", "Initiation")]);
+    const check = host.querySelector('button[aria-label="Mark \\"Initiation\\" done"]') as HTMLButtonElement;
+    expect(check).toBeTruthy();
+    expect(check.getAttribute("title")).toBe('Mark "Initiation" done');
+  });
+
+  it("v211: marking done offers the 10-second Undo, and Undo restores the prior status", async () => {
+    await mount([task("a", "Initiation", { status: "in_progress" })]);
+    const check = host.querySelector('button[aria-label="Mark \\"Initiation\\" done"]') as HTMLButtonElement;
+    await act(async () => { check.click(); });
+    await flush();
+    const donePatch = requests.find((r) => r.method === "PATCH" && r.body?.id === "a" && r.body?.status === "done");
+    expect(donePatch).toBeTruthy();
+    const bar = host.querySelector(".tk-undo");
+    expect(bar?.textContent).toContain("marked done");
+    await act(async () => { btn("Undo").click(); });
+    await flush();
+    const undoPatch = requests.find((r) => r.method === "PATCH" && r.body?.id === "a" && r.body?.status === "in_progress");
+    expect(undoPatch).toBeTruthy();
+    expect(host.querySelector(".tk-undo")).toBeNull();
+  });
 });
