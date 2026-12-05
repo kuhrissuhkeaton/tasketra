@@ -122,14 +122,16 @@ describe("AppSidebar collapse", () => {
     const badge = css.match(/\.sidebar-collapsed \.count-badge \{[^}]*\}/)?.[0] ?? "";
     expect(badge).toContain("position: absolute");
     // v207.2: a small pill hugging the icon's corner, not a tab-corner circle.
-    expect(badge).toContain("height: 16px");
-    expect(badge).toContain("min-width: 16px");
+    expect(badge).toContain("height: 14px");
+    expect(badge).toContain("min-width: 14px");
     expect(badge).toContain("border-radius: 999px");
     expect(badge).toContain("right: 7px");
-    // v207.2: the active mark is the icon's own ink disc, not a wide tab pill.
+    // v207.2: the active mark is the icon's own disc, not a wide tab pill.
     expect(css).toContain(".sidebar-collapsed .side-tab.active { background: transparent; }");
     const activeWrap = css.match(/\.sidebar-collapsed \.side-tab\.active \.nav-icon-wrap \{[^}]*\}/)?.[0] ?? "";
-    expect(activeWrap).toContain("background: var(--ink)");
+    // v207.3: solid lime disc with a dark glyph (the ink fill read hollow).
+    expect(activeWrap).toContain("background: var(--lime)");
+    expect(css).toContain(".sidebar-collapsed .side-tab.active .nav-icon-glyph * { stroke: var(--ink); }");
   });
 
   it("still works when storage is blocked", async () => {
