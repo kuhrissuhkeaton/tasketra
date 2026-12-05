@@ -148,6 +148,25 @@ describe("Today (Phase 2)", () => {
     expect(m.updateTask).toHaveBeenLastCalledWith("2", { status: "not_started" });
   });
 
+  it("v212: the Due next circle carries a tooltip saying what it does", async () => {
+    await mount([task("2")]);
+    const check = btn("Mark done: Task 2")!;
+    expect(check).toBeTruthy();
+    expect(check.getAttribute("title")).toBe("Mark done: Task 2");
+  });
+
+  it("v212: marking done shows the Undo bar, and its Undo restores the task's real prior status", async () => {
+    await mount([task("7", { status: "in_progress" })]);
+    await act(async () => { btn("Mark done: Task 7")!.click(); });
+    expect(m.updateTask).toHaveBeenCalledWith("7", { status: "done" });
+    const bar = container.querySelector(".tk-undo");
+    expect(bar?.textContent).toContain("marked done");
+    expect(bar?.textContent).toContain("Task 7");
+    await act(async () => { btn("Undo")!.click(); });
+    expect(m.updateTask).toHaveBeenLastCalledWith("7", { status: "in_progress" });
+    expect(container.querySelector(".tk-undo")).toBeNull();
+  });
+
   it("quick-add creates the task in the chosen project, due today", async () => {
     m.createTask.mockResolvedValue({ task: task("9", { title: "New one", owner_name: "Karissa Keaton" }) });
     await mount([task("2")]);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
 import { ContentSheet } from "../components/ContentSheet";
@@ -52,6 +52,14 @@ export default function Today() {
   const [wrapOpen, setWrapOpen] = useState(false);
   const [tasks, setTasks] = useState<TodayTask[]>([]);
   const [justDone, setJustDone] = useState<TodayTask[]>([]);
+  // v212: marking done from Due next was silent -- the task vanished with
+  // no sign of where it went. The circle now carries a tooltip, a
+  // mark-done shows the app's standard 10-second Undo bar, and Undo
+  // restores the status the task actually had (prevStatusById), not a
+  // blanket "not_started".
+  const [doneBar, setDoneBar] = useState<{ id: string; title: string } | null>(null);
+  const doneBarTimer = useRef<number | null>(null);
+  const [prevStatusById, setPrevStatusById] = useState<Record<string, TodayTask["status"]>>({});
   const [newTitle, setNewTitle] = useState("");
   const [newProject, setNewProject] = useState("");
   const [adding, setAdding] = useState(false);
@@ -139,21 +147,28 @@ export default function Today() {
     const prev = t.status;
     setTasks((ts) => ts.filter((x) => x.id !== t.id));
     setJustDone((d) => [{ ...t, status: "done" }, ...d]);
+    setPrevStatusById((m) => ({ ...m, [t.id]: prev }));
+    if (doneBarTimer.current) window.clearTimeout(doneBarTimer.current);
+    setDoneBar({ id: t.id, title: t.title });
+    doneBarTimer.current = window.setTimeout(() => setDoneBar(null), 10000);
     try {
       await api.updateTask(t.id, { status: "done" });
       announce(`Marked done: ${t.title}`);
     } catch {
       setJustDone((d) => d.filter((x) => x.id !== t.id));
       setTasks((ts) => [{ ...t, status: prev }, ...ts]);
+      setDoneBar((b) => (b?.id === t.id ? null : b));
       setError("Couldn't save that change. Try again.");
     }
   }
 
   async function undoDone(t: TodayTask) {
+    const back = prevStatusById[t.id] ?? "not_started";
     setJustDone((d) => d.filter((x) => x.id !== t.id));
-    setTasks((ts) => [{ ...t, status: "not_started" }, ...ts]);
+    setTasks((ts) => [{ ...t, status: back }, ...ts]);
+    setDoneBar((b) => (b?.id === t.id ? null : b));
     try {
-      await api.updateTask(t.id, { status: "not_started" });
+      await api.updateTask(t.id, { status: back });
       announce(`Reopened: ${t.title}`);
     } catch {
       setError("Couldn't save that change. Try again.");
@@ -254,6 +269,7 @@ export default function Today() {
           type="button"
           className="tw-check"
           aria-label={`Mark done: ${t.title}`}
+          title={`Mark done: ${t.title}`}
           aria-pressed="false"
           onClick={() => markDone(t)}
         />
@@ -536,6 +552,29 @@ export default function Today() {
               )}
             </section>
           </>
+        )}
+        {doneBar && (
+          <div className="tk-undo" role="status">
+            <span>“{doneBar.title}” marked done.</span>
+            <button
+              type="button"
+              className="tk-undo-btn"
+              onClick={() => {
+                const entry = justDone.find((x) => x.id === doneBar.id);
+                if (entry) void undoDone(entry);
+              }}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="tk-undo-x"
+              aria-label="Dismiss"
+              onClick={() => { setDoneBar(null); if (doneBarTimer.current) window.clearTimeout(doneBarTimer.current); }}
+            >
+              &times;
+            </button>
+          </div>
         )}
         </ContentSheet>
       </main>
