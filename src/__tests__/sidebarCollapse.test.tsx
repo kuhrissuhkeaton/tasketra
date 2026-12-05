@@ -36,7 +36,7 @@ async function renderSidebar() {
   await act(async () => { root.render(<MemoryRouter initialEntries={["/app"]}><AppSidebar /></MemoryRouter>); });
 }
 const aside = () => container.querySelector("aside") as HTMLElement;
-const toggle = () => container.querySelector(".sidebar-collapse-btn") as HTMLButtonElement;
+const toggle = () => container.querySelector(".topbar-collapse-btn") as HTMLButtonElement;
 
 describe("AppSidebar collapse", () => {
   it("is expanded by default, with a button that offers to collapse it", async () => {
@@ -76,6 +76,36 @@ describe("AppSidebar collapse", () => {
 
     await act(async () => { toggle().click(); });
     expect(tabs().some((t) => t.hasAttribute("title"))).toBe(false);
+  });
+
+  it("v207: the control carries the standard panel glyph, and the chevron flips with the state", async () => {
+    await renderSidebar();
+    const svg = toggle().querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg!.querySelector("rect")).not.toBeNull();
+    const chevron = () => toggle().querySelector("path")?.getAttribute("d");
+    expect(chevron()).toBe("m16 9-3 3 3 3");
+    await act(async () => { toggle().click(); });
+    expect(chevron()).toBe("m14 9 3 3-3 3");
+    // The old text-mark button in the sidebar's header row is gone.
+    expect(container.querySelector(".sidebar-collapse-btn")).toBeNull();
+  });
+
+  it("v207: Ctrl/Cmd+B toggles the rail, but not while typing", async () => {
+    await renderSidebar();
+    const press = async (target: EventTarget, init: KeyboardEventInit) => {
+      await act(async () => {
+        target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+      });
+    };
+    await press(document, { key: "b", ctrlKey: true });
+    expect(aside().classList.contains("sidebar-collapsed")).toBe(true);
+    await press(document, { key: "b", metaKey: true });
+    expect(aside().classList.contains("sidebar-collapsed")).toBe(false);
+    const field = document.createElement("textarea");
+    container.appendChild(field);
+    await press(field, { key: "b", ctrlKey: true });
+    expect(aside().classList.contains("sidebar-collapsed")).toBe(false);
   });
 
   it("still works when storage is blocked", async () => {

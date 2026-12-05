@@ -142,11 +142,13 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
 
   it("the wordmark heads the sidebar, not the top bar (v184.1)", async () => {
     await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
-    // No logo up there, and (v185.1) no page label either: the bar
-    // starts with the actions cluster.
+    // No logo up there, and (v185.1) no page label either. v207: the
+    // bar starts with the sidebar collapse control; the actions
+    // cluster follows at the right.
     const topbar = container.querySelector(".app-topbar")!;
     expect(topbar.querySelector(".brand-lockup")).toBeNull();
-    expect(topbar.firstElementChild?.classList.contains("topbar-actions")).toBe(true);
+    expect(topbar.firstElementChild?.classList.contains("topbar-collapse-btn")).toBe(true);
+    expect(topbar.querySelector(".topbar-actions")).not.toBeNull();
     // The brand sits at the top of the sidebar body (so the phone Menu
     // sheet shows it too), as the home link, glyph + name + Beta tag.
     const wordmark = container.querySelector(".sidebar-body .sidebar-wordmark")!;
@@ -160,7 +162,7 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     expect(wordmark.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("the sidebar's header row holds the wordmark and the collapse control (v184.2)", async () => {
+  it("the sidebar's header row holds the wordmark; the collapse control sits in the top bar (v184.2, v207)", async () => {
     await render({ id: "u1", email: "a@x.co", plan: "free" } as User);
     // One header row at the very top of the full-height bar: the logo
     // at the left, the collapse control in the same row -- no separate
@@ -172,14 +174,16 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     expect(logo.getAttribute("href")).toBe("/app");
     expect(logo.getAttribute("aria-label")).toBe("Tasketra home");
     expect(logo.querySelector(".brand-lockup-name")?.textContent).toBe("tasketra");
-    expect(bar.querySelector(".sidebar-collapse-btn")).not.toBeNull();
-    // v185.1: the lockup sits in the brand card -- the card wraps the
-    // wordmark and the collapse control so the header reads as one
-    // designed unit (the switcher card's shape, below it).
+    // v207: the collapse control moved out of this row to the top
+    // bar (the standard panel glyph); the brand card wraps the
+    // wordmark alone.
+    expect(bar.querySelector(".sidebar-collapse-btn")).toBeNull();
+    expect(container.querySelector(".topbar-collapse-btn")).not.toBeNull();
+    // v185.1: the lockup sits in the brand card so the header reads as
+    // one designed unit (the switcher card's shape, below it).
     const card = bar.querySelector(".sidebar-brand-card")!;
     expect(card).not.toBeNull();
     expect(card.contains(logo)).toBe(true);
-    expect(card.contains(bar.querySelector(".sidebar-collapse-btn"))).toBe(true);
     // The header row precedes the sidebar body inside the aside.
     const body = container.querySelector(".sidebar-body")!;
     expect(bar.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

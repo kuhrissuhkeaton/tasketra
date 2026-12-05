@@ -37,9 +37,19 @@ import { FeedbackModal } from "./FeedbackModal";
  * breadcrumb (v174), Today its headline, the rest their headings. The
  * bar also slimmed: --topbar-height 60px -> 52px, so the page sits a
  * little higher.
+ *
+ * v207: the sidebar's collapse control lives here now, at the bar's
+ * left -- the standard panel glyph (a framed panel with a chevron:
+ * pointing left to close, right to open) instead of the « / » text
+ * marks the sidebar's own header row used to carry. The bar has no
+ * page title to sit beside (v185.1 removed it), so the control takes
+ * the left end on its own. AppSidebar owns the collapsed state and
+ * passes it down; mounts without the props (tests, sheets) simply
+ * render no control. The bar is display:none at phone widths, so the
+ * control is desktop-only for free, like the rail itself.
  */
 
-export function TopBar() {
+export function TopBar({ collapsed, onToggleCollapsed }: { collapsed?: boolean; onToggleCollapsed?: () => void } = {}) {
   const { user, logout } = useAuth();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
@@ -91,6 +101,23 @@ export function TopBar() {
 
   return (
     <header className="app-topbar">
+      {onToggleCollapsed && (
+        <button
+          type="button"
+          className="topbar-icon-btn topbar-collapse-btn"
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          aria-controls="sidebar-nav"
+          title={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+          onClick={onToggleCollapsed}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <line x1="9" y1="3" x2="9" y2="21" />
+            {collapsed ? <path d="m14 9 3 3-3 3" /> : <path d="m16 9-3 3 3 3" />}
+          </svg>
+        </button>
+      )}
       <div className="topbar-actions">
         <GlobalSearch variant="icon" />
         <Link to="/app/resources" className="topbar-icon-btn" aria-label="Help and guides" title="Help and guides">

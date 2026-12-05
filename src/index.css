@@ -1205,7 +1205,6 @@ a.dash-list-title:hover { text-decoration: underline; }
    zeroing the font size (the icons are fixed-size boxes), so every nav group,
    including the ones ProjectHome passes in, collapses without markup changes. */
 .sidebar { transition: width var(--ease); }
-.sidebar-bar-actions { display: flex; align-items: center; gap: 6px; }
 /* Notification bell: same round outline as the collapse button, always visible (phone and desktop). */
 .sidebar-bell-btn {
   /* v174: 44px, the touch-target guideline (it was 32px). */
@@ -1235,19 +1234,11 @@ a.dash-list-title:hover { text-decoration: underline; }
 .notif-unread .notif-dot { background: var(--lime); box-shadow: 0 0 0 1px rgba(28, 36, 21, 0.35); }
 .notif-unread .notif-text { font-weight: 700; }
 .notif-when { font-size: 12px; white-space: nowrap; }
-.sidebar-collapse-btn { display: none; }
 @media (min-width: 861px) {
   .sidebar-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 24px; }
   .sidebar-bar .sidebar-wordmark { margin-bottom: 0; }
-  .sidebar-collapse-btn {
-    display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0;
-    border-radius: var(--radius-pill); border: 1.5px solid rgba(242, 235, 217, 0.4); background: none;
-    color: var(--ivory); font-family: inherit; font-size: 15px; font-weight: 700; line-height: 1; cursor: pointer;
-  }
-  .sidebar-collapse-btn:hover { background: rgba(255, 255, 255, 0.08); }
   .sidebar.sidebar-collapsed { width: 68px; padding-left: 8px; padding-right: 8px; }
   .sidebar-collapsed .sidebar-bar { justify-content: center; }
-  .sidebar-collapsed .sidebar-bar-actions { flex-direction: column; }
   .sidebar-collapsed .sidebar-wordmark,
   .sidebar-collapsed .sidebar-project,
   .sidebar-collapsed .side-nav-label,
@@ -3816,6 +3807,8 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   position: sticky; top: 0; z-index: 58;
 }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+/* v207: the collapse control's panel glyph sits as a block in its round button. */
+.topbar-collapse-btn svg { display: block; }
 /* v184.2 (dark mode fix): these controls take their colours from
    --navy, the foreground token that flips in BOTH dark entry paths
    (the data-theme="dark" block and the prefers-color-scheme block).

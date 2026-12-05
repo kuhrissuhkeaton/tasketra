@@ -212,6 +212,21 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
     });
   }
 
+  // v207: Ctrl/Cmd+B toggles the rail, the way other apps with a
+  // sidebar do it. Not while typing -- in a text field the shortcut
+  // belongs to the field.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "b") return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      e.preventDefault();
+      toggleCollapsed();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   // In the icon rail the text is hidden, so give each item a tooltip from its own
   // label. Only titles added here are removed again on expand.
   useEffect(() => {
@@ -254,7 +269,7 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
         full height of the screen beside the top bar, which now lives
         only over the content column; the wordmark sits in the bar's
         header row at the very top (below). */}
-    <TopBar />
+    <TopBar collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
     <aside ref={asideRef} className={sidebarClass}>
       {/* Keyboard shortcut past the navigation: visible only when focused. */}
       <a
@@ -273,38 +288,27 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
       </a>
       {/* v184.2: this row is the sidebar's header row -- the same
           height as the top bar (--topbar-height), so the corner reads
-          as one row: the wordmark at the left, the desktop collapse
-          control at the right. It sits at the very top of the
-          full-height bar; in v184.1 the wordmark lived below this row
-          (at the top of the body), which left an empty dark band above
-          it -- Kk's catch at the v184.1 visual gate. On phones this row
-          is hidden (CSS) -- the top bar carries the chrome there, and
-          the wordmark copy inside the body below heads the Menu sheet
-          itself. */}
+          as one row, the wordmark at the left. It sits at the very top
+          of the full-height bar; in v184.1 the wordmark lived below
+          this row (at the top of the body), which left an empty dark
+          band above it -- Kk's catch at the v184.1 visual gate. On
+          phones this row is hidden (CSS) -- the top bar carries the
+          chrome there, and the wordmark copy inside the body below
+          heads the Menu sheet itself. v207: the collapse control that
+          used to sit at this row's right moved to the top bar (the
+          standard panel glyph; see TopBar). */}
       <div className="sidebar-bar">
         {/* v185.1: the lockup sits in a brand card -- a soft panel in
             the sidebar's own raised tone with a hairline border, the
             same shape as the team switcher card below it (Kk, at the
             Phase 2 gate: the bare lockup "still looks just thrown
             together"). The lockup itself is unchanged -- glyph, name,
-            Beta tag on one line, collapse control at the right; the
-            card wraps the group so it reads as one designed unit. */}
+            Beta tag on one line; the card wraps it so it reads as one
+            designed unit. */}
         <div className="sidebar-brand-card">
         <Link to="/app" className="sidebar-wordmark" aria-label="Tasketra home">
           <Wordmark size="sm" beta mark />
         </Link>
-        <div className="sidebar-bar-actions">
-          <button
-            type="button"
-            className="sidebar-collapse-btn"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!collapsed}
-            aria-controls="sidebar-nav"
-            onClick={toggleCollapsed}
-          >
-            <span aria-hidden="true">{collapsed ? "\u00bb" : "\u00ab"}</span>
-          </button>
-        </div>
         </div>
       </div>
 
