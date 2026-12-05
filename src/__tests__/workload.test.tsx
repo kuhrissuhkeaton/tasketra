@@ -50,10 +50,10 @@ const DATA = {
     task("Unassigned", yesterday, "p2", "on_track"),
   ],
   milestones: [
-    { date: windowStart, title: "Kickoff", projectName: "Project p1" },
-    { date: windowStart, title: "Design sign-off", projectName: "Project p1" },
-    { date: windowStart, title: "Vendor shortlist", projectName: "Project p2" },
-    { date: addDays(windowStart, 8), title: "Beta launch", projectName: "Project p2" },
+    { date: windowStart, title: "Kickoff", projectId: "p1", projectName: "Project p1" },
+    { date: windowStart, title: "Design sign-off", projectId: "p1", projectName: "Project p1" },
+    { date: windowStart, title: "Vendor shortlist", projectId: "p2", projectName: "Project p2" },
+    { date: addDays(windowStart, 8), title: "Beta launch", projectId: "p2", projectName: "Project p2" },
   ],
 };
 
@@ -124,17 +124,38 @@ describe("Workload", () => {
     expect(bob.textContent).not.toContain("at-risk project");
   });
 
-  it("shows the milestones strip with at most two titles per week, then a +N more", async () => {
+  it("shows the milestones strip: two linked titles per week, +N more expands the rest in place (v209)", async () => {
     m.getWorkload.mockResolvedValue(DATA);
     await renderPage();
-    const strip = Array.from(container.querySelectorAll(".wl-ms-row")).map((li) => li.textContent);
+    const strip = Array.from(container.querySelectorAll(".wl-ms-row"));
     expect(strip).toHaveLength(2);
-    expect(strip[0]).toContain("Week of");
-    expect(strip[0]).toContain("Kickoff (Project p1)");
-    expect(strip[0]).toContain("Design sign-off (Project p1)");
-    expect(strip[0]).toContain("+1 more");
-    expect(strip[0]).not.toContain("Vendor shortlist");
-    expect(strip[1]).toContain("Beta launch (Project p2)");
+    expect(strip[0].textContent).toContain("Week of");
+    expect(strip[0].textContent).toContain("Kickoff (Project p1)");
+    expect(strip[0].textContent).toContain("Design sign-off (Project p1)");
+    expect(strip[0].textContent).toContain("+1 more");
+    expect(strip[0].textContent).not.toContain("Vendor shortlist");
+    expect(strip[1].textContent).toContain("Beta launch (Project p2)");
+    // The visible milestones are links to their project's Roadmap tab.
+    const links = Array.from(container.querySelectorAll<HTMLAnchorElement>(".wl-ms-link"));
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "/app/projects/p1?tab=roadmap",
+      "/app/projects/p1?tab=roadmap",
+      "/app/projects/p2?tab=roadmap",
+    ]);
+    // Expanding the week reveals the hidden milestone, also linked.
+    const more = Array.from(container.querySelectorAll<HTMLButtonElement>(".wl-ms-more")).find((b) => b.textContent === "+1 more")!;
+    await act(async () => more.click());
+    expect(strip[0].textContent).toContain("Vendor shortlist (Project p2)");
+    const expanded = Array.from(container.querySelectorAll<HTMLAnchorElement>(".wl-ms-link"));
+    expect(expanded.map((a) => a.getAttribute("href"))).toContain("/app/projects/p2?tab=roadmap");
+    expect(Array.from(container.querySelectorAll(".wl-ms-more")).some((b) => b.textContent === "Show less")).toBe(true);
+  });
+
+  it("stacked cards in the page shell carry the standard gap (v209)", async () => {
+    // @ts-ignore node types are not in the app tsconfig
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/index.css", "utf8");
+    expect(css).toContain(".content-sheet > .tw-card + .tw-card { margin-top: var(--gap-stack); }");
   });
 
   it("explains the empty state when there is no open work", async () => {

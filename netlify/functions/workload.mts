@@ -125,7 +125,7 @@ export default withSentry(async (req: Request) => {
     // done, not deleted.
     database.sql`
       SELECT to_char(ri.start_date, 'YYYY-MM-DD') AS date, ri.title,
-             p.name AS project_name
+             ri.project_id, p.name AS project_name
       FROM roadmap_items ri
       JOIN projects p ON p.id = ri.project_id
       WHERE ri.deleted_at IS NULL
@@ -160,6 +160,9 @@ export default withSentry(async (req: Request) => {
   const milestones = (milestoneRows as any[]).map((r) => ({
     date: r.date as string,
     title: r.title,
+    // v209: the Workload strip links each milestone to its project's
+    // Roadmap tab, so the project id rides along (additive field).
+    projectId: r.project_id,
     projectName: r.project_name,
   }));
 

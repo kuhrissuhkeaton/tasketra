@@ -2822,6 +2822,10 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .tw-toggle .btn { padding: 6px 14px; min-height: 40px; }
 .tw-toggle .btn[aria-pressed="true"] { background: var(--ink); color: var(--ivory); border-color: var(--ink); }
 .tw-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+/* v209: stacked cards in the shared page shell carry the standard stack gap
+   (Workload's grid + milestones cards touched; same rule as the register
+   stacks in v195.2 and the Learn shelves in v203.1). */
+.content-sheet > .tw-card + .tw-card { margin-top: var(--gap-stack); }
 .tw-card h3 { font-size: 16px; margin: 0 0 6px; }
 .tw-focus { background: var(--ink); color: var(--ivory); border: 1px solid color-mix(in srgb, var(--ivory) 22%, var(--ink)); border-radius: var(--radius); padding: 16px 18px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; }
 .tw-focus h2 { color: var(--ivory); font-size: 20px; margin: 2px 0; overflow-wrap: anywhere; }
@@ -3222,6 +3226,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .wl-ms-row:last-child { border-bottom: none; }
 .wl-ms-week { font-weight: 600; color: var(--navy); }
 .wl-ms-items { color: var(--navy); }
+/* v209: milestones link to their project's Roadmap tab. */
+.wl-ms-link { color: var(--navy); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, var(--navy) 35%, transparent); }
+.wl-ms-link:hover { text-decoration-color: var(--navy); }
+.wl-ms-more { background: none; border: none; padding: 0; font: inherit; color: var(--navy); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.wl-ms-more:hover { text-decoration: underline; }
 
 /* --- v159: global search palette --- */
 /* v160: bottom margin 2px -> 12px (Kk-reported on live v159: the search

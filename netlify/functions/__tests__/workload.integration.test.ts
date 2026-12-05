@@ -196,6 +196,8 @@ describe("workload", () => {
     const data = await jsonBody<any>(await get(user));
     expect(data.tasks.map((t: any) => t.projectName)).toEqual(["Live"]);
     expect(data.milestones.map((ms: any) => ms.title)).toEqual(["Live milestone"]);
+    // v209: the milestone carries its project id for the Roadmap link.
+    expect(data.milestones[0].projectId).toBe(live.id);
   });
 
   it("carries each project's computed health on its tasks", async () => {

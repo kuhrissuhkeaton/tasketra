@@ -1279,6 +1279,8 @@ export type WorkloadMilestone = {
   /** YYYY-MM-DD. */
   date: string;
   title: string;
+  /** v209: the owning project, so the Workload strip can link to its Roadmap. */
+  projectId: string;
   projectName: string;
 };
 

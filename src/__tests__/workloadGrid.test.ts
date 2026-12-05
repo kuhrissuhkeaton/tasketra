@@ -12,7 +12,7 @@ function task(owner: string, dueDate: string | null, projectId = "p1", projectHe
 }
 
 function milestone(date: string, title = "Milestone"): WorkloadMilestone {
-  return { date, title, projectName: "Project p1" };
+  return { date, title, projectId: "p1", projectName: "Project p1" };
 }
 
 describe("buildWorkloadGrid bucketing", () => {

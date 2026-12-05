@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
 import { ContentSheet } from "../components/ContentSheet";
 import { api, type WorkloadData } from "../lib/api";
@@ -53,6 +54,14 @@ export default function Workload() {
   useDocumentTitle("Workload");
   const [data, setData] = useState<WorkloadData | null>(null);
   const [error, setError] = useState("");
+  // v209: milestone weeks expanded past the two-title preview.
+  const [openWeeks, setOpenWeeks] = useState<Set<number>>(new Set());
+  const toggleWeek = (i: number) =>
+    setOpenWeeks((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i); else next.add(i);
+      return next;
+    });
 
   useEffect(() => {
     api.getWorkload().then(setData).catch(() => setError("Couldn't load your workload."));
@@ -131,8 +140,20 @@ export default function Workload() {
                         <li className="wl-ms-row" key={grid.weekStarts[i]}>
                           <span className="wl-ms-week">Week of {formatDateKey(grid.weekStarts[i])}:</span>{" "}
                           <span className="wl-ms-items">
-                            {week.slice(0, 2).map((ms) => `${ms.title} (${ms.projectName})`).join(" · ")}
-                            {week.length > 2 && ` +${week.length - 2} more`}
+                            {(openWeeks.has(i) ? week : week.slice(0, 2)).map((ms, j) => (
+                              <span key={`${ms.projectId}-${ms.date}-${j}`}>
+                                {j > 0 && " · "}
+                                <Link className="wl-ms-link" to={`/app/projects/${ms.projectId}?tab=roadmap`}>{ms.title} ({ms.projectName})</Link>
+                              </span>
+                            ))}
+                            {week.length > 2 && (
+                              <>
+                                {" · "}
+                                <button type="button" className="wl-ms-more" onClick={() => toggleWeek(i)}>
+                                  {openWeeks.has(i) ? "Show less" : `+${week.length - 2} more`}
+                                </button>
+                              </>
+                            )}
                           </span>
                         </li>
                       ),
