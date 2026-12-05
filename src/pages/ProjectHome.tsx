@@ -8039,15 +8039,21 @@ function StakeholderDecisionsTab({ projectId, projectName }: { projectId: string
               <ul className="tk-list">
                 {visibleDecisions.map((d) => (
                   <li key={d.id} className={`tk-row${sel?.id === d.id ? " tk-row-selected" : ""}`}>
-                    <button type="button" className="tk-row-title" aria-current={sel?.id === d.id || undefined} onClick={() => { setSelId(d.id); setEditField(null); }}>
-                      {d.title}
-                    </button>
-                    <span className="tk-row-meta">
-                      {d.status === "open"
-                        ? (d.recipients?.length ? `Waiting on ${d.recipients.map((r) => r.name).join(", ")}` : "Not sent to anyone yet")
-                        : `Decided: ${d.chosen_option ?? ""}${d.responder_name ? ` · ${d.responder_name}` : ""}`}
-                      {d.status === "open" && d.deadline ? ` · Needed by ${fmtDay(d.deadline)}` : ""}
-                    </span>
+                    {/* v205: the standard register row -- title with its
+                        meta line underneath inside tk-row-main, so the
+                        waiting line starts at the same place on every
+                        row instead of wherever the title ends. */}
+                    <div className="tk-row-main">
+                      <button type="button" className="tk-row-title" aria-current={sel?.id === d.id || undefined} onClick={() => { setSelId(d.id); setEditField(null); }}>
+                        {d.title}
+                      </button>
+                      <div className="tk-row-meta">
+                        {d.status === "open"
+                          ? (d.recipients?.length ? `Waiting on ${d.recipients.map((r) => r.name).join(", ")}` : "Not sent to anyone yet")
+                          : `Decided: ${d.chosen_option ?? ""}${d.responder_name ? ` · ${d.responder_name}` : ""}`}
+                        {d.status === "open" && d.deadline ? ` · Needed by ${fmtDay(d.deadline)}` : ""}
+                      </div>
+                    </div>
                     <span className={`pill ${d.status === "open" ? "pill-gold" : "pill-green"}`}>
                       {d.status === "open" ? "Awaiting response" : "Decided"}
                     </span>

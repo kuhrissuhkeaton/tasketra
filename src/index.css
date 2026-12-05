@@ -3278,8 +3278,11 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   border: none; border-radius: 8px; padding: 8px; font: inherit; cursor: pointer; box-sizing: border-box;
 }
 .search-item-active { background: var(--lime-soft, rgba(183, 226, 76, 0.18)); }
-.search-item-title { font-weight: 600; color: var(--navy); overflow-wrap: anywhere; }
-.search-item-project { font-size: 13px; white-space: nowrap; }
+/* v205: the title flexes and wraps inside its own space, and the
+   project name is pushed to the right edge -- a fixed right-hand
+   column, instead of starting wherever each title happens to end. */
+.search-item-title { font-weight: 600; color: var(--navy); overflow-wrap: anywhere; flex: 1; min-width: 0; }
+.search-item-project { font-size: 13px; white-space: nowrap; margin-left: auto; text-align: right; }
 
 /* --- v159: sidebar user menu + help --- */
 .user-menu { margin-bottom: 6px; }

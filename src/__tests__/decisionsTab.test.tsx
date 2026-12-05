@@ -206,6 +206,21 @@ describe("DecisionsTab (v189 panel template)", () => {
     expect(rowTitles()).toEqual(["Pick the venue"]);
   });
 
+  it("v205: rows use the standard register layout -- meta under the title inside tk-row-main, pill outside it", async () => {
+    await mount();
+    expect(rows().length).toBe(3);
+    for (const row of rows()) {
+      const main = row.querySelector(".tk-row-main");
+      expect(main).not.toBeNull();
+      expect(main!.querySelector(".tk-row-title")).not.toBeNull();
+      expect(main!.querySelector(".tk-row-meta")).not.toBeNull();
+      // The status pill is the row's right-hand element, never inside main.
+      expect(main!.querySelector(".pill")).toBeNull();
+      expect(row.querySelector(":scope > .pill")).not.toBeNull();
+    }
+    expect(rows()[0].querySelector(".tk-row-meta")?.textContent).toContain("Waiting on");
+  });
+
   it("the panel leads with the wait, and a response confirms from the panel", async () => {
     await mount();
     const panel = host.querySelector(".tk-detail")!;

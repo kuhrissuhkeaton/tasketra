@@ -122,4 +122,14 @@ describe("GlobalSearch", () => {
     await key(input, "Escape");
     expect(document.querySelector(".search-panel")).toBeNull();
   });
+
+  it("v205: result rows give the project name a fixed right-hand column", async () => {
+    // @ts-ignore node types are not in the app tsconfig
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/index.css", "utf8");
+    const title = css.match(/\.search-item-title \{[^}]*\}/)?.[0] ?? "";
+    const project = css.match(/\.search-item-project \{[^}]*\}/)?.[0] ?? "";
+    expect(title).toContain("flex: 1");
+    expect(project).toContain("margin-left: auto");
+  });
 });
