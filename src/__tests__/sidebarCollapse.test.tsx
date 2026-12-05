@@ -108,6 +108,22 @@ describe("AppSidebar collapse", () => {
     expect(aside().classList.contains("sidebar-collapsed")).toBe(false);
   });
 
+  it("v207.1: the rail keeps one logo, one icon centreline, and a corner badge (CSS contract)", async () => {
+    // @ts-ignore node types are not in the app tsconfig
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/index.css", "utf8");
+    // Only the header's wordmark re-shows in the rail; the sheet copy stays hidden.
+    expect(css).toContain(".sidebar-collapsed .sidebar-bar .sidebar-wordmark { display: inline-flex; }");
+    expect(css).toContain(".sidebar-collapsed .sidebar-wordmark-sheet { display: none; }");
+    // Rail items form the centred 44px column.
+    const tab = css.match(/\.sidebar-collapsed \.side-tab \{[^}]*\}/g) ?? [];
+    expect(tab.some((r: string) => r.includes("width: 44px"))).toBe(true);
+    // The badge overlays the icon's corner instead of sitting in the flex row.
+    const badge = css.match(/\.sidebar-collapsed \.count-badge \{[^}]*\}/)?.[0] ?? "";
+    expect(badge).toContain("position: absolute");
+    expect(badge).toContain("width: 18px");
+  });
+
   it("still works when storage is blocked", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });

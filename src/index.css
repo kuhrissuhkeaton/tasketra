@@ -4070,13 +4070,32 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
      margin-bottom used to give the top of the body. */
   .side-switcher { margin-top: var(--space-5); }
   /* The collapsed rail: the header row stacks inside the one header
-     height -- the Level glyph (the lockup's text and Beta tag hide)
-     above the expand control. Nothing overlaps, nothing clips. */
+     height -- the Level glyph alone (the lockup's text and Beta tag
+     hide). Nothing overlaps, nothing clips. */
   .sidebar-collapsed .sidebar-bar {
     flex-direction: column; justify-content: center; gap: var(--space-1);
   }
-  .sidebar-collapsed .sidebar-wordmark { display: inline-flex; }
+  .sidebar-collapsed .sidebar-bar .sidebar-wordmark { display: inline-flex; }
   .sidebar-collapsed .brand-lockup-text { display: none; }
+  /* v207.1 (Kk's gate catch): the body's sheet wordmark is also a
+     .sidebar-wordmark, and the rule above used to re-show it in the
+     rail -- two logo marks stacked at the top. The sheet copy stays
+     hidden on desktop, collapsed or not; the header's is the one. */
+  .sidebar-collapsed .sidebar-wordmark-sheet { display: none; }
+  /* v207.1: rail items form one centred 44px column, so the active
+     item's pill background matches the icon discs' footprint instead
+     of spanning the rail, and every icon sits on the same centreline. */
+  .sidebar-collapsed .side-tab {
+    width: 44px; margin-left: auto; margin-right: auto; position: relative;
+  }
+  /* v207.1: the count badge leaves the flex row in the rail (it was
+     centring as a pair with the icon and pushing the icon off the
+     centreline) and sits over the icon's top-right corner instead,
+     smaller, the way notification badges sit on app icons. */
+  .sidebar-collapsed .count-badge {
+    position: absolute; top: 0; right: 0; margin-left: 0;
+    width: 18px; height: 18px; font-size: 10.5px;
+  }
 }
 
 @media (max-width: 860px) {
