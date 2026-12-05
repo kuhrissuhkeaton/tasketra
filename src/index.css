@@ -494,6 +494,12 @@ h1.auth-tagline { font-family: inherit; font-size: inherit; font-weight: inherit
 .container { max-width: 960px; margin: 0 auto; padding: 32px 24px; animation: fade-in 200ms var(--ease); }
 .page-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
 .stat-row { display: flex; gap: 20px; flex-wrap: wrap; }
+/* v214.1: in the Budget tab's baseline card the edit pencil shares the
+   figures' row. Centred on the text line and pulled in, so it reads as
+   part of the figures -- bare, it sat low and trailed ~30px behind
+   "cost baseline" (Kk's gate note on v214). */
+.evm-baseline .stat-row { align-items: center; }
+.evm-baseline .stat-row .pencil-btn { margin-left: -12px; }
 .stat {
   font-size: 14px; color: var(--slate);
 }

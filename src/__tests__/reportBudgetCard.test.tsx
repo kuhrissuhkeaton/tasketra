@@ -14,12 +14,14 @@ async function source(): Promise<string> {
 }
 
 describe("weekly report budget card (v214)", () => {
-  it("renders the budget as labelled tiles, not a sentence", async () => {
+  it("renders the budget as boxed StatCard tiles, not a sentence", async () => {
     const src = await source();
     expect(src).not.toContain("spent of");
-    expect(src).toContain("forecast final cost</div>");
-    expect(src).toContain("remaining</div>");
-    expect(src).toContain("of work complete");
+    expect(src).toContain('<StatCard label="Budget"');
+    expect(src).toContain('<StatCard label="Spent"');
+    expect(src).toContain('<StatCard label="Remaining"');
+    expect(src).toContain('<StatCard label="Work complete"');
+    expect(src).toContain('<StatCard label="Forecast final cost"');
   });
 
   it("derives Remaining from the payload figures", async () => {

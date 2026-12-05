@@ -55,7 +55,12 @@ describe("pencil standard (v208)", () => {
       expect(src, f).not.toContain("btn-primary pencil-btn");
     }
     const css = readFileSync("src/index.css", "utf8");
-    const rule = css.match(/\.pencil-btn \{[^}]*\}/)?.[0] ?? "";
+    const rule = css.match(/^\.pencil-btn \{[^}]*\}/m)?.[0] ?? "";
     expect(rule).toContain("border: 0");
+    // v214.1: on the Budget tab's baseline card the pencil is centred
+    // on the figures' line and pulled in against them.
+    const baselineRow = css.match(/\.evm-baseline \.stat-row \{[^}]*\}/)?.[0] ?? "";
+    expect(baselineRow).toContain("align-items: center");
+    expect(css).toContain(".evm-baseline .stat-row .pencil-btn");
   });
 });

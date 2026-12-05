@@ -9730,22 +9730,22 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
         <div className="today-section">
           <h4>Budget</h4>
           {/* v214 (Kk's #9): the budget figures were one long sentence;
-              they now stand as a card of labelled tiles in the same
-              stat-row style as the counts above, so the money reads at
-              a glance and prints the same way. Every figure already
-              arrives in the report payload; Remaining is budget minus
-              spent, worked out here. */}
-          <div className="stat-row" style={{ flexWrap: "wrap" }}>
-            <div className="stat"><strong>{fmtMoney(report.budget.bac)}</strong> budget</div>
-            <div className="stat"><strong>{fmtMoney(report.budget.ac)}</strong> spent</div>
-            <div className="stat"><strong>{fmtMoney(report.budget.bac - report.budget.ac)}</strong> remaining</div>
+              they now stand as their own labelled figures. v214.1 (Kk's
+              gate call): boxed tiles, the same StatCards the Budget
+              tab's summary tier uses -- not the flowing stat-row.
+              Every figure already arrives in the report payload;
+              Remaining is budget minus spent, worked out here. */}
+          <StatCards>
+            <StatCard label="Budget" value={fmtMoney(report.budget.bac)} />
+            <StatCard label="Spent" value={fmtMoney(report.budget.ac)} />
+            <StatCard label="Remaining" value={fmtMoney(report.budget.bac - report.budget.ac)} />
             {report.budget.percentComplete !== null && (
-              <div className="stat"><strong>{fmtPct(report.budget.percentComplete)}</strong> of work complete <span className="muted">({report.budget.tasksDone} of {report.budget.tasksTotal} tasks)</span></div>
+              <StatCard label="Work complete" value={fmtPct(report.budget.percentComplete)} sub={`${report.budget.tasksDone} of ${report.budget.tasksTotal} tasks`} />
             )}
-            {report.budget.cpi !== null && <div className="stat"><strong>{fmtRatio(report.budget.cpi)}</strong> CPI</div>}
-            {report.budget.spi !== null && <div className="stat"><strong>{fmtRatio(report.budget.spi)}</strong> SPI</div>}
-            {report.budget.eac !== null && <div className="stat"><strong>{fmtMoney(report.budget.eac)}</strong> forecast final cost</div>}
-          </div>
+            {report.budget.cpi !== null && <StatCard label="CPI" value={fmtRatio(report.budget.cpi)} />}
+            {report.budget.spi !== null && <StatCard label="SPI" value={fmtRatio(report.budget.spi)} />}
+            {report.budget.eac !== null && <StatCard label="Forecast final cost" value={fmtMoney(report.budget.eac)} />}
+          </StatCards>
           {report.budget.eac !== null && report.budget.tasksDone < 3 && (
             <p className="muted">Early forecast — few tasks are done yet, so the forecast will move as more work completes.</p>
           )}
