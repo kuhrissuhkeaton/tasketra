@@ -3417,8 +3417,13 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 }
 /* v204: on the portfolio Risks & Issues groups the count and badge
    are filter buttons (LayerGroup's filter prop). Same pills, now
-   tappable, with a ring on the one that is filtering. */
-.layer-group-num-btn { font: inherit; border: 0; cursor: pointer; }
+   tappable, with a ring on the one that is filtering. v213: the rule
+   no longer resets the font with the `font: inherit` shorthand -- it
+   silently overrode the pills' own 12.5px size with the header's,
+   which is why these two pills rendered larger than every other
+   group count in the app. Family only; size and weight come from
+   .layer-group-count / .layer-group-attn like everywhere else. */
+.layer-group-num-btn { font-family: inherit; border: 0; cursor: pointer; }
 /* v204.1: the ring marks only the attention filter. The grey count's
    "all" state is the ordinary view, so it keeps the plain pill look of
    every other group header in the app -- no outline. */

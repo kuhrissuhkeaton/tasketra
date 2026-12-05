@@ -299,6 +299,18 @@ describe("v202.1 portfolio collapse", () => {
     expect(numBtn).not.toContain("min-height");
   });
 
+  it("v213: the number pills take their size from the shared pill classes, not the header font", async () => {
+    // @ts-ignore node types are not in the app tsconfig
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/index.css", "utf8");
+    const numBtn = css.match(/\.layer-group-num-btn \{[^}]*\}/)?.[0] ?? "";
+    // The `font: inherit` shorthand silently overrode the pills' own
+    // 12.5px size with the header's, so they rendered larger than the
+    // counts on every other group header. Family only now.
+    expect(numBtn).not.toMatch(/font:\s*inherit/);
+    expect(numBtn).toContain("font-family: inherit");
+  });
+
   it("Decisions groups by project, oldest project first, overdue badged", async () => {
     const fixture = portfolioFixture();
     // d1 (Website relaunch) gets a needed-by date already past.

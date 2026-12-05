@@ -9,7 +9,7 @@
 // following the dashPrefs pattern, so a group a user collapsed stays
 // collapsed on the next visit.
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { HelpCircle } from "./HelpCircle";
 import { Link } from "react-router-dom";
 
@@ -121,16 +121,36 @@ export function LayerGroup({
   const [open, toggle] = useLayerOpen(id, defaultOpen);
   const panelId = useId();
   const headId = useId();
+  const toggleBtnRef = useRef<HTMLButtonElement>(null);
 
   return (
     <section className="layer-group" aria-labelledby={headId}>
-      <h3 className={`layer-group-head${filter ? " has-filter" : ""}`} id={headId}>
+      <h3
+        className={`layer-group-head${filter ? " has-filter" : ""}`}
+        id={headId}
+        onClick={(e) => {
+          // v213: the whole header row is the tap target (the Dec 3
+          // collapse pattern). In the filter variant the toggle button
+          // shrinks to the title, which left the chevron and the rest
+          // of the row dead -- the group read as "not collapsing". The
+          // row now owns the toggle; the toggle button carries no own
+          // onClick (clicks on it bubble here, and keyboard Enter/Space
+          // fire a click on the focused button, so both still work).
+          // The filter numbers and the help circle keep their own
+          // jobs: a click on them, or inside the help tip, never folds.
+          const el = e.target as HTMLElement;
+          if (el.closest(".help-circle")) return;
+          const b = el.closest("button");
+          if (b && b !== toggleBtnRef.current) return;
+          toggle();
+        }}
+      >
         <button
+          ref={toggleBtnRef}
           type="button"
           className="layer-group-btn"
           aria-expanded={open}
           aria-controls={panelId}
-          onClick={toggle}
         >
           {/* v204.1: in the filter variant the chevron leaves the button
               and closes the header row instead (rendered after the help
