@@ -5844,7 +5844,7 @@ function BudgetTab({ projectId, onOpenTab }: { projectId: string; onOpenTab: (ta
             {contingencyReserve !== null && (
               <div className="stat"><strong>{fmtMoney(budgetAtCompletion + contingencyReserve)}</strong> cost baseline</div>
             )}
-            <button className="btn btn-ghost pencil-btn" aria-label="Edit budget at completion" title="Edit budget at completion" type="button" onClick={() => setEditingBac(true)}><PencilIcon /></button>
+            <button className="btn-link pencil-btn" aria-label="Edit budget at completion" title="Edit budget at completion" type="button" onClick={() => setEditingBac(true)}><PencilIcon /></button>
           </div>
         )}
       </div>
@@ -9729,13 +9729,23 @@ function WeeklyReportView({ projectId, projectName }: { projectId: string; proje
       {report.budget && (
         <div className="today-section">
           <h4>Budget</h4>
-          <p>
-            {fmtMoney(report.budget.ac)} spent of {fmtMoney(report.budget.bac)} budget
-            {report.budget.percentComplete !== null && <> · {fmtPct(report.budget.percentComplete)} of work complete ({report.budget.tasksDone} of {report.budget.tasksTotal} tasks)</>}
-            {report.budget.cpi !== null && <> · CPI {fmtRatio(report.budget.cpi)}</>}
-            {report.budget.spi !== null && <> · SPI {fmtRatio(report.budget.spi)}</>}
-            {report.budget.eac !== null && <> · forecast final cost {fmtMoney(report.budget.eac)}</>}
-          </p>
+          {/* v214 (Kk's #9): the budget figures were one long sentence;
+              they now stand as a card of labelled tiles in the same
+              stat-row style as the counts above, so the money reads at
+              a glance and prints the same way. Every figure already
+              arrives in the report payload; Remaining is budget minus
+              spent, worked out here. */}
+          <div className="stat-row" style={{ flexWrap: "wrap" }}>
+            <div className="stat"><strong>{fmtMoney(report.budget.bac)}</strong> budget</div>
+            <div className="stat"><strong>{fmtMoney(report.budget.ac)}</strong> spent</div>
+            <div className="stat"><strong>{fmtMoney(report.budget.bac - report.budget.ac)}</strong> remaining</div>
+            {report.budget.percentComplete !== null && (
+              <div className="stat"><strong>{fmtPct(report.budget.percentComplete)}</strong> of work complete <span className="muted">({report.budget.tasksDone} of {report.budget.tasksTotal} tasks)</span></div>
+            )}
+            {report.budget.cpi !== null && <div className="stat"><strong>{fmtRatio(report.budget.cpi)}</strong> CPI</div>}
+            {report.budget.spi !== null && <div className="stat"><strong>{fmtRatio(report.budget.spi)}</strong> SPI</div>}
+            {report.budget.eac !== null && <div className="stat"><strong>{fmtMoney(report.budget.eac)}</strong> forecast final cost</div>}
+          </div>
           {report.budget.eac !== null && report.budget.tasksDone < 3 && (
             <p className="muted">Early forecast — few tasks are done yet, so the forecast will move as more work completes.</p>
           )}

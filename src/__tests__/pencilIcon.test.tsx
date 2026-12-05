@@ -42,4 +42,20 @@ describe("pencil standard (v208)", () => {
       for (const t of tags) expect(t, `${f}: ${t.slice(0, 80)}`).toContain("aria-label");
     }
   });
+
+  it("v214: no pencil rides on the .btn base classes, and the pencil rule carries no border", () => {
+    // The Budget tab's Edit-budget pencil and the Overview check-in
+    // pencil were `btn btn-ghost pencil-btn`: the ghost variant's navy
+    // border framed the glyph in a large dark circle (Kk: "the edit
+    // icon is massive"). Pencils use the bare btn-link / tk-action
+    // bases, and .pencil-btn itself now states border: 0.
+    for (const f of FILES) {
+      const src = readFileSync(f, "utf8");
+      expect(src, f).not.toContain("btn-ghost pencil-btn");
+      expect(src, f).not.toContain("btn-primary pencil-btn");
+    }
+    const css = readFileSync("src/index.css", "utf8");
+    const rule = css.match(/\.pencil-btn \{[^}]*\}/)?.[0] ?? "";
+    expect(rule).toContain("border: 0");
+  });
 });

@@ -4469,10 +4469,13 @@ a.tn-row-title:hover { text-decoration: underline; }
 }
 .tk-action:hover { text-decoration: underline; }
 /* v208: the pencil variant of a field action — a round hit area around the
-   glyph; the hover underline gives way to a soft disc. */
+   glyph; the hover underline gives way to a soft disc. v214: border: 0 is
+   stated here so the variant is self-contained — two buttons carried the
+   .btn-ghost class alongside it, whose navy ring survived and framed the
+   pencil in a large dark circle (Kk, on the Budget tab). */
 .pencil-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 32px; height: 32px; padding: 0; border-radius: 50%; flex-shrink: 0;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; flex-shrink: 0;
 }
 .pencil-btn svg { display: block; }
 .pencil-btn:hover { text-decoration: none; background: color-mix(in srgb, currentColor 9%, transparent); }

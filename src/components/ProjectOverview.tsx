@@ -380,7 +380,7 @@ function CheckInCard({
           {latest.body && <blockquote className="ov-quote">{latest.body}</blockquote>}
           <div className="ov-card-actions">
             {canEdit && (
-              <button type="button" className="btn btn-ghost pencil-btn" aria-label="Edit check-in" title="Edit check-in" onClick={startEdit}><PencilIcon /></button>
+              <button type="button" className="btn-link pencil-btn" aria-label="Edit check-in" title="Edit check-in" onClick={startEdit}><PencilIcon /></button>
             )}
             <button type="button" className="btn btn-ghost" onClick={onPostCheckIn}>Post a check-in</button>
             {canEdit && checkInId && (
