@@ -121,7 +121,15 @@ describe("AppSidebar collapse", () => {
     // The badge overlays the icon's corner instead of sitting in the flex row.
     const badge = css.match(/\.sidebar-collapsed \.count-badge \{[^}]*\}/)?.[0] ?? "";
     expect(badge).toContain("position: absolute");
-    expect(badge).toContain("width: 18px");
+    // v207.2: a small pill hugging the icon's corner, not a tab-corner circle.
+    expect(badge).toContain("height: 16px");
+    expect(badge).toContain("min-width: 16px");
+    expect(badge).toContain("border-radius: 999px");
+    expect(badge).toContain("right: 7px");
+    // v207.2: the active mark is the icon's own ink disc, not a wide tab pill.
+    expect(css).toContain(".sidebar-collapsed .side-tab.active { background: transparent; }");
+    const activeWrap = css.match(/\.sidebar-collapsed \.side-tab\.active \.nav-icon-wrap \{[^}]*\}/)?.[0] ?? "";
+    expect(activeWrap).toContain("background: var(--ink)");
   });
 
   it("still works when storage is blocked", async () => {
