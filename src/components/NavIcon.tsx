@@ -55,6 +55,8 @@ export type NavIconName =
   | "connections"
   | "snapshot"
   | "email"
+  | "sync"
+  | "console"
   | "menu"
   | "trash"
   | "help"
@@ -248,6 +250,23 @@ const SHAPES: Record<NavIconName, Shape[]> = {
   email: [
     { tag: "rect", attrs: { x: 2.8, y: 5, width: 14.4, height: 10.5, rx: 1.5 } },
     { tag: "path", attrs: { d: "M3.5 6.5 10 11l6.5-4.5" } },
+  ],
+  // v210: Weekly Sync gets its own glyph -- it was wearing the Decisions
+  // icon (a copy-paste slip in AppSidebar), so the two rail entries read
+  // as the same item. Two arcs with arrowheads: the refresh/sync read.
+  sync: [
+    { tag: "path", attrs: { d: "M10 3a7 7 0 0 1 6.9 5.8" } },
+    { tag: "path", attrs: { d: "M13.3 8.8h3.6V5.2" } },
+    { tag: "path", attrs: { d: "M10 17a7 7 0 0 1-6.9-5.8" } },
+    { tag: "path", attrs: { d: "M6.7 11.2H3.1v3.6" } },
+  ],
+  // v210: Founder console gets its own glyph -- it was sharing the
+  // Founding star with Founding members. A terminal window: prompt
+  // chevron + cursor line.
+  console: [
+    { tag: "rect", attrs: { x: 3, y: 4, width: 14, height: 12, rx: 1.6 } },
+    { tag: "path", attrs: { d: "M6.6 8.4 9 10l-2.4 1.6" } },
+    { tag: "path", attrs: { d: "M11.4 13.4h2.8" } },
   ],
   menu: [
     { tag: "path", attrs: { d: "M3.5 5.8h13" } },

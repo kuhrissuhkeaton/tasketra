@@ -377,7 +377,7 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
               Projects
             </Link>
             <Link to="/app/sync" className={tabCls(pathname === "/app/sync")}>
-              <NavIcon name="decisions" active={pathname === "/app/sync"} />
+              <NavIcon name="sync" active={pathname === "/app/sync"} />
               Weekly Sync
             </Link>
             <Link to="/app/workload" className={tabCls(pathname === "/app/workload")}>
@@ -447,7 +447,7 @@ export function AppSidebar({ children }: { children?: ReactNode }) {
               to="/admin/founder-hub"
               className={tabCls(pathname === "/admin/founder-hub")}
             >
-              <NavIcon name="founding" active={pathname === "/admin/founder-hub"} />
+              <NavIcon name="console" active={pathname === "/admin/founder-hub"} />
               Founder console
             </Link>
             <Link
