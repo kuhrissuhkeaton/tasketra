@@ -67,23 +67,32 @@ export function defaultSectionPrefs(audience: SyncAudience): SectionPrefs {
 /** Stored prefs, sanitized against the library: unknown ids drop out,
  *  library sections missing from a stored order are appended (so a
  *  future library addition appears instead of vanishing). */
-export function loadSectionPrefs(audience: SyncAudience): SectionPrefs {
+/** Validate an unknown value as a SectionPrefs for an audience: unknown ids
+ *  drop out, library ids the value predates are appended in library order.
+ *  Anything unusable falls back to the defaults. Used for localStorage
+ *  reads and for applied templates. */
+export function sanitizeSectionPrefs(raw: unknown, audience: SyncAudience): SectionPrefs {
   const fallback = defaultSectionPrefs(audience);
+  if (!raw || typeof raw !== "object") return fallback;
+  const parsed = raw as Partial<SectionPrefs>;
+  const known = new Set(fallback.order);
+  const order = (Array.isArray(parsed.order) ? parsed.order : []).filter(
+    (id): id is string => typeof id === "string" && known.has(id),
+  );
+  for (const id of fallback.order) if (!order.includes(id)) order.push(id);
+  const off = (Array.isArray(parsed.off) ? parsed.off : []).filter(
+    (id): id is string => typeof id === "string" && known.has(id),
+  );
+  return { order, off };
+}
+
+export function loadSectionPrefs(audience: SyncAudience): SectionPrefs {
   try {
     const raw = localStorage.getItem(storageKey(audience));
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<SectionPrefs>;
-    const known = new Set(fallback.order);
-    const order = (Array.isArray(parsed.order) ? parsed.order : []).filter(
-      (id): id is string => typeof id === "string" && known.has(id),
-    );
-    for (const id of fallback.order) if (!order.includes(id)) order.push(id);
-    const off = (Array.isArray(parsed.off) ? parsed.off : []).filter(
-      (id): id is string => typeof id === "string" && known.has(id),
-    );
-    return { order, off };
+    if (!raw) return defaultSectionPrefs(audience);
+    return sanitizeSectionPrefs(JSON.parse(raw), audience);
   } catch {
-    return fallback;
+    return defaultSectionPrefs(audience);
   }
 }
 

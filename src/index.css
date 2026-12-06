@@ -3239,6 +3239,15 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .sync-edit-toggle { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--slate-text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .sync-edit-toggle.on { background: var(--ink); border-color: var(--ink); color: var(--ivory); }
 .sync-edit-foot { display: flex; justify-content: space-between; align-items: center; }
+.sync-tpl { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+.sync-tpl-head { font-family: var(--font-display); font-size: 16px; margin-bottom: 8px; }
+.sync-tpl-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sync-tpl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sync-tpl-name { font-weight: 600; margin-right: auto; }
+.sync-tpl-save { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sync-tpl-input { flex: 1; min-width: 160px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; }
+.sync-tpl-input:focus { outline: 2px solid var(--lime); outline-offset: 1px; border-color: #dad2b8; }
+.sync-tpl-error { color: var(--red); font-size: 13px; margin: 8px 0 0; }
 @media (max-width: 900px) { .sync-editors { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .sync-ask-grid { grid-template-columns: 1fr; } }
 

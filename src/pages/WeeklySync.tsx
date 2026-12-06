@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../components/AppSidebar";
 import { ContentSheet } from "../components/ContentSheet";
-import { api, type WeeklySyncAsk, type WeeklySyncData, type WeeklySyncProject } from "../lib/api";
+import { api, type SyncTemplate, type WeeklySyncAsk, type WeeklySyncData, type WeeklySyncProject } from "../lib/api";
+import { useConfirm } from "../components/ConfirmDialog";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { PageHeader } from "../components/ui";
 import { StatusExplainer } from "../components/StatusExplainer";
@@ -14,6 +15,7 @@ import { buildExecutiveRecap, buildRecap, buildSponsorRecap, buildSyncSections, 
 import {
   defaultSectionPrefs,
   enabledSectionIds,
+  sanitizeSectionPrefs,
   sectionLabel,
   useSectionPrefs,
   type SyncAudience,
@@ -130,6 +132,75 @@ export default function WeeklySync() {
   // v216 (#7 build 2): the section arrangement for the active report.
   const [prefs, setPrefs] = useSectionPrefs(audience);
   const [editing, setEditing] = useState(false);
+  const confirmDialog = useConfirm();
+  const [templates, setTemplates] = useState<SyncTemplate[]>([]);
+  const [templateName, setTemplateName] = useState("");
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  useEffect(() => {
+    if (!editing) return;
+    let live = true;
+    api
+      .listSyncTemplates(audience)
+      .then((r) => {
+        if (live) setTemplates(r.templates);
+      })
+      .catch(() => {
+        if (live) setTemplates([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [editing, audience]);
+  const saveTemplate = async () => {
+    const name = templateName.trim();
+    if (!name) {
+      setTemplateError("Give the template a name first.");
+      return;
+    }
+    try {
+      const r = await api.createSyncTemplate(audience, name, prefs);
+      setTemplates((prev) => [r.template, ...prev]);
+      setTemplateName("");
+      setTemplateError(null);
+    } catch (e) {
+      setTemplateError(e instanceof Error ? e.message : "Could not save the template.");
+    }
+  };
+  const applyTemplate = (t: SyncTemplate) => {
+    setPrefs(sanitizeSectionPrefs(t.sections, audience));
+  };
+  const updateTemplate = async (t: SyncTemplate) => {
+    try {
+      const r = await api.updateSyncTemplate(t.id, { sections: prefs });
+      setTemplates((prev) => prev.map((x) => (x.id === t.id ? r.template : x)));
+      setTemplateError(null);
+    } catch (e) {
+      setTemplateError(e instanceof Error ? e.message : "Could not update the template.");
+    }
+  };
+  const renameTemplate = async (t: SyncTemplate) => {
+    const name = renameText.trim();
+    if (!name) return;
+    try {
+      const r = await api.updateSyncTemplate(t.id, { name });
+      setTemplates((prev) => prev.map((x) => (x.id === t.id ? r.template : x)));
+      setRenamingId(null);
+      setTemplateError(null);
+    } catch (e) {
+      setTemplateError(e instanceof Error ? e.message : "Could not rename the template.");
+    }
+  };
+  const deleteTemplate = async (t: SyncTemplate) => {
+    if (!(await confirmDialog(`Delete the template “${t.name}”? This cannot be undone.`, "Delete"))) return;
+    try {
+      await api.deleteSyncTemplate(t.id);
+      setTemplates((prev) => prev.filter((x) => x.id !== t.id));
+    } catch (e) {
+      setTemplateError(e instanceof Error ? e.message : "Could not delete the template.");
+    }
+  };
   const [dragId, setDragId] = useState<string | null>(null);
   const enabled = enabledSectionIds(prefs);
 
@@ -426,8 +497,62 @@ export default function WeeklySync() {
                     <p className="sync-aud-note">
                       Sections for the {audience === "team" ? "Team" : audience === "executive" ? "Executive" : "Sponsor"} report.
                       Drag a section to reorder it, or use the arrows. Switch off what doesn't matter this week;
-                      switch a library section on to add it. Your arrangement is saved on this device.
+                      switch a library section on to add it. Your arrangement is saved on this device;
+                      save it as a template below to keep it with your account.
                     </p>
+                    <div className="sync-tpl">
+                      <div className="sync-tpl-head">Templates for this report</div>
+                      {templates.length > 0 ? (
+                        <ul className="sync-tpl-list">
+                          {templates.map((t) => (
+                            <li key={t.id} className="sync-tpl-row">
+                              {renamingId === t.id ? (
+                                <>
+                                  <input
+                                    className="sync-tpl-input"
+                                    value={renameText}
+                                    onChange={(e) => setRenameText(e.target.value)}
+                                    aria-label="Template name"
+                                  />
+                                  <button type="button" className="sync-edit-btn" onClick={() => renameTemplate(t)}>Save name</button>
+                                  <button type="button" className="sync-edit-btn" onClick={() => setRenamingId(null)}>Cancel</button>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="sync-tpl-name">{t.name}</span>
+                                  <button type="button" className="sync-edit-btn" onClick={() => applyTemplate(t)}>Apply</button>
+                                  <button type="button" className="sync-edit-btn" onClick={() => updateTemplate(t)}>Update</button>
+                                  <button
+                                    type="button"
+                                    className="sync-edit-btn"
+                                    onClick={() => {
+                                      setRenamingId(t.id);
+                                      setRenameText(t.name);
+                                    }}
+                                  >
+                                    Rename
+                                  </button>
+                                  <button type="button" className="sync-edit-btn" onClick={() => deleteTemplate(t)}>Delete</button>
+                                </>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="sync-aud-note">No templates yet. Arrange the sections below, then save the arrangement here to reuse it any week.</p>
+                      )}
+                      <div className="sync-tpl-save">
+                        <input
+                          className="sync-tpl-input"
+                          value={templateName}
+                          onChange={(e) => setTemplateName(e.target.value)}
+                          placeholder="Name this arrangement"
+                          aria-label="New template name"
+                        />
+                        <button type="button" className="sync-edit-btn" onClick={saveTemplate}>Save as template</button>
+                      </div>
+                      {templateError ? <p className="sync-tpl-error">{templateError}</p> : null}
+                    </div>
                     <ul className="sync-edit-list">
                       {prefs.order.map((id, idx) => {
                         const on = !prefs.off.includes(id);

@@ -11,13 +11,20 @@ vi.mock("../lib/auth-context", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
 
-const m = vi.hoisted(() => ({ getWeeklySync: vi.fn() }));
+const m = vi.hoisted(() => ({
+  getWeeklySync: vi.fn(),
+  listSyncTemplates: vi.fn(),
+  createSyncTemplate: vi.fn(),
+  updateSyncTemplate: vi.fn(),
+  deleteSyncTemplate: vi.fn(),
+}));
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return { ...actual, api: { ...actual.api, ...m } };
 });
 
 import WeeklySync from "../pages/WeeklySync";
+import { ConfirmProvider } from "../components/ConfirmDialog";
 
 const DATA = {
   projects: [
@@ -52,6 +59,18 @@ let root: Root;
 beforeAll(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; });
 beforeEach(() => {
   m.getWeeklySync.mockReset();
+  m.listSyncTemplates.mockReset();
+  m.listSyncTemplates.mockResolvedValue({ templates: [] });
+  m.createSyncTemplate.mockReset();
+  m.createSyncTemplate.mockImplementation(async (audience: string, name: string, sections: unknown) => ({
+    template: { id: "t-new", audience, name, sections, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" },
+  }));
+  m.updateSyncTemplate.mockReset();
+  m.updateSyncTemplate.mockImplementation(async (id: string, patch: Record<string, unknown>) => ({
+    template: { id, audience: "executive", name: patch.name ?? "Board pack", sections: patch.sections ?? { order: [], off: [] }, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" },
+  }));
+  m.deleteSyncTemplate.mockReset();
+  m.deleteSyncTemplate.mockResolvedValue({ ok: true });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -63,7 +82,7 @@ afterEach(() => {
 });
 
 async function renderPage() {
-  await act(async () => { root.render(<MemoryRouter initialEntries={["/app/sync"]}><WeeklySync /></MemoryRouter>); });
+  await act(async () => { root.render(<ConfirmProvider><MemoryRouter initialEntries={["/app/sync"]}><WeeklySync /></MemoryRouter></ConfirmProvider>); });
 }
 
 describe("Weekly sync", () => {
@@ -360,6 +379,74 @@ describe("Weekly sync", () => {
     const card = container.querySelector(".sync-recap-card");
     const text = card?.textContent ?? "";
     expect(text.indexOf("Exceptions")).toBeLessThan(text.indexOf("Decisions needed"));
+    localStorage.clear();
+  });
+
+  it("saves the current arrangement as a template (v217)", async () => {
+    localStorage.clear();
+    m.getWeeklySync.mockResolvedValue(DATA);
+    await renderPage();
+    const click = async (el: Element) => {
+      await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    };
+    const byText = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label);
+    await click(byText("Executive")!);
+    await click(byText("Edit sections")!);
+    expect(container.textContent).toContain("No templates yet");
+    const input = container.querySelector('input[aria-label="New template name"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, "Board pack");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(byText("Save as template")!);
+    expect(m.createSyncTemplate).toHaveBeenCalledTimes(1);
+    const [aud, name, sections] = m.createSyncTemplate.mock.calls[0] as any[];
+    expect(aud).toBe("executive");
+    expect(name).toBe("Board pack");
+    expect(sections.order).toContain("exceptions");
+    // The saved template now lists with its actions.
+    expect(container.textContent).toContain("Board pack");
+    expect(byText("Apply")).toBeTruthy();
+    expect(byText("Update")).toBeTruthy();
+    expect(byText("Rename")).toBeTruthy();
+    expect(byText("Delete")).toBeTruthy();
+    localStorage.clear();
+  });
+
+  it("applies a saved template to the arrangement (v217)", async () => {
+    localStorage.clear();
+    m.getWeeklySync.mockResolvedValue(DATA);
+    m.listSyncTemplates.mockResolvedValue({
+      templates: [
+        {
+          id: "t1", audience: "executive", name: "Exceptions first",
+          sections: { order: ["counts", "exceptions", "decisions", "milestones", "wins", "blockers"], off: ["decisions"] },
+          created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z",
+        },
+      ],
+    });
+    await renderPage();
+    const click = async (el: Element) => {
+      await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    };
+    const byText = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label);
+    await click(byText("Executive")!);
+    await click(byText("Edit sections")!);
+    expect(container.textContent).toContain("Exceptions first");
+    await click(byText("Apply")!);
+    await click(byText("Done")!);
+    const card = container.querySelector(".sync-recap-card");
+    const text = card?.textContent ?? "";
+    expect(text).toContain("Exceptions");
+    expect(text).not.toContain("Decisions needed");
+    expect(text.indexOf("Exceptions")).toBeGreaterThan(-1);
+    const saved = JSON.parse(localStorage.getItem("tasketra:sync:sections:executive") ?? "{}");
+    expect(saved.off).toContain("decisions");
+    expect(saved.order.indexOf("exceptions")).toBeLessThan(saved.order.indexOf("decisions"));
     localStorage.clear();
   });
 });

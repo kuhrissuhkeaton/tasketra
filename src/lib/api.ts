@@ -1285,6 +1285,15 @@ export type WeeklySyncOverdueTask = {
   dueDate: string;
 };
 
+export type SyncTemplate = {
+  id: string;
+  audience: "team" | "executive" | "sponsor";
+  name: string;
+  sections: { order: string[]; off: string[] };
+  created_at: string;
+  updated_at: string;
+};
+
 export type WeeklySyncData = {
   projects: WeeklySyncProject[];
   asks: WeeklySyncAsk[];
@@ -2111,6 +2120,20 @@ export const api = {
 
   /** Read-only: per-project status lines and the open-decisions queue across every visible project (Weekly sync). */
   getWeeklySync: () => request<WeeklySyncData>("/weekly-sync"),
+  listSyncTemplates: (audience: SyncTemplate["audience"]) =>
+    request<{ templates: SyncTemplate[] }>(`/sync-templates?audience=${audience}`),
+  createSyncTemplate: (audience: SyncTemplate["audience"], name: string, sections: SyncTemplate["sections"]) =>
+    request<{ template: SyncTemplate }>("/sync-templates", {
+      method: "POST",
+      body: JSON.stringify({ audience, name, sections }),
+    }),
+  updateSyncTemplate: (id: string, patch: { name?: string; sections?: SyncTemplate["sections"] }) =>
+    request<{ template: SyncTemplate }>("/sync-templates", {
+      method: "PUT",
+      body: JSON.stringify({ id, ...patch }),
+    }),
+  deleteSyncTemplate: (id: string) =>
+    request<{ ok: true }>(`/sync-templates?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** Read-only: global search across projects, tasks, decisions and risks (v159). */
   search: (q: string) => request<SearchResults>(`/search?q=${encodeURIComponent(q)}`),
   getWorkload: () => request<WorkloadData>("/workload"),
