@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
+import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
 
 // A person's saved Weekly Sync section arrangements, per audience. Private:
@@ -45,6 +46,11 @@ export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
   const database = db();
+
+  // v219: a paused (read-only) workspace can view and export, never write.
+  if (req.method !== "GET" && !(await canWrite(database, userId))) {
+    return json({ error: READ_ONLY_PAUSED_MESSAGE }, { status: 403 });
+  }
   const url = new URL(req.url);
 
   if (req.method === "GET") {

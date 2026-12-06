@@ -105,6 +105,22 @@ describe("Billing page", () => {
   });
 });
 
+describe("Billing page, paused workspaces (v219)", () => {
+  it("names the state, says editing is off and the data is safe, and offers subscribing (never a second trial)", async () => {
+    plan = "paused";
+    calls.status.mockResolvedValue({ plan: "paused", canStartTrial: false, hasBillingAccount: true, cancelAtPeriodEnd: false });
+    await render();
+    expect(container.textContent).toContain("Paused");
+    expect(container.textContent).toContain("Your workspace is paused");
+    expect(container.textContent).toContain("editing is off");
+    expect(container.textContent).toContain("exactly as you left them");
+    expect(button("Subscribe · $29/month")).toBeTruthy();
+    expect(button("Subscribe · $290/year")).toBeTruthy();
+    expect(container.textContent).not.toContain("Start a 14-day free trial");
+    expect(button("Manage billing")).toBeTruthy();
+  });
+});
+
 describe("Billing page, founding members", () => {
   beforeEach(() => { plan = "founding"; calls.status.mockResolvedValue({ plan: "founding", canStartTrial: false, hasBillingAccount: false, cancelAtPeriodEnd: false }); });
 

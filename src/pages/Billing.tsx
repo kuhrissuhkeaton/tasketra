@@ -15,6 +15,7 @@ const PLAN_LABEL: Record<string, string> = {
   trialing: "Free trial",
   active: "Subscribed",
   past_due: "Subscribed (payment problem)",
+  paused: "Paused",
   free: "Free",
 };
 
@@ -87,7 +88,7 @@ export default function Billing() {
   // webhook that can lag a few seconds. Check again for a short while rather
   // than showing "Free" right after someone paid.
   useEffect(() => {
-    if (billingResult !== "success" || plan !== "free") { setWaiting(false); return; }
+    if (billingResult !== "success" || (plan !== "free" && plan !== "paused")) { setWaiting(false); return; }
     setWaiting(true);
     let tries = 0;
     const timer = setInterval(() => {
@@ -143,19 +144,19 @@ export default function Billing() {
           subtitle={plan === "founding" ? "Founding member \u00b7 free forever" : PLAN_LABEL[plan]}
         />
 
-        {billingResult === "success" && plan !== "free" && (
+        {billingResult === "success" && plan !== "free" && plan !== "paused" && (
           <p className="form-success" style={{ marginBottom: 20 }}>
             You're all set. Thanks for subscribing to Tasketra.
           </p>
         )}
-        {billingResult === "success" && plan === "free" && waiting && (
+        {billingResult === "success" && (plan === "free" || plan === "paused") && waiting && (
           <p className="muted" role="status" style={{ marginBottom: 20 }}>
             Finishing up. Your plan will update in a few seconds...
           </p>
         )}
-        {billingResult === "success" && plan === "free" && !waiting && (
+        {billingResult === "success" && (plan === "free" || plan === "paused") && !waiting && (
           <p className="muted" role="status" style={{ marginBottom: 20 }}>
-            Your payment went through but your plan hasn't updated yet. Refresh in a minute; if it still says Free, reply to any of our emails and we'll sort it out.
+            Your payment went through but your plan hasn't updated yet. Refresh in a minute; if it still hasn't changed, reply to any of our emails and we'll sort it out.
           </p>
         )}
         {billingResult === "canceled" && (
@@ -202,7 +203,7 @@ export default function Billing() {
               {plan === "active" && details?.currentPeriodEnd && (
                 <p>
                   {details.cancelAtPeriodEnd
-                    ? <>Canceled. Your plan stays on until <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong>, then you move to Free and keep all your projects.</>
+                    ? <>Canceled. Your plan stays on until <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong>, then your workspace becomes read-only (paused) and you keep all your projects.</>
                     : <>Renews on <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong> ({proPriceLabel(details.interval)}).</>}
                 </p>
               )}
@@ -213,6 +214,45 @@ export default function Billing() {
               <button className="btn btn-primary" type="button" disabled={loadingPortal} onClick={manageBilling}>
                 {loadingPortal ? "Opening..." : plan === "past_due" ? "Update payment method" : "Manage billing"}
               </button>
+            </>
+          )}
+
+          {plan === "paused" && (
+            <>
+              <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+                Your workspace is paused. Your subscription ended without a payment in place, so
+                editing is off: you can still view and export everything, and all your projects
+                are exactly as you left them. Subscribe to pick up right where you left off.
+              </div>
+              <p>
+                Subscribe for the full product: unlimited projects, up to 25 members in your
+                workspace, and 25GB of document storage.
+                Monthly is ${PRO_MONTHLY_USD}; annual is ${PRO_ANNUAL_USD} (two months free).
+              </p>
+              <div className="inline-form">
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => upgrade("month")}
+                >
+                  Subscribe · ${PRO_MONTHLY_USD}/month
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  onClick={() => upgrade("year")}
+                >
+                  Subscribe · ${PRO_ANNUAL_USD}/year (2 months free)
+                </button>
+              </div>
+              {details?.hasBillingAccount && (
+                <p className="muted">
+                  Rather fix the card on your existing subscription?{" "}
+                  <button className="view-banner-link" type="button" disabled={loadingPortal} onClick={manageBilling}>
+                    Manage billing
+                  </button>
+                </p>
+              )}
             </>
           )}
 

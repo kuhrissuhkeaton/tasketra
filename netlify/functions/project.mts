@@ -5,6 +5,7 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
 import { isProjectManager, projectAccessCondition } from "../lib/ownership.ts";
 import { getAccessMode } from "../lib/flags.ts";
 import { json } from "../lib/http.ts";
+import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity } from "../lib/activity.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { isStage, STAGE_LABEL } from "../lib/stageChecklist.ts";
@@ -17,6 +18,11 @@ export default withSentry(async (req: Request) => {
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
 
   const database = db();
+
+  // v219: a paused (read-only) workspace can view and export, never write.
+  if (req.method !== "GET" && !(await canWrite(database, userId))) {
+    return json({ error: READ_ONLY_PAUSED_MESSAGE }, { status: 403 });
+  }
   // R6: the shared access fragment (ownership.ts) — one SQL shape for
   // "projects this user can see", parameterised by the access_mode flag
   // read once for this request. A fresh fragment per embedding.

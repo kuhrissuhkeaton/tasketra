@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PausedBanner } from "./PausedBanner";
 
 /**
  * v184 (redesign Phase 1, token sheet §4): the content sheet -- layer 3 of
@@ -31,6 +32,9 @@ export function ContentSheet({
       className={className ? `content-sheet ${className}` : "content-sheet"}
       aria-labelledby={labelledBy}
     >
+      {/* v219: the paused (read-only) workspace bar rides at the top of
+          every sheet; it renders nothing unless the plan is paused. */}
+      <PausedBanner />
       {children}
     </div>
   );

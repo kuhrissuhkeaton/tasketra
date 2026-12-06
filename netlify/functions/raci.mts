@@ -3,6 +3,7 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
+import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { loadRaci, isRaciRole } from "../lib/raciData.ts";
 
@@ -18,6 +19,11 @@ export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
   const database = db();
+
+  // v219: a paused (read-only) workspace can view and export, never write.
+  if (req.method !== "GET" && !(await canWrite(database, userId))) {
+    return json({ error: READ_ONLY_PAUSED_MESSAGE }, { status: 403 });
+  }
 
   if (req.method === "GET") {
     const projectId = new URL(req.url).searchParams.get("projectId");

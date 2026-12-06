@@ -130,7 +130,7 @@ export type User = {
   isAdmin?: boolean;
   /** False until they click the link we email at sign-up. Missing on older responses. */
   emailVerified?: boolean;
-  plan?: "founding" | "trialing" | "active" | "past_due" | "free";
+  plan?: "founding" | "trialing" | "active" | "past_due" | "paused" | "free";
   display_name?: string | null;
   job_title?: string | null;
   timezone?: string | null;
@@ -601,7 +601,7 @@ export type AdminAccount = {
 };
 
 export type BillingStatus = {
-  plan: "founding" | "trialing" | "active" | "past_due" | "free";
+  plan: "founding" | "trialing" | "active" | "past_due" | "paused" | "free";
   status: string | null;
   interval: "month" | "year" | null;
   currentPeriodEnd: string | null;

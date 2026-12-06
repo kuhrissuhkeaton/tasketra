@@ -79,7 +79,7 @@ describe("billing hardening", () => {
       }
     });
 
-    it("keeps Pro through a failed payment, then Free once the grace period is over", async () => {
+    it("keeps Pro through a failed payment, then Paused (read-only) once the grace period is over", async () => {
       const user = await createTestUser("pastdue@example.com");
       await signed(event("customer.subscription.updated", sub(user.id, "past_due")));
       expect(await getUserPlan(db(), user.id)).toBe("past_due");
@@ -90,7 +90,7 @@ describe("billing hardening", () => {
       expect(new Date(second.past_due_since).getTime()).toBe(new Date(first.past_due_since).getTime());
 
       await db().sql`UPDATE subscriptions SET past_due_since = now() - interval '15 days' WHERE user_id = ${user.id}`;
-      expect(await getUserPlan(db(), user.id)).toBe("free");
+      expect(await getUserPlan(db(), user.id)).toBe("paused");
 
       await signed(event("customer.subscription.updated", sub(user.id, "active")));
       expect(await getUserPlan(db(), user.id)).toBe("active");

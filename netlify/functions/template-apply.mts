@@ -3,6 +3,7 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
+import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { resolveTemplate } from "../lib/templateResolve.ts";
 import { applyTemplateToExisting } from "../lib/applyTemplate.ts";
@@ -22,6 +23,12 @@ export default withSentry(async (req: Request) => {
     return json({ error: "projectId and templateId are required." }, { status: 400 });
   }
   const database = db();
+
+  // v219: a paused (read-only) workspace can view and export, never write.
+  // (POST-only handler -- the 405 above has already narrowed the method.)
+  if (!(await canWrite(database, userId))) {
+    return json({ error: READ_ONLY_PAUSED_MESSAGE }, { status: 403 });
+  }
   const template = await resolveTemplate(database, userId, body.templateId);
   if (!template) return json({ error: "templateId is not a known project template." }, { status: 400 });
   if (!(await isProjectManager(userId, projectId))) return json({ error: "Not found" }, { status: 404 });

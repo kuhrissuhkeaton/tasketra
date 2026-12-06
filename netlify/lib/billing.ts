@@ -3,7 +3,10 @@ import type { ProjectCountRow, StorageTotalRow, SubscriptionStatusRow, UserFound
 
 // Central plan/limit logic. A user is on the paid plan if they're a founding
 // member (free forever, first 100 signups) OR have a subscription row in
-// 'trialing' or 'active' status (or a recent failed payment, see below). Everyone else is on the free tier.
+// 'trialing' or 'active' status (or a recent failed payment, see below).
+// Everyone else is on the free tier -- EXCEPT a user whose subscription
+// ended without paying (v219): they are "paused", read-only, which is a
+// different state from free (see planForSubscription).
 //
 // Limits:
 //  - Project count: free tier capped at FREE_PROJECT_LIMIT; paid/founding
@@ -24,8 +27,12 @@ export const MEMBER_LIMIT_PER_WORKSPACE = 25;
 
 // "past_due" = a renewal payment failed. Pro access continues for a grace
 // period while Stripe retries the card and the customer is asked to fix it;
-// after that the account drops to Free (nothing is deleted).
-export type PlanStatus = "founding" | "trialing" | "active" | "past_due" | "free";
+// after that the account is "paused" (v219): read-only, nothing deleted,
+// editing restored by subscribing again.
+// "paused" only ever applies to a user WITH a subscription row that ended
+// unpaid. A user with no subscription row at all is "free" (the legacy
+// grandfathered tier), never "paused".
+export type PlanStatus = "founding" | "trialing" | "active" | "past_due" | "paused" | "free";
 
 export const PAST_DUE_GRACE_DAYS = 14;
 
@@ -40,8 +47,15 @@ export function planForSubscription(status: string | null | undefined, pastDueSi
   if (status === "past_due") {
     if (!pastDueSince) return "past_due";
     const since = new Date(pastDueSince).getTime();
-    return now.getTime() - since < PAST_DUE_GRACE_DAYS * 86_400_000 ? "past_due" : "free";
+    return now.getTime() - since < PAST_DUE_GRACE_DAYS * 86_400_000 ? "past_due" : "paused";
   }
+  // v219: a subscription that ended without paying leaves the workspace
+  // read-only ("paused") rather than dropping it to the free tier: the
+  // trial was used, the data stays, editing waits for a subscription.
+  // "incomplete" is pre-trial limbo (checkout started, the trial never
+  // ran) and stays free-equivalent, as does no row at all (status
+  // null/undefined: the legacy grandfathered free tier).
+  if (status === "canceled" || status === "unpaid" || status === "incomplete_expired") return "paused";
   return "free";
 }
 
@@ -54,11 +68,26 @@ export async function getUserPlan(database: DatabaseConnection, userId: string):
 }
 
 export function isPaidPlan(plan: PlanStatus): boolean {
-  return plan !== "free";
+  return plan === "founding" || plan === "trialing" || plan === "active" || plan === "past_due";
+}
+
+/** The refusal every write gate returns while a workspace is paused. One
+ *  string, used by all of them, so the reason reads the same everywhere. */
+export const READ_ONLY_PAUSED_MESSAGE =
+  "This workspace is read-only because the trial ended without a subscription. Subscribe to keep editing.";
+
+/** v219 write gate: everyone can write except a paused (read-only) user.
+ *  Reads never call this -- a paused workspace stays fully viewable and
+ *  exportable; only creates/edits/deletes are refused. */
+export async function canWrite(database: DatabaseConnection, userId: string): Promise<boolean> {
+  return (await getUserPlan(database, userId)) !== "paused";
 }
 
 export async function canCreateProject(database: DatabaseConnection, userId: string): Promise<boolean> {
   const plan = await getUserPlan(database, userId);
+  // A paused user can't create at all -- they must not fall through to the
+  // free-tier limit below as if they were a fresh free user.
+  if (plan === "paused") return false;
   if (isPaidPlan(plan)) return true;
   const [{ count }] = await database.sql<ProjectCountRow>`
     SELECT count(*)::int AS count FROM projects WHERE owner_id = ${userId} AND deleted_at IS NULL AND closed_at IS NULL

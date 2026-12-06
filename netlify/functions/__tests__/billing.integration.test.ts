@@ -58,17 +58,17 @@ describe("billing plan limits", () => {
       expect(await getUserPlan(database, activeUser.id)).toBe("active");
     });
 
-    it("keeps past_due on Pro during the grace period, and treats canceled (or an expired grace period) as free", async () => {
+    it("keeps past_due on Pro during the grace period, and treats canceled (or an expired grace period) as paused (v219)", async () => {
       const database = db();
       const pastDue = await createTestUser("pastdue@example.com");
       await giveActiveSubscription(pastDue.id, "past_due");
       expect(await getUserPlan(database, pastDue.id)).toBe("past_due");
       await database.sql`UPDATE subscriptions SET past_due_since = now() - interval '30 days' WHERE user_id = ${pastDue.id}`;
-      expect(await getUserPlan(database, pastDue.id)).toBe("free");
+      expect(await getUserPlan(database, pastDue.id)).toBe("paused");
 
       const canceled = await createTestUser("canceled@example.com");
       await giveActiveSubscription(canceled.id, "canceled");
-      expect(await getUserPlan(database, canceled.id)).toBe("free");
+      expect(await getUserPlan(database, canceled.id)).toBe("paused");
     });
   });
 
@@ -116,6 +116,13 @@ describe("billing plan limits", () => {
         await createTestProject(user.id, `Project ${i}`);
       }
       expect(await canCreateProject(database, user.id)).toBe(true);
+    });
+
+    it("never lets a paused user create a project, even with no projects at all (v219)", async () => {
+      const user = await createTestUser("paused-create@example.com");
+      await giveActiveSubscription(user.id, "canceled");
+      const database = db();
+      expect(await canCreateProject(database, user.id)).toBe(false);
     });
 
     it("counts each user's projects independently -- one user's projects don't count against another's limit", async () => {
@@ -197,6 +204,7 @@ describe("billing plan limits", () => {
     it(`gives free-tier users a ${FREE_STORAGE_CAP_BYTES / 1024 / 1024 / 1024}GB cap and paid/founding users a ${PAID_STORAGE_CAP_BYTES / 1024 / 1024 / 1024}GB cap`, async () => {
       const database = db();
       expect(storageCapBytes("free")).toBe(FREE_STORAGE_CAP_BYTES);
+      expect(storageCapBytes("paused")).toBe(FREE_STORAGE_CAP_BYTES);
       expect(storageCapBytes("founding")).toBe(PAID_STORAGE_CAP_BYTES);
       expect(storageCapBytes("trialing")).toBe(PAID_STORAGE_CAP_BYTES);
       expect(storageCapBytes("active")).toBe(PAID_STORAGE_CAP_BYTES);

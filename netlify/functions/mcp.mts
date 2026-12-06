@@ -3,6 +3,7 @@ import { db } from "../lib/db.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { checkRateLimit } from "../lib/rate-limit.ts";
+import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { authenticateApiToken } from "../lib/apiTokens.ts";
 import { runWithUser } from "../lib/requestContext.ts";
 import {
@@ -210,6 +211,11 @@ async function callTool(database: any, userId: string, scope: string, name: stri
     throw new McpToolError(
       "This token is read-only, so it cannot make changes. To allow updates, create a read + write token in Tasketra under Account, Connect your AI, and reconnect with that token."
     );
+  }
+  // v219: a paused workspace (trial ended without a subscription) is
+  // read-only on every surface, MCP included. Read tools keep working.
+  if (WRITE_TOOL_NAMES.has(name) && !(await canWrite(database, userId))) {
+    throw new McpToolError(READ_ONLY_PAUSED_MESSAGE);
   }
   switch (name as ToolName) {
     case "list_projects":

@@ -3,6 +3,7 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { isProjectManager } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
+import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { CUSTOM_TEMPLATE_PREFIX, templateCounts, templateSummary, type ProjectTemplate } from "../../src/lib/projectTemplates.ts";
 import { buildStoredTemplate, sanitizeStored } from "../lib/templateFromProject.ts";
@@ -27,6 +28,11 @@ export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
   const database = db();
+
+  // v219: a paused (read-only) workspace can view and export, never write.
+  if (req.method !== "GET" && !(await canWrite(database, userId))) {
+    return json({ error: READ_ONLY_PAUSED_MESSAGE }, { status: 403 });
+  }
 
   if (req.method === "GET") {
     const rows = await database.sql`

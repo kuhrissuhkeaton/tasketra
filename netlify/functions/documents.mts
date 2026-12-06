@@ -6,7 +6,7 @@ import { json } from "../lib/http.ts";
 import { logActivity } from "../lib/activity.ts";
 import { documentsStore } from "../lib/blobs.ts";
 import { withSentry } from "../lib/sentry.ts";
-import { canUploadBytes, getUserPlan, isPaidPlan, storageCapBytes, storageUsedBytes } from "../lib/billing.ts";
+import { canUploadBytes, getUserPlan, isPaidPlan, storageCapBytes, storageUsedBytes, canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
 
 // Project documentation uploads (specs, contracts, reference PDFs/images).
@@ -54,6 +54,11 @@ export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
   const database = db();
+
+  // v219: a paused (read-only) workspace can view and export, never write.
+  if (req.method !== "GET" && !(await canWrite(database, userId))) {
+    return json({ error: READ_ONLY_PAUSED_MESSAGE }, { status: 403 });
+  }
   const url = new URL(req.url);
 
   if (req.method === "GET") {
