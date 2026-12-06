@@ -174,6 +174,9 @@ describe("AppSidebar v174 structure (v184 frame)", () => {
     expect(logo.getAttribute("href")).toBe("/app");
     expect(logo.getAttribute("aria-label")).toBe("Tasketra home");
     expect(logo.querySelector(".brand-lockup-name")?.textContent).toBe("tasketra");
+    // v218.1: the glyph's default tone stays ivory for dark surfaces --
+    // the ink tone exists only where a caller opts in (the auth card).
+    expect(logo.querySelector("svg rect")?.getAttribute("stroke")).toBe("#F2EBD9");
     // v207: the collapse control moved out of this row to the top
     // bar (the standard panel glyph); the brand card wraps the
     // wordmark alone.

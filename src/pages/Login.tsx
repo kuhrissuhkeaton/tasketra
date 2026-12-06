@@ -109,7 +109,7 @@ export default function Login() {
   return (
     <main className="auth-screen">
       <div className="auth-card">
-        <Wordmark />
+        <Wordmark mark markTone="ink" />
         {mode === "register" ? (
           <div className="auth-offer">
             <h1 className="auth-headline">{copy.headline}</h1>
@@ -182,7 +182,7 @@ export default function Login() {
           <>
             <p className="auth-founder-note">
               Built by a PM with 15+ years in the field. Reply to any email from us and I read it.
-              <span className="auth-founder-sign">Karissa</span>
+              <span className="auth-founder-sign">— Karissa</span>
             </p>
             <p className="auth-consent">
               By creating an account, you agree to Tasketra's{" "}

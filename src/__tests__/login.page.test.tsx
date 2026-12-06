@@ -107,6 +107,22 @@ describe("register page: one offer, whatever the link said", () => {
     expect(container.querySelector(".brand-lockup-beta")).toBeNull();
   });
 
+  it("carries the Level glyph beside the wordmark, in ink for the light card (v218.1)", async () => {
+    await render("/login?mode=register");
+    // Kk at the v218 gate: the create-account page needs the logo. The
+    // lockup gains the Level glyph; its strokes are the favicon's ink
+    // (#1C2415), not the sidebar's ivory, so it reads on the white card.
+    const lockup = container.querySelector(".brand-lockup")!;
+    expect(lockup).not.toBeNull();
+    const glyph = lockup.querySelector("svg")!;
+    expect(glyph).not.toBeNull();
+    expect(glyph.getAttribute("viewBox")).toBe("26 71 148 58");
+    expect(glyph.querySelector("rect")?.getAttribute("stroke")).toBe("#1C2415");
+    // The lime bubble is the same in both tones.
+    expect(glyph.querySelectorAll("rect")[3]?.getAttribute("fill")).toBe("#CFEA46");
+    expect(lockup.querySelector(".brand-lockup-name")?.textContent).toBe("tasketra");
+  });
+
   it("keeps the helper text, the founder note and the terms line", async () => {
     await render("/login?mode=register");
     expect(container.textContent).toContain("At least 8 characters. One email, one account.");
@@ -114,6 +130,8 @@ describe("register page: one offer, whatever the link said", () => {
     expect(container.textContent).not.toContain("20+ years");
     expect(container.textContent).toContain("Terms of Service");
     const note = container.querySelector(".auth-founder-note")!;
+    // v218.1 (Kk's gate call): the sign-off carries a dash -- "— Karissa".
+    expect(note.querySelector(".auth-founder-sign")?.textContent).toBe("— Karissa");
     const consent = container.querySelector(".auth-consent")!;
     expect(note.compareDocumentPosition(consent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
