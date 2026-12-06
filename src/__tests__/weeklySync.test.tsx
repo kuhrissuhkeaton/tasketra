@@ -219,4 +219,63 @@ describe("Weekly sync", () => {
     await renderPage();
     expect(container.querySelector('a[href="/app/sync"]')?.textContent).toContain("Weekly Sync");
   });
+
+  it("switches the recap to the Executive report, and a clicked tile drills in at executive depth (v215)", async () => {
+    m.getWeeklySync.mockResolvedValue(DATA);
+    await renderPage();
+    const audBtn = (label: string) =>
+      Array.from(container.querySelectorAll(".sync-aud-btn")).find((b) => b.textContent === label);
+    await act(async () => { audBtn("Executive")!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const card = container.querySelector(".sync-recap-card");
+    expect(card?.textContent).toContain("Decisions needed");
+    expect(card?.textContent).toContain("Pick a vendor");
+    expect(card?.textContent).toContain("Exceptions");
+    // Both fixture projects are non-green, so both are exceptions; the
+    // recap's team blocks are gone in this view.
+    expect(card?.textContent).not.toContain("Checked in");
+    // Clicking "At risk" opens the drill-in: that project, its verdict
+    // and reasons — and not the other project (audience depth).
+    const tile = Array.from(card!.querySelectorAll(".sync-stat-btn")).find((b) => b.textContent?.includes("At risk"));
+    await act(async () => { tile!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const detail = card!.querySelector(".sync-detail");
+    expect(detail?.textContent).toContain("Website Relaunch");
+    expect(detail?.textContent).toContain("At risk.");
+    expect(detail?.textContent).not.toContain("Office Move");
+    // A second click closes it.
+    await act(async () => { tile!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    expect(card!.querySelector(".sync-detail")).toBeNull();
+  });
+
+  it("switches to the Sponsor report: one card per project, waiting decisions first (v215)", async () => {
+    m.getWeeklySync.mockResolvedValue(DATA);
+    await renderPage();
+    const audBtn = (label: string) =>
+      Array.from(container.querySelectorAll(".sync-aud-btn")).find((b) => b.textContent === label);
+    await act(async () => { audBtn("Sponsor")!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const cards = container.querySelectorAll(".sync-sponsor-card");
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain("Website Relaunch");
+    expect(cards[0].textContent).toContain("Waiting on a decision");
+    expect(cards[0].textContent).toContain("Pick a vendor");
+    // Each card carries only its own project's asks: Office Move's card
+    // waits on "Hire a designer", not on Website Relaunch's vendor pick.
+    expect(cards[1].textContent).toContain("Hire a designer");
+    expect(cards[1].textContent).not.toContain("Pick a vendor");
+  });
+
+  it("copies the Executive text while the Executive report is showing (v215)", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    m.getWeeklySync.mockResolvedValue(DATA);
+    await renderPage();
+    const audBtn = Array.from(container.querySelectorAll(".sync-aud-btn")).find((b) => b.textContent === "Executive");
+    await act(async () => { audBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const button = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Copy recap");
+    await act(async () => { button!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const copied = String(writeText.mock.calls[0][0]);
+    expect(copied).toContain("— Executive");
+    expect(copied).toContain("Decisions needed:");
+    expect(copied).toContain("1. Pick a vendor (Website Relaunch)");
+    expect(copied).not.toContain("Asks waiting:");
+  });
 });

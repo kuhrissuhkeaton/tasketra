@@ -8,7 +8,7 @@
 import type { WeeklySyncAsk, WeeklySyncData, WeeklySyncProject } from "./api";
 import { daysBetween } from "./calendarItems";
 import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, healthReasonsLine } from "./healthLabels";
-import { dayKeyInZone, fmtDay } from "./format";
+import { dayKeyInZone, fmtDay, fmtMoney } from "./format";
 
 type Health = WeeklySyncProject["health"];
 
@@ -207,5 +207,131 @@ export function buildRecap(payload: WeeklySyncData, todayISO: string, sections?:
     lines.push("Clean sweep: nobody is waiting on anybody.");
   }
 
+  return lines.join("\n");
+}
+
+/**
+ * v215 (audience reports): the Executive and Sponsor cuts of the same
+ * payload. One set of numbers, three depths — the words differ, the
+ * figures never do. A fact the payload does not carry is omitted, the
+ * same rule the team recap has always kept.
+ */
+
+/** "waiting on Amy Approver; needed by Nov 12, 2026, waiting 14 days". */
+function decisionTail(a: WeeklySyncAsk, todayKey: string): string {
+  const who = a.recipients.length > 0 ? `waiting on ${a.recipients.join(", ")}` : "no one named yet";
+  const when = a.deadline ? `needed by ${formatDateKey(a.deadline)}` : "no date set";
+  const waited = daysBetween(dayKeyInZone(a.createdAt), todayKey);
+  const age = waited > 0 ? `, waiting ${waited} ${plural(waited, "day", "days")}` : "";
+  return `${who}; ${when}${age}`;
+}
+
+function countsLine(payload: WeeklySyncData): string {
+  const { projects } = payload;
+  const counts: [Health, number][] = [
+    ["on_track", projects.filter((p) => p.health === "on_track").length],
+    ["at_risk", projects.filter((p) => p.health === "at_risk").length],
+    ["off_track", projects.filter((p) => p.health === "off_track").length],
+  ];
+  const groups = counts.filter(([, n]) => n > 0).map(([h, n]) => `${n} ${HEALTH_LABEL_LOWERCASE[h]}`);
+  return `${projects.length} ${plural(projects.length, "project", "projects")}: ${groups.join(", ")}.`;
+}
+
+/**
+ * The Executive cut: one screen. Decisions needed first, then the
+ * exceptions only — a project the engine calls on track earns no lines
+ * here beyond the count. Milestones ahead close it.
+ */
+export function buildExecutiveRecap(payload: WeeklySyncData, todayISO: string): string {
+  const lines: string[] = [`Weekly sync — ${formatDateKeyLong(todayISO)} — Executive`];
+  const { projects, asks } = payload;
+  if (projects.length === 0) {
+    lines.push("No active projects.");
+    return lines.join("\n");
+  }
+  lines.push(countsLine(payload));
+
+  lines.push("");
+  lines.push("Decisions needed:");
+  if (asks.length === 0) {
+    lines.push("None waiting.");
+  } else {
+    asks.forEach((a, i) => {
+      lines.push(`${i + 1}. ${a.title} (${a.projectName}) — ${decisionTail(a, todayISO)}`);
+    });
+  }
+
+  const exceptions = projects.filter((p) => p.health !== "on_track");
+  if (exceptions.length > 0) {
+    lines.push("");
+    lines.push("Exceptions:");
+    for (const p of exceptions) {
+      const reasons = healthReasonsLine(p.healthReasons);
+      lines.push(`- ${p.name}: ${statusHeadline(p)}${reasons ? ` ${reasons}.` : ""}`);
+    }
+  }
+
+  const milestones = payload.milestones ?? [];
+  if (milestones.length > 0) {
+    lines.push("");
+    lines.push("Milestones ahead:");
+    for (const m of milestones) lines.push(`- ${formatDateKey(m.date)}: ${m.title} (${m.projectName})`);
+  }
+
+  return lines.join("\n");
+}
+
+/** One sponsor project block: what's waiting, then the standing facts. */
+function sponsorBlock(p: WeeklySyncProject, asks: WeeklySyncAsk[], todayISO: string): string[] {
+  const lines: string[] = [`${p.name} — ${statusHeadline(p)}`];
+  if (asks.length > 0) {
+    lines.push("Waiting on a decision:");
+    for (const a of asks) lines.push(`- ${a.title} — ${decisionTail(a, todayISO)}`);
+  }
+  const facts: string[] = [];
+  if (p.overdueTasks > 0) facts.push(`${p.overdueTasks} ${plural(p.overdueTasks, "task", "tasks")} past due`);
+  if (p.bac != null) {
+    let budget = `Budget ${fmtMoney(p.bac)}, spent ${fmtMoney(p.spent ?? 0)}`;
+    if (p.forecast != null) budget += `, forecast final cost ${fmtMoney(p.forecast)}`;
+    if (p.cpi != null) budget += ` (CPI ${p.cpi.toFixed(2)})`;
+    facts.push(budget);
+  }
+  if ((p.tasksTotal ?? 0) > 0) {
+    const pct = p.percentComplete != null
+      ? Math.round(p.percentComplete * 100)
+      : Math.round(((p.tasksDone ?? 0) / (p.tasksTotal ?? 1)) * 100);
+    facts.push(`${pct}% of work complete (${p.tasksDone ?? 0} of ${p.tasksTotal} tasks)`);
+  }
+  if ((p.highRisks ?? 0) > 0) facts.push(`${p.highRisks} high ${plural(p.highRisks ?? 0, "risk", "risks")} open`);
+  else if ((p.openRisks ?? 0) > 0) facts.push(`${p.openRisks} ${plural(p.openRisks ?? 0, "risk", "risks")} open`);
+  if ((p.pendingChanges ?? 0) > 0) facts.push(`${p.pendingChanges} scope ${plural(p.pendingChanges ?? 0, "change", "changes")} awaiting approval`);
+  lines.push(facts.length > 0 ? `Status: ${facts.join(" · ")}` : "Status: nothing outstanding.");
+  if ((p.topRisks ?? []).length > 0) {
+    lines.push("Top risks:");
+    for (const t of p.topRisks ?? []) lines.push(`- ${t}`);
+  }
+  if ((p.pendingChangeTitles ?? []).length > 0) {
+    lines.push("Scope changes awaiting approval:");
+    for (const t of p.pendingChangeTitles ?? []) lines.push(`- ${t}`);
+  }
+  return lines;
+}
+
+/**
+ * The Sponsor cut: one block per project — the decisions waiting on the
+ * sponsor first, then status against the plan in the sponsor's figures
+ * (budget, forecast, work complete, risks, scope changes).
+ */
+export function buildSponsorRecap(payload: WeeklySyncData, todayISO: string): string {
+  const lines: string[] = [`Weekly sync — ${formatDateKeyLong(todayISO)} — Sponsor`];
+  const { projects, asks } = payload;
+  if (projects.length === 0) {
+    lines.push("No active projects.");
+    return lines.join("\n");
+  }
+  projects.forEach((p, i) => {
+    if (i > 0) lines.push("");
+    lines.push(...sponsorBlock(p, asks.filter((a) => a.projectId === p.id), todayISO));
+  });
   return lines.join("\n");
 }

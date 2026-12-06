@@ -1230,6 +1230,25 @@ export type WeeklySyncProject = {
   overdueTasks: number;
   /** Open decision requests. */
   openDecisions: number;
+  /** v215 (audience reports): the sponsor figures. bac is the project's
+   *  budget at completion (null when no budget is set); spent is the sum
+   *  of its cost entries; cpi/spi/forecast/percentComplete come from the
+   *  one shared EVM, so they match the project's own status report. */
+  bac?: number | null;
+  spent?: number;
+  cpi?: number | null;
+  spi?: number | null;
+  forecast?: number | null;
+  percentComplete?: number | null;
+  tasksDone?: number;
+  tasksTotal?: number;
+  /** High-exposure risks still open, and up to three of their titles. */
+  highRisks?: number;
+  openRisks?: number;
+  topRisks?: string[];
+  /** Scope changes still awaiting a decision (status 'proposed'). */
+  pendingChanges?: number;
+  pendingChangeTitles?: string[];
 };
 
 /** One open decision request in the sync page's "Asks to sort" queue. */
@@ -1246,9 +1265,33 @@ export type WeeklySyncAsk = {
   recipients: string[];
 };
 
+/** One upcoming milestone in the sync payload (v215). */
+export type WeeklySyncMilestone = {
+  projectId: string;
+  projectName: string;
+  title: string;
+  /** YYYY-MM-DD. */
+  date: string;
+};
+
+/** One overdue leaf task in the sync payload (v215): the team report's depth. */
+export type WeeklySyncOverdueTask = {
+  projectId: string;
+  projectName: string;
+  title: string;
+  /** The resolved owner name ("Unassigned" when nobody is named). */
+  owner: string;
+  /** YYYY-MM-DD. */
+  dueDate: string;
+};
+
 export type WeeklySyncData = {
   projects: WeeklySyncProject[];
   asks: WeeklySyncAsk[];
+  /** v215: milestones ahead across the portfolio, soonest first (max 5). */
+  milestones?: WeeklySyncMilestone[];
+  /** v215: open leaf tasks past due, most overdue first (max 50). */
+  overdueTasks?: WeeklySyncOverdueTask[];
 };
 
 /** Global search (v159): name/title matches across everything the user can

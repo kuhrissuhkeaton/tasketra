@@ -9,11 +9,11 @@ import syncHandler from "../weekly-sync.mts";
 // they only seed state. Dates are chosen relative to a "today" in early
 // November 2026: 2026-10-* is safely past, 2026-12-* safely future.
 
-async function insertTask(projectId: string, opts: { title?: string; status?: string; dueDate?: string | null; parentId?: string } = {}) {
+async function insertTask(projectId: string, opts: { title?: string; status?: string; dueDate?: string | null; parentId?: string; ownerName?: string } = {}) {
   const database = db();
   const [row] = await database.sql<{ id: string }>`
-    INSERT INTO tasks (project_id, title, status, due_date, parent_task_id)
-    VALUES (${projectId}, ${opts.title ?? "Seed task"}, ${opts.status ?? "not_started"}, ${opts.dueDate ?? null}, ${opts.parentId ?? null})
+    INSERT INTO tasks (project_id, title, status, due_date, parent_task_id, owner_name)
+    VALUES (${projectId}, ${opts.title ?? "Seed task"}, ${opts.status ?? "not_started"}, ${opts.dueDate ?? null}, ${opts.parentId ?? null}, ${opts.ownerName ?? null})
     RETURNING id
   `;
   return row.id;
@@ -226,5 +226,80 @@ describe("weekly-sync", () => {
     const unnamed = data.asks.find((a: any) => a.title === "No recipients");
     expect(unnamed.recipients).toEqual([]);
     expect(unnamed.context).toBeNull();
+  });
+
+  it("v215: carries the audience-report figures — budget EVM, high-risk titles, pending changes, milestones, overdue owners", async () => {
+    const user = await createTestUser("ws-audience@example.com");
+    const project = await createTestProject(user.id, "Audience Project");
+    const database = db();
+    await database.sql`UPDATE projects SET budget_at_completion = 100000 WHERE id = ${project.id}`;
+    await database.sql`INSERT INTO cost_entries (project_id, description, amount) VALUES (${project.id}, 'Venue deposit', 25000)`;
+
+    // Leaf tasks: 3 total, 1 done (due in the past), 1 open overdue with a
+    // named owner, 1 open due in the future.
+    await insertTask(project.id, { title: "Overdue leaf", dueDate: "2026-10-01", ownerName: "Pat Field" });
+    await insertTask(project.id, { title: "Done leaf", status: "done", dueDate: "2026-10-01" });
+    await insertTask(project.id, { title: "Future leaf", dueDate: "2027-06-01" });
+
+    // One high risk by the shared definition (both bands high, no scores)
+    // and one that is not high (medium probability).
+    await database.sql`
+      INSERT INTO risks (project_id, title, probability, impact, status)
+      VALUES (${project.id}, 'Venue capacity', 'high', 'high', 'open')
+    `;
+    await database.sql`
+      INSERT INTO risks (project_id, title, probability, impact, status)
+      VALUES (${project.id}, 'Weather on the day', 'medium', 'high', 'open')
+    `;
+
+    // One scope change still proposed, one already approved.
+    await database.sql`
+      INSERT INTO change_requests (project_id, title, status)
+      VALUES (${project.id}, 'Add a second room', 'proposed')
+    `;
+    await database.sql`
+      INSERT INTO change_requests (project_id, title, status)
+      VALUES (${project.id}, 'Already decided', 'approved')
+    `;
+
+    // One milestone ahead, one in the past, one future phase (not a milestone).
+    await database.sql`
+      INSERT INTO roadmap_items (project_id, type, title, start_date, status)
+      VALUES (${project.id}, 'milestone', 'Contract signed', '2026-12-20', 'not_started')
+    `;
+    await database.sql`
+      INSERT INTO roadmap_items (project_id, type, title, start_date, status)
+      VALUES (${project.id}, 'milestone', 'Old milestone', '2026-11-01', 'not_started')
+    `;
+    await database.sql`
+      INSERT INTO roadmap_items (project_id, type, title, start_date, status)
+      VALUES (${project.id}, 'phase', 'Not a milestone', '2026-12-21', 'not_started')
+    `;
+
+    const data = await jsonBody<any>(await get(user));
+    expect(data.projects).toHaveLength(1);
+    const p = data.projects[0];
+    // Budget EVM from the one shared computation: EV = 1/3 of $100,000,
+    // CPI = EV / $25,000 ≈ 1.33, forecast = BAC / CPI.
+    expect(p.bac).toBe(100000);
+    expect(p.spent).toBe(25000);
+    expect(p.cpi).toBeCloseTo(1.33, 2);
+    expect(p.forecast).toBeCloseTo(75187.97, 1);
+    expect(p.percentComplete).toBeCloseTo(1 / 3, 3);
+    expect(p.tasksDone).toBe(1);
+    expect(p.tasksTotal).toBe(3);
+    expect(p.highRisks).toBe(1);
+    expect(p.openRisks).toBe(2);
+    expect(p.topRisks).toEqual(["Venue capacity"]);
+    expect(p.pendingChanges).toBe(1);
+    expect(p.pendingChangeTitles).toEqual(["Add a second room"]);
+    // Only the future milestone, serialized as a date key.
+    expect(data.milestones).toEqual([
+      { projectId: project.id, projectName: "Audience Project", title: "Contract signed", date: "2026-12-20" },
+    ]);
+    // Only the open overdue leaf, with its resolved owner.
+    expect(data.overdueTasks).toEqual([
+      { projectId: project.id, projectName: "Audience Project", title: "Overdue leaf", owner: "Pat Field", dueDate: "2026-10-01" },
+    ]);
   });
 });
