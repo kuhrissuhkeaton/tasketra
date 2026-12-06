@@ -11,6 +11,13 @@ import { localDateKey } from "../lib/today";
 import { daysBetween } from "../lib/calendarItems";
 import { HEALTH_LABEL, HEALTH_LABEL_LOWERCASE, type HealthValue } from "../lib/healthLabels";
 import { buildExecutiveRecap, buildRecap, buildSponsorRecap, buildSyncSections, formatDateKey, projectStatusLine, statusHeadline } from "../lib/syncRecap";
+import {
+  defaultSectionPrefs,
+  enabledSectionIds,
+  sectionLabel,
+  useSectionPrefs,
+  type SyncAudience,
+} from "../lib/syncSections";
 import { fmtMoney } from "../lib/format";
 import { healthReasonsLine } from "../lib/healthLabels";
 import { useDelight } from "../lib/delight";
@@ -118,8 +125,13 @@ export default function WeeklySync() {
   // the same payload. Team is the original recap; Executive and Sponsor
   // are the new audience reports. `detail` is the open drill-in under a
   // clicked number (a tile key), or null when every number is closed.
-  const [audience, setAudience] = useState<"team" | "executive" | "sponsor">("team");
+  const [audience, setAudience] = useState<SyncAudience>("team");
   const [detail, setDetail] = useState<string | null>(null);
+  // v216 (#7 build 2): the section arrangement for the active report.
+  const [prefs, setPrefs] = useSectionPrefs(audience);
+  const [editing, setEditing] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const enabled = enabledSectionIds(prefs);
 
   useEffect(() => {
     api.getWeeklySync().then(setData).catch(() => setError("Couldn't load your weekly sync."));
@@ -150,10 +162,10 @@ export default function WeeklySync() {
     : undefined;
   const recap = data
     ? audience === "executive"
-      ? buildExecutiveRecap(data, todayKey)
+      ? buildExecutiveRecap(data, todayKey, enabled)
       : audience === "sponsor"
-        ? buildSponsorRecap(data, todayKey)
-        : buildRecap(data, todayKey, recapSections, { delight })
+        ? buildSponsorRecap(data, todayKey, enabled)
+        : buildRecap(data, todayKey, recapSections, { delight, order: enabled })
     : "";
   // The header states the counts the way the recap counts them -- by
   // the engine verdict (R3; v159's rule was the stated headline) -- so
@@ -385,7 +397,7 @@ export default function WeeklySync() {
                     role="tab"
                     aria-selected={audience === key}
                     className={`sync-aud-btn${audience === key ? " on" : ""}`}
-                    onClick={() => { setAudience(key); setDetail(null); }}
+                    onClick={() => { setAudience(key); setDetail(null); setEditing(false); }}
                   >
                     {key === "team" ? "Team" : key === "executive" ? "Executive" : "Sponsor"}
                   </button>
@@ -400,125 +412,269 @@ export default function WeeklySync() {
                       {weekLabel} · {data.projects.length} {plural(data.projects.length, "project", "projects")}
                     </span>
                   </div>
-                  <button type="button" className="btn btn-primary" onClick={copyRecap}>
-                    {copied ? "Copied" : "Copy recap"}
-                  </button>
+                  <div className="sync-recap-actions">
+                    <button type="button" className="sync-edit-btn" onClick={() => setEditing(!editing)}>
+                      {editing ? "Close editor" : "Edit sections"}
+                    </button>
+                    <button type="button" className="btn btn-primary" onClick={copyRecap}>
+                      {copied ? "Copied" : "Copy recap"}
+                    </button>
+                  </div>
                 </div>
+                {editing ? (
+                  <div className="sync-edit">
+                    <p className="sync-aud-note">
+                      Sections for the {audience === "team" ? "Team" : audience === "executive" ? "Executive" : "Sponsor"} report.
+                      Drag a section to reorder it, or use the arrows. Switch off what doesn't matter this week;
+                      switch a library section on to add it. Your arrangement is saved on this device.
+                    </p>
+                    <ul className="sync-edit-list">
+                      {prefs.order.map((id, idx) => {
+                        const on = !prefs.off.includes(id);
+                        const label = sectionLabel(audience, id);
+                        const move = (dir: -1 | 1) => {
+                          const next = [...prefs.order];
+                          const j = idx + dir;
+                          if (j < 0 || j >= next.length) return;
+                          [next[idx], next[j]] = [next[j], next[idx]];
+                          setPrefs({ ...prefs, order: next });
+                        };
+                        return (
+                          <li
+                            key={id}
+                            className={`sync-edit-row${on ? "" : " off"}`}
+                            draggable
+                            onDragStart={() => setDragId(id)}
+                            onDragEnd={() => setDragId(null)}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              if (!dragId || dragId === id) return;
+                              const next = prefs.order.filter((x) => x !== dragId);
+                              next.splice(next.indexOf(id), 0, dragId);
+                              setPrefs({ ...prefs, order: next });
+                            }}
+                          >
+                            <span className="sync-edit-handle" aria-hidden="true">⠿</span>
+                            <span className="sync-edit-name">{label}</span>
+                            <button type="button" className="sync-edit-move" aria-label={`Move ${label} up`} disabled={idx === 0} onClick={() => move(-1)}>↑</button>
+                            <button type="button" className="sync-edit-move" aria-label={`Move ${label} down`} disabled={idx === prefs.order.length - 1} onClick={() => move(1)}>↓</button>
+                            <button
+                              type="button"
+                              className={`sync-edit-toggle${on ? " on" : ""}`}
+                              aria-pressed={on}
+                              aria-label={`${label} ${on ? "on" : "off"}`}
+                              onClick={() => setPrefs({ ...prefs, off: on ? [...prefs.off, id] : prefs.off.filter((x) => x !== id) })}
+                            >
+                              {on ? "On" : "Off"}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <div className="sync-edit-foot">
+                      <button type="button" className="sync-edit-btn" onClick={() => setPrefs(defaultSectionPrefs(audience))}>
+                        Reset to default
+                      </button>
+                      <button type="button" className="btn btn-primary" onClick={() => setEditing(false)}>
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                <>
                 {audience === "team" && (
                 <>
-                <div className="sync-recap-block">
-                  <h3 className="sync-recap-h">Checked in</h3>
-                  {data.projects.length === 0 ? (
-                    <p className="sync-recap-p">No active projects.</p>
-                  ) : (
-                    <p className="sync-recap-p">{checkedInProse(data.projects)}</p>
-                  )}
-                </div>
-                {data.asks.length > 0 && (
-                  <div className="sync-recap-block">
-                    <h3 className="sync-recap-h">Waiting on</h3>
-                    <ul className="sync-recap-list">
-                      {data.asks.map((a) => (
-                        <li key={a.id}>
-                          <strong>{a.title}</strong> ({a.projectName}) — {askRecapTail(a, todayKey)}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {recapBlocks.map((b) => (
-                  <div className="sync-recap-block" key={b.label}>
-                    <h3 className="sync-recap-h">{b.label}</h3>
-                    <ul className="sync-recap-list">
-                      {b.lines.map((line, i) => (
-                        <li key={i}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-                {data.asks.length === 0 && data.projects.length > 0 && delight && (
+                {enabled.map((id) => {
+                  if (id === "checked_in") {
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">Checked in</h3>
+                        {data.projects.length === 0 ? (
+                          <p className="sync-recap-p">No active projects.</p>
+                        ) : (
+                          <p className="sync-recap-p">{checkedInProse(data.projects)}</p>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (id === "waiting_on") {
+                    if (data.asks.length === 0) return null;
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">Waiting on</h3>
+                        <ul className="sync-recap-list">
+                          {data.asks.map((a) => (
+                            <li key={a.id}>
+                              <strong>{a.title}</strong> ({a.projectName}) — {askRecapTail(a, todayKey)}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  if (id === "wins" || id === "blockers" || id === "next_week") {
+                    const label = id === "wins" ? "Wins" : id === "blockers" ? "Blockers" : "Next week";
+                    const block = recapBlocks.find((b) => b.label === label);
+                    if (!block) return null;
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">{block.label}</h3>
+                        <ul className="sync-recap-list">
+                          {block.lines.map((line, i) => (
+                            <li key={i}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  if (id === "milestones") {
+                    const ms = data.milestones ?? [];
+                    if (ms.length === 0) return null;
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">Milestones ahead</h3>
+                        <ul className="sync-recap-list">
+                          {ms.map((mm, i) => (
+                            <li key={i}>{formatDateKey(mm.date)}: {mm.title} ({mm.projectName})</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  if (id === "overdue") {
+                    const od = data.overdueTasks ?? [];
+                    if (od.length === 0) return null;
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">Overdue tasks</h3>
+                        <ul className="sync-recap-list">
+                          {od.map((t, i) => (
+                            <li key={i}><strong>{t.title}</strong> ({t.projectName}) — {t.owner}, due {formatDateKey(t.dueDate)}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  return null;
+                })}
+                {enabled.includes("waiting_on") && data.asks.length === 0 && data.projects.length > 0 && delight && (
                   <p className="sync-recap-p sync-recap-clean">Clean sweep: nobody is waiting on anybody.</p>
                 )}
                 </>
                 )}
                 {audience === "executive" && (
                 <>
-                <div className="sync-stats" aria-label="Portfolio status">
-                  {([
-                    ["exec:projects", data.projects.length, "Projects"],
-                    ["exec:on_track", data.projects.filter((p) => p.health === "on_track").length, "On track"],
-                    ["exec:at_risk", data.projects.filter((p) => p.health === "at_risk").length, "At risk"],
-                    ["exec:off_track", data.projects.filter((p) => p.health === "off_track").length, "Off track"],
-                  ] as [string, number, string][]).map(([key, n, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className="sync-stat sync-stat-btn"
-                      aria-expanded={detail === key}
-                      onClick={() => setDetail(detail === key ? null : key)}
-                    >
-                      <span className="sync-stat-value">{n}</span>
-                      <span className="sync-stat-label">{label}</span>
-                    </button>
-                  ))}
-                </div>
-                {detail?.startsWith("exec:") && (
-                  <div className="sync-detail">
-                    {execDetailProjects.length === 0 ? (
-                      <p className="sync-recap-p">None.</p>
-                    ) : (
-                      <ul className="sync-detail-list">
-                        {execDetailProjects.map((p) => {
-                          const reasons = healthReasonsLine(p.healthReasons);
-                          return (
-                            <li key={p.id}>
-                              <strong>{p.name}</strong> — {statusHeadline(p)}{reasons ? ` ${reasons}.` : ""}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                )}
-                <div className="sync-recap-block">
-                  <h3 className="sync-recap-h">Decisions needed</h3>
-                  {data.asks.length === 0 ? (
-                    <p className="sync-recap-p">None waiting.</p>
-                  ) : (
-                    <ol className="sync-recap-list sync-decisions">
-                      {data.asks.map((a) => (
-                        <li key={a.id}>
-                          <strong>{a.title}</strong> ({a.projectName}) — {askRecapTail(a, todayKey)}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </div>
-                {exceptions.length > 0 && (
-                  <div className="sync-recap-block">
-                    <h3 className="sync-recap-h">Exceptions</h3>
-                    <ul className="sync-recap-list">
-                      {exceptions.map((p) => {
-                        const reasons = healthReasonsLine(p.healthReasons);
-                        return (
-                          <li key={p.id}>
-                            <strong>{p.name}</strong> — {statusHeadline(p)}{reasons ? ` ${reasons}.` : ""}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-                {(data.milestones ?? []).length > 0 && (
-                  <div className="sync-recap-block">
-                    <h3 className="sync-recap-h">Milestones ahead</h3>
-                    <ul className="sync-recap-list">
-                      {(data.milestones ?? []).map((mm, i) => (
-                        <li key={i}>{formatDateKey(mm.date)}: <strong>{mm.title}</strong> ({mm.projectName})</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+                {enabled.map((id) => {
+                  if (id === "counts") {
+                    return (
+                      <div key={id}>
+                        <div className="sync-stats" aria-label="Portfolio status">
+                          {([
+                            ["exec:projects", data.projects.length, "Projects"],
+                            ["exec:on_track", data.projects.filter((p) => p.health === "on_track").length, "On track"],
+                            ["exec:at_risk", data.projects.filter((p) => p.health === "at_risk").length, "At risk"],
+                            ["exec:off_track", data.projects.filter((p) => p.health === "off_track").length, "Off track"],
+                          ] as [string, number, string][]).map(([key, n, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              className="sync-stat sync-stat-btn"
+                              aria-expanded={detail === key}
+                              onClick={() => setDetail(detail === key ? null : key)}
+                            >
+                              <span className="sync-stat-value">{n}</span>
+                              <span className="sync-stat-label">{label}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {detail?.startsWith("exec:") && (
+                          <div className="sync-detail">
+                            {execDetailProjects.length === 0 ? (
+                              <p className="sync-recap-p">None.</p>
+                            ) : (
+                              <ul className="sync-detail-list">
+                                {execDetailProjects.map((p) => {
+                                  const reasons = healthReasonsLine(p.healthReasons);
+                                  return (
+                                    <li key={p.id}>
+                                      <strong>{p.name}</strong> — {statusHeadline(p)}{reasons ? ` ${reasons}.` : ""}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (id === "decisions") {
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">Decisions needed</h3>
+                        {data.asks.length === 0 ? (
+                          <p className="sync-recap-p">None waiting.</p>
+                        ) : (
+                          <ol className="sync-recap-list sync-decisions">
+                            {data.asks.map((a) => (
+                              <li key={a.id}>
+                                <strong>{a.title}</strong> ({a.projectName}) — {askRecapTail(a, todayKey)}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (id === "exceptions") {
+                    if (exceptions.length === 0) return null;
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">Exceptions</h3>
+                        <ul className="sync-recap-list">
+                          {exceptions.map((p) => {
+                            const reasons = healthReasonsLine(p.healthReasons);
+                            return (
+                              <li key={p.id}>
+                                <strong>{p.name}</strong> — {statusHeadline(p)}{reasons ? ` ${reasons}.` : ""}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  if (id === "milestones") {
+                    const ms = data.milestones ?? [];
+                    if (ms.length === 0) return null;
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">Milestones ahead</h3>
+                        <ul className="sync-recap-list">
+                          {ms.map((mm, i) => (
+                            <li key={i}>{formatDateKey(mm.date)}: <strong>{mm.title}</strong> ({mm.projectName})</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  if (id === "wins" || id === "blockers") {
+                    const label = id === "wins" ? "Wins" : "Blockers";
+                    const block = recapBlocks.find((b) => b.label === label);
+                    if (!block) return null;
+                    return (
+                      <div className="sync-recap-block" key={id}>
+                        <h3 className="sync-recap-h">{label}</h3>
+                        <ul className="sync-recap-list">
+                          {block.lines.map((line, i) => (
+                            <li key={i}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  return null;
+                })}
                 </>
                 )}
                 {audience === "sponsor" && (
@@ -539,6 +695,12 @@ export default function WeeklySync() {
                   if ((p.highRisks ?? 0) > 0) facts.push(`${p.highRisks} high ${plural(p.highRisks ?? 0, "risk", "risks")} open`);
                   else if ((p.openRisks ?? 0) > 0) facts.push(`${p.openRisks} ${plural(p.openRisks ?? 0, "risk", "risks")} open`);
                   if ((p.pendingChanges ?? 0) > 0) facts.push(`${p.pendingChanges} scope ${plural(p.pendingChanges ?? 0, "change", "changes")} awaiting approval`);
+                  const showWaiting = enabled.includes("waiting") && pAsks.length > 0;
+                  const showFigures = enabled.includes("figures") && (p.bac != null || pct !== null);
+                  const showFacts = enabled.includes("facts") && facts.length > 0;
+                  const showRisks = enabled.includes("top_risks") && (p.topRisks ?? []).length > 0;
+                  const showChanges = enabled.includes("changes") && (p.pendingChangeTitles ?? []).length > 0;
+                  const nothingToShow = !(showWaiting || showFigures || showFacts || showRisks || showChanges);
                   return (
                     <div className="sync-sponsor-card" key={p.id}>
                       <div className="sync-sponsor-head">
@@ -548,86 +710,106 @@ export default function WeeklySync() {
                           {HEALTH_LABEL[p.health]}
                         </span>
                       </div>
-                      {pAsks.length === 0 && p.bac == null && pct === null && facts.length === 0 && (p.topRisks ?? []).length === 0 && (p.pendingChangeTitles ?? []).length === 0 && (
-                        <p className="sync-sponsor-facts">Nothing outstanding.</p>
-                      )}
-                      {pAsks.length > 0 && (
-                        <div className="sync-recap-block">
-                          <h3 className="sync-recap-h">Waiting on a decision</h3>
-                          <ul className="sync-recap-list">
-                            {pAsks.map((a) => (
-                              <li key={a.id}>
-                                <strong>{a.title}</strong> — {askRecapTail(a, todayKey)}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {(p.bac != null || pct !== null) && (
-                        <div className="sync-stats" aria-label={`${p.name} figures`}>
-                          {p.bac != null && (
-                            <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
-                              <span className={statValueClass(fmtMoney(p.bac))}>{fmtMoney(p.bac)}</span>
-                              <span className="sync-stat-label">Budget</span>
-                            </button>
-                          )}
-                          {p.bac != null && (
-                            <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
-                              <span className={statValueClass(fmtMoney(p.spent ?? 0))}>{fmtMoney(p.spent ?? 0)}</span>
-                              <span className="sync-stat-label">Spent</span>
-                            </button>
-                          )}
-                          {p.forecast != null && (
-                            <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
-                              <span className={statValueClass(fmtMoney(p.forecast))}>{fmtMoney(p.forecast)}</span>
-                              <span className="sync-stat-label">Forecast final cost</span>
-                            </button>
-                          )}
-                          {pct !== null && (
-                            <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === workKey} onClick={() => setDetail(detail === workKey ? null : workKey)}>
-                              <span className="sync-stat-value">{pct}%</span>
-                              <span className="sync-stat-label">Work complete</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {detail === budgetKey && p.bac != null && (
-                        <div className="sync-detail">
-                          Budget {fmtMoney(p.bac)} · Spent {fmtMoney(p.spent ?? 0)} · Remaining {fmtMoney(p.bac - (p.spent ?? 0))}
-                          {p.cpi != null ? ` · CPI ${p.cpi.toFixed(2)}` : ""}
-                          {p.spi != null ? ` · SPI ${p.spi.toFixed(2)}` : ""}
-                        </div>
-                      )}
-                      {detail === workKey && (
-                        <div className="sync-detail">
-                          {p.tasksDone ?? 0} of {p.tasksTotal ?? 0} tasks done
-                          {p.overdueTasks > 0 ? ` · ${p.overdueTasks} past due` : ""}
-                        </div>
-                      )}
-                      {facts.length > 0 && <p className="sync-sponsor-facts">{facts.join(" · ")}</p>}
-                      {(p.topRisks ?? []).length > 0 && (
-                        <div className="sync-recap-block">
-                          <h3 className="sync-recap-h">Top risks</h3>
-                          <ul className="sync-recap-list">
-                            {(p.topRisks ?? []).map((t, i) => (
-                              <li key={i}>{t}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {(p.pendingChangeTitles ?? []).length > 0 && (
-                        <div className="sync-recap-block">
-                          <h3 className="sync-recap-h">Scope changes awaiting approval</h3>
-                          <ul className="sync-recap-list">
-                            {(p.pendingChangeTitles ?? []).map((t, i) => (
-                              <li key={i}>{t}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                      {nothingToShow && <p className="sync-sponsor-facts">Nothing outstanding.</p>}
+                      {enabled.map((id) => {
+                        if (id === "waiting") {
+                          if (!showWaiting) return null;
+                          return (
+                            <div className="sync-recap-block" key={id}>
+                              <h3 className="sync-recap-h">Waiting on a decision</h3>
+                              <ul className="sync-recap-list">
+                                {pAsks.map((a) => (
+                                  <li key={a.id}>
+                                    <strong>{a.title}</strong> — {askRecapTail(a, todayKey)}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        }
+                        if (id === "figures") {
+                          if (!showFigures) return null;
+                          return (
+                            <div key={id}>
+                              <div className="sync-stats" aria-label={`${p.name} figures`}>
+                                {p.bac != null && (
+                                  <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
+                                    <span className={statValueClass(fmtMoney(p.bac))}>{fmtMoney(p.bac)}</span>
+                                    <span className="sync-stat-label">Budget</span>
+                                  </button>
+                                )}
+                                {p.bac != null && (
+                                  <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
+                                    <span className={statValueClass(fmtMoney(p.spent ?? 0))}>{fmtMoney(p.spent ?? 0)}</span>
+                                    <span className="sync-stat-label">Spent</span>
+                                  </button>
+                                )}
+                                {p.forecast != null && (
+                                  <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
+                                    <span className={statValueClass(fmtMoney(p.forecast))}>{fmtMoney(p.forecast)}</span>
+                                    <span className="sync-stat-label">Forecast final cost</span>
+                                  </button>
+                                )}
+                                {pct !== null && (
+                                  <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === workKey} onClick={() => setDetail(detail === workKey ? null : workKey)}>
+                                    <span className="sync-stat-value">{pct}%</span>
+                                    <span className="sync-stat-label">Work complete</span>
+                                  </button>
+                                )}
+                              </div>
+                              {detail === budgetKey && p.bac != null && (
+                                <div className="sync-detail">
+                                  Budget {fmtMoney(p.bac)} · Spent {fmtMoney(p.spent ?? 0)} · Remaining {fmtMoney(p.bac - (p.spent ?? 0))}
+                                  {p.cpi != null ? ` · CPI ${p.cpi.toFixed(2)}` : ""}
+                                  {p.spi != null ? ` · SPI ${p.spi.toFixed(2)}` : ""}
+                                </div>
+                              )}
+                              {detail === workKey && (
+                                <div className="sync-detail">
+                                  {p.tasksDone ?? 0} of {p.tasksTotal ?? 0} tasks done
+                                  {p.overdueTasks > 0 ? ` · ${p.overdueTasks} past due` : ""}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+                        if (id === "facts") {
+                          if (!showFacts) return null;
+                          return <p className="sync-sponsor-facts" key={id}>{facts.join(" · ")}</p>;
+                        }
+                        if (id === "top_risks") {
+                          if (!showRisks) return null;
+                          return (
+                            <div className="sync-recap-block" key={id}>
+                              <h3 className="sync-recap-h">Top risks</h3>
+                              <ul className="sync-recap-list">
+                                {(p.topRisks ?? []).map((t, i) => (
+                                  <li key={i}>{t}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        }
+                        if (id === "changes") {
+                          if (!showChanges) return null;
+                          return (
+                            <div className="sync-recap-block" key={id}>
+                              <h3 className="sync-recap-h">Scope changes awaiting approval</h3>
+                              <ul className="sync-recap-list">
+                                {(p.pendingChangeTitles ?? []).map((t, i) => (
+                                  <li key={i}>{t}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        }
+                        return null;
+                      })}
                     </div>
                   );
                 })}
+                </>
+                )}
                 </>
                 )}
               </div>

@@ -307,4 +307,59 @@ describe("Weekly sync", () => {
     expect(css).toMatch(/\.sync-stat-value\.long \{[^}]*font-size: 21px/);
     expect(css).toMatch(/^\.sync-stat \{[^}]*min-width: 0/m);
   });
+
+  it("edits the Executive sections: one off, and the copied text follows (v216)", async () => {
+    localStorage.clear();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    m.getWeeklySync.mockResolvedValue(DATA);
+    await renderPage();
+    const click = async (el: Element) => {
+      await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    };
+    const byText = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label);
+    await click(byText("Executive")!);
+    await click(byText("Edit sections")!);
+    const toggle = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.getAttribute("aria-label") === "Exceptions on",
+    );
+    expect(toggle).toBeTruthy();
+    await click(toggle!);
+    await click(byText("Done")!);
+    const card = container.querySelector(".sync-recap-card");
+    expect(card?.textContent).not.toContain("Exceptions");
+    expect(card?.textContent).toContain("Decisions needed");
+    // The arrangement is saved for this audience.
+    const saved = JSON.parse(localStorage.getItem("tasketra:sync:sections:executive") ?? "{}");
+    expect(saved.off).toContain("exceptions");
+    // And the copied Executive text drops the section too.
+    await click(byText("Copy recap")!);
+    const copied = String(writeText.mock.calls[0][0]);
+    expect(copied).not.toContain("Exceptions:");
+    expect(copied).toContain("Decisions needed:");
+    localStorage.clear();
+  });
+
+  it("reorders sections with the editor arrows (v216)", async () => {
+    localStorage.clear();
+    m.getWeeklySync.mockResolvedValue(DATA);
+    await renderPage();
+    const click = async (el: Element) => {
+      await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    };
+    const byText = (label: string) =>
+      Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label);
+    await click(byText("Executive")!);
+    await click(byText("Edit sections")!);
+    const moveDown = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.getAttribute("aria-label") === "Move Decisions needed down",
+    );
+    await click(moveDown!);
+    await click(byText("Done")!);
+    const card = container.querySelector(".sync-recap-card");
+    const text = card?.textContent ?? "";
+    expect(text.indexOf("Exceptions")).toBeLessThan(text.indexOf("Decisions needed"));
+    localStorage.clear();
+  });
 });

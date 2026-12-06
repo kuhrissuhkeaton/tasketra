@@ -161,23 +161,69 @@ export function buildSyncSections(payload: WeeklySyncData, todayKey: string): Sy
  * F-23), each non-empty one is emitted between the project lines and the
  * asks queue, one "- " line per line of text.
  */
-export function buildRecap(payload: WeeklySyncData, todayISO: string, sections?: SyncSections, options?: { delight?: boolean }): string {
+export function buildRecap(payload: WeeklySyncData, todayISO: string, sections?: SyncSections, options?: { delight?: boolean; order?: string[] }): string {
   const lines: string[] = [`Weekly sync — ${formatDateKeyLong(todayISO)}`];
   const { projects, asks } = payload;
 
   if (projects.length === 0) {
     lines.push("No active projects.");
-  } else {
-    const counts: [Health, number][] = [
-      ["on_track", projects.filter((p) => p.health === "on_track").length],
-      ["at_risk", projects.filter((p) => p.health === "at_risk").length],
-      ["off_track", projects.filter((p) => p.health === "off_track").length],
-    ];
-    const groups = counts.filter(([, n]) => n > 0).map(([h, n]) => `${n} ${HEALTH_LABEL_LOWERCASE[h]}`);
-    lines.push(`${projects.length} ${plural(projects.length, "project", "projects")}: ${groups.join(", ")}.`);
-    lines.push("");
-    for (const p of projects) lines.push(`- ${p.name}: ${statusHeadline(p)}`);
+    return lines.join("\n");
   }
+
+  if (options?.order) {
+    // v216 (#7 build 2): the PM's section arrangement — blocks render
+    // in their order and switched-off sections are simply absent. The
+    // counts line rides the Checked in block, as it always has.
+    const sectionLines = (text: string | undefined): string[] =>
+      (text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+    const blockFor = (id: string): string[] => {
+      switch (id) {
+        case "checked_in":
+          return [countsLine(payload), "", ...projects.map((p) => `- ${p.name}: ${statusHeadline(p)}`)];
+        case "waiting_on":
+          return asks.length > 0 ? ["Asks waiting:", ...asks.map(askLine)] : [];
+        case "wins":
+          return sectionLines(sections?.wins).length > 0 ? ["Wins:", ...sectionLines(sections?.wins).map((l) => `- ${l}`)] : [];
+        case "blockers":
+          return sectionLines(sections?.blockers).length > 0 ? ["Blockers:", ...sectionLines(sections?.blockers).map((l) => `- ${l}`)] : [];
+        case "next_week":
+          return sectionLines(sections?.nextWeek).length > 0 ? ["Next week:", ...sectionLines(sections?.nextWeek).map((l) => `- ${l}`)] : [];
+        case "milestones":
+          return (payload.milestones ?? []).length > 0
+            ? ["Milestones ahead:", ...(payload.milestones ?? []).map((m) => `- ${formatDateKey(m.date)}: ${m.title} (${m.projectName})`)]
+            : [];
+        case "overdue":
+          return (payload.overdueTasks ?? []).length > 0
+            ? ["Overdue tasks:", ...(payload.overdueTasks ?? []).map((t) => `- ${t.title} (${t.projectName}) — ${t.owner}, due ${formatDateKey(t.dueDate)}`)]
+            : [];
+        default:
+          return [];
+      }
+    };
+    let first = true;
+    for (const id of options.order) {
+      const block = blockFor(id);
+      if (block.length === 0) continue;
+      if (!first) lines.push("");
+      lines.push(...block);
+      first = false;
+    }
+    if (options.order.includes("waiting_on") && asks.length === 0 && options.delight !== false) {
+      lines.push("");
+      lines.push("Clean sweep: nobody is waiting on anybody.");
+    }
+    return lines.join("\n");
+  }
+
+  const counts: [Health, number][] = [
+    ["on_track", projects.filter((p) => p.health === "on_track").length],
+    ["at_risk", projects.filter((p) => p.health === "at_risk").length],
+    ["off_track", projects.filter((p) => p.health === "off_track").length],
+  ];
+  const groups = counts.filter(([, n]) => n > 0).map(([h, n]) => `${n} ${HEALTH_LABEL_LOWERCASE[h]}`);
+  lines.push(`${projects.length} ${plural(projects.length, "project", "projects")}: ${groups.join(", ")}.`);
+  lines.push("");
+  for (const p of projects) lines.push(`- ${p.name}: ${statusHeadline(p)}`);
 
   if (sections && projects.length > 0) {
     const blocks: [string, string][] = [
@@ -242,77 +288,160 @@ function countsLine(payload: WeeklySyncData): string {
  * exceptions only — a project the engine calls on track earns no lines
  * here beyond the count. Milestones ahead close it.
  */
-export function buildExecutiveRecap(payload: WeeklySyncData, todayISO: string): string {
+export function buildExecutiveRecap(payload: WeeklySyncData, todayISO: string, order?: string[]): string {
   const lines: string[] = [`Weekly sync — ${formatDateKeyLong(todayISO)} — Executive`];
   const { projects, asks } = payload;
   if (projects.length === 0) {
     lines.push("No active projects.");
     return lines.join("\n");
   }
-  lines.push(countsLine(payload));
-
-  lines.push("");
-  lines.push("Decisions needed:");
-  if (asks.length === 0) {
-    lines.push("None waiting.");
-  } else {
-    asks.forEach((a, i) => {
-      lines.push(`${i + 1}. ${a.title} (${a.projectName}) — ${decisionTail(a, todayISO)}`);
-    });
-  }
-
-  const exceptions = projects.filter((p) => p.health !== "on_track");
-  if (exceptions.length > 0) {
-    lines.push("");
-    lines.push("Exceptions:");
-    for (const p of exceptions) {
-      const reasons = healthReasonsLine(p.healthReasons);
-      lines.push(`- ${p.name}: ${statusHeadline(p)}${reasons ? ` ${reasons}.` : ""}`);
+  // v216: with an arrangement, blocks render in the PM's order and off
+  // sections are absent; without one, the v215 order stands.
+  const ids = order ?? ["counts", "decisions", "exceptions", "milestones"];
+  const sectionLines = (text: string): string[] => text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const blockFor = (id: string): string[] => {
+    switch (id) {
+      case "counts":
+        return [countsLine(payload)];
+      case "decisions": {
+        const block = ["Decisions needed:"];
+        if (asks.length === 0) block.push("None waiting.");
+        else asks.forEach((a, i) => block.push(`${i + 1}. ${a.title} (${a.projectName}) — ${decisionTail(a, todayISO)}`));
+        return block;
+      }
+      case "exceptions": {
+        const exceptions = projects.filter((p) => p.health !== "on_track");
+        if (exceptions.length === 0) return [];
+        return [
+          "Exceptions:",
+          ...exceptions.map((p) => {
+            const reasons = healthReasonsLine(p.healthReasons);
+            return `- ${p.name}: ${statusHeadline(p)}${reasons ? ` ${reasons}.` : ""}`;
+          }),
+        ];
+      }
+      case "milestones": {
+        const milestones = payload.milestones ?? [];
+        if (milestones.length === 0) return [];
+        return ["Milestones ahead:", ...milestones.map((m) => `- ${formatDateKey(m.date)}: ${m.title} (${m.projectName})`)];
+      }
+      case "wins": {
+        const items = sectionLines(buildSyncSections(payload, todayISO).wins);
+        return items.length > 0 ? ["Wins:", ...items.map((l) => `- ${l}`)] : [];
+      }
+      case "blockers": {
+        const items = sectionLines(buildSyncSections(payload, todayISO).blockers);
+        return items.length > 0 ? ["Blockers:", ...items.map((l) => `- ${l}`)] : [];
+      }
+      default:
+        return [];
     }
+  };
+  let first = true;
+  for (const id of ids) {
+    const block = blockFor(id);
+    if (block.length === 0) continue;
+    if (!first) lines.push("");
+    lines.push(...block);
+    first = false;
   }
-
-  const milestones = payload.milestones ?? [];
-  if (milestones.length > 0) {
-    lines.push("");
-    lines.push("Milestones ahead:");
-    for (const m of milestones) lines.push(`- ${formatDateKey(m.date)}: ${m.title} (${m.projectName})`);
-  }
-
   return lines.join("\n");
 }
 
 /** One sponsor project block: what's waiting, then the standing facts. */
-function sponsorBlock(p: WeeklySyncProject, asks: WeeklySyncAsk[], todayISO: string): string[] {
+function sponsorBlock(p: WeeklySyncProject, asks: WeeklySyncAsk[], todayISO: string, order?: string[]): string[] {
   const lines: string[] = [`${p.name} — ${statusHeadline(p)}`];
-  if (asks.length > 0) {
-    lines.push("Waiting on a decision:");
-    for (const a of asks) lines.push(`- ${a.title} — ${decisionTail(a, todayISO)}`);
-  }
-  const facts: string[] = [];
-  if (p.overdueTasks > 0) facts.push(`${p.overdueTasks} ${plural(p.overdueTasks, "task", "tasks")} past due`);
-  if (p.bac != null) {
+  const budgetFact = (): string | null => {
+    if (p.bac == null) return null;
     let budget = `Budget ${fmtMoney(p.bac)}, spent ${fmtMoney(p.spent ?? 0)}`;
     if (p.forecast != null) budget += `, forecast final cost ${fmtMoney(p.forecast)}`;
     if (p.cpi != null) budget += ` (CPI ${p.cpi.toFixed(2)})`;
-    facts.push(budget);
-  }
-  if ((p.tasksTotal ?? 0) > 0) {
+    return budget;
+  };
+  const workFact = (): string | null => {
+    if ((p.tasksTotal ?? 0) <= 0) return null;
     const pct = p.percentComplete != null
       ? Math.round(p.percentComplete * 100)
       : Math.round(((p.tasksDone ?? 0) / (p.tasksTotal ?? 1)) * 100);
-    facts.push(`${pct}% of work complete (${p.tasksDone ?? 0} of ${p.tasksTotal} tasks)`);
+    return `${pct}% of work complete (${p.tasksDone ?? 0} of ${p.tasksTotal} tasks)`;
+  };
+  const overdueFact = (): string | null =>
+    p.overdueTasks > 0 ? `${p.overdueTasks} ${plural(p.overdueTasks, "task", "tasks")} past due` : null;
+  const riskFact = (): string | null => {
+    if ((p.highRisks ?? 0) > 0) return `${p.highRisks} high ${plural(p.highRisks ?? 0, "risk", "risks")} open`;
+    if ((p.openRisks ?? 0) > 0) return `${p.openRisks} ${plural(p.openRisks ?? 0, "risk", "risks")} open`;
+    return null;
+  };
+  const changeFact = (): string | null =>
+    (p.pendingChanges ?? 0) > 0
+      ? `${p.pendingChanges} scope ${plural(p.pendingChanges ?? 0, "change", "changes")} awaiting approval`
+      : null;
+
+  if (!order) {
+    // The v215 composition, unchanged: one Status line with every fact.
+    if (asks.length > 0) {
+      lines.push("Waiting on a decision:");
+      for (const a of asks) lines.push(`- ${a.title} — ${decisionTail(a, todayISO)}`);
+    }
+    const facts = [overdueFact(), budgetFact(), workFact(), riskFact(), changeFact()].filter(
+      (f): f is string => f !== null,
+    );
+    lines.push(facts.length > 0 ? `Status: ${facts.join(" · ")}` : "Status: nothing outstanding.");
+    if ((p.topRisks ?? []).length > 0) {
+      lines.push("Top risks:");
+      for (const t of p.topRisks ?? []) lines.push(`- ${t}`);
+    }
+    if ((p.pendingChangeTitles ?? []).length > 0) {
+      lines.push("Scope changes awaiting approval:");
+      for (const t of p.pendingChangeTitles ?? []) lines.push(`- ${t}`);
+    }
+    return lines;
   }
-  if ((p.highRisks ?? 0) > 0) facts.push(`${p.highRisks} high ${plural(p.highRisks ?? 0, "risk", "risks")} open`);
-  else if ((p.openRisks ?? 0) > 0) facts.push(`${p.openRisks} ${plural(p.openRisks ?? 0, "risk", "risks")} open`);
-  if ((p.pendingChanges ?? 0) > 0) facts.push(`${p.pendingChanges} scope ${plural(p.pendingChanges ?? 0, "change", "changes")} awaiting approval`);
-  lines.push(facts.length > 0 ? `Status: ${facts.join(" · ")}` : "Status: nothing outstanding.");
-  if ((p.topRisks ?? []).length > 0) {
-    lines.push("Top risks:");
-    for (const t of p.topRisks ?? []) lines.push(`- ${t}`);
-  }
-  if ((p.pendingChangeTitles ?? []).length > 0) {
-    lines.push("Scope changes awaiting approval:");
-    for (const t of p.pendingChangeTitles ?? []) lines.push(`- ${t}`);
+
+  // v216: the PM's arrangement — figures and the status line become
+  // separate blocks so they can be reordered or switched off apart.
+  const figuresFacts = [overdueFact(), budgetFact(), workFact()].filter((f): f is string => f !== null);
+  const watchFacts = [riskFact(), changeFact()].filter((f): f is string => f !== null);
+  let nothingLineUsed = false;
+  const nothingLine = (id: string): string[] => {
+    // "Status: nothing outstanding." appears once, at the first of the
+    // figures/status blocks, when both are on and both are empty.
+    if (nothingLineUsed) return [];
+    if (!order.includes("figures") || !order.includes("facts")) return [];
+    if (figuresFacts.length > 0 || watchFacts.length > 0) return [];
+    nothingLineUsed = true;
+    void id;
+    return ["Status: nothing outstanding."];
+  };
+  for (const id of order) {
+    switch (id) {
+      case "waiting":
+        if (asks.length > 0) {
+          lines.push("Waiting on a decision:");
+          for (const a of asks) lines.push(`- ${a.title} — ${decisionTail(a, todayISO)}`);
+        }
+        break;
+      case "figures":
+        if (figuresFacts.length > 0) lines.push(`Status: ${figuresFacts.join(" · ")}`);
+        else lines.push(...nothingLine(id));
+        break;
+      case "facts":
+        if (watchFacts.length > 0) lines.push(`Watch: ${watchFacts.join(" · ")}`);
+        else lines.push(...nothingLine(id));
+        break;
+      case "top_risks":
+        if ((p.topRisks ?? []).length > 0) {
+          lines.push("Top risks:");
+          for (const t of p.topRisks ?? []) lines.push(`- ${t}`);
+        }
+        break;
+      case "changes":
+        if ((p.pendingChangeTitles ?? []).length > 0) {
+          lines.push("Scope changes awaiting approval:");
+          for (const t of p.pendingChangeTitles ?? []) lines.push(`- ${t}`);
+        }
+        break;
+    }
   }
   return lines;
 }
@@ -322,7 +451,7 @@ function sponsorBlock(p: WeeklySyncProject, asks: WeeklySyncAsk[], todayISO: str
  * sponsor first, then status against the plan in the sponsor's figures
  * (budget, forecast, work complete, risks, scope changes).
  */
-export function buildSponsorRecap(payload: WeeklySyncData, todayISO: string): string {
+export function buildSponsorRecap(payload: WeeklySyncData, todayISO: string, order?: string[]): string {
   const lines: string[] = [`Weekly sync — ${formatDateKeyLong(todayISO)} — Sponsor`];
   const { projects, asks } = payload;
   if (projects.length === 0) {
@@ -331,7 +460,7 @@ export function buildSponsorRecap(payload: WeeklySyncData, todayISO: string): st
   }
   projects.forEach((p, i) => {
     if (i > 0) lines.push("");
-    lines.push(...sponsorBlock(p, asks.filter((a) => a.projectId === p.id), todayISO));
+    lines.push(...sponsorBlock(p, asks.filter((a) => a.projectId === p.id), todayISO, order));
   });
   return lines.join("\n");
 }

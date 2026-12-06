@@ -379,3 +379,77 @@ describe("audience recaps (v215)", () => {
     expect(portalBlock).toContain("Status: nothing outstanding.");
   });
 });
+
+describe("arranged recaps (v216)", () => {
+  const summit2 = project({
+    id: "p1",
+    name: "Leadership Summit 2027",
+    health: "at_risk",
+    overdueTasks: 3,
+    openDecisions: 1,
+    healthReasons: [{ code: "high_risks", count: 2 }],
+    bac: 550000,
+    spent: 41250,
+    cpi: 3.48,
+    spi: null,
+    forecast: 158046,
+    percentComplete: 0.26,
+    tasksDone: 6,
+    tasksTotal: 23,
+    highRisks: 2,
+    openRisks: 5,
+    topRisks: ["Venue capacity"],
+    pendingChanges: 1,
+    pendingChangeTitles: ["Add a second room"],
+  });
+  const portal2 = project({ id: "p2", name: "Customer Self-Service Portal Launch", health: "on_track" });
+  const ask2: WeeklySyncAsk = {
+    id: "a1",
+    projectId: "p1",
+    projectName: "Leadership Summit 2027",
+    title: "Venue contract",
+    context: null,
+    deadline: "2026-11-12",
+    createdAt: "2026-11-02T09:00:00Z",
+    recipients: ["Dana Whitfield"],
+  };
+  const payload2: WeeklySyncData = {
+    projects: [summit2, portal2],
+    asks: [ask2],
+    milestones: [{ projectId: "p1", projectName: "Leadership Summit 2027", title: "Contract signed", date: "2026-12-19" }],
+    overdueTasks: [
+      { projectId: "p1", projectName: "Leadership Summit 2027", title: "Book the venue", owner: "Pat Field", dueDate: "2026-11-01" },
+    ],
+  };
+
+  it("executive: a reordered, trimmed arrangement is honoured", () => {
+    const text = buildExecutiveRecap(payload2, TODAY, ["exceptions", "decisions"]);
+    expect(text.indexOf("Exceptions:")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Exceptions:")).toBeLessThan(text.indexOf("Decisions needed:"));
+    expect(text).not.toContain("2 projects:");
+    expect(text).not.toContain("Milestones ahead:");
+  });
+
+  it("team: library sections join the recap when switched on", () => {
+    const text = buildRecap(payload2, TODAY, undefined, {
+      order: ["checked_in", "milestones", "overdue"],
+      delight: false,
+    });
+    expect(text).toContain("Milestones ahead:");
+    expect(text).toContain("- Dec 19, 2026: Contract signed (Leadership Summit 2027)");
+    expect(text).toContain("Overdue tasks:");
+    expect(text).toContain("- Book the venue (Leadership Summit 2027) — Pat Field, due Nov 1, 2026");
+    expect(text).not.toContain("Asks waiting:");
+  });
+
+  it("sponsor: figures and the status line split into their own blocks and reorder", () => {
+    const text = buildSponsorRecap(payload2, TODAY, ["figures", "waiting", "facts", "top_risks", "changes"]);
+    expect(text).toContain("Status: 3 tasks past due · Budget $550,000, spent $41,250, forecast final cost $158,046 (CPI 3.48) · 26% of work complete (6 of 23 tasks)");
+    expect(text).toContain("Watch: 2 high risks open · 1 scope change awaiting approval");
+    const summitBlock = text.split("Leadership Summit 2027 — At risk.")[1].split("Customer Self-Service Portal Launch")[0];
+    expect(summitBlock.indexOf("Status:")).toBeLessThan(summitBlock.indexOf("Waiting on a decision:"));
+    // The project with nothing outstanding still says so, once.
+    const portalBlock = text.split("Customer Self-Service Portal Launch — On track.")[1];
+    expect(portalBlock).toContain("Status: nothing outstanding.");
+  });
+});
