@@ -20,6 +20,10 @@ import { useDelight } from "../lib/delight";
 const CONTEXT_LIMIT = 140;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+// v215.1: an eight-figure money value overflows the 28px stat tile at
+// four across (the Clinic budget at the v215 gate) — a value longer
+// than ten characters steps down a size so it always fits its tile.
+const statValueClass = (text: string) => (text.length > 10 ? "sync-stat-value long" : "sync-stat-value");
 
 function truncate(text: string): string {
   return text.length > CONTEXT_LIMIT ? `${text.slice(0, CONTEXT_LIMIT).trimEnd()}…` : text;
@@ -544,6 +548,9 @@ export default function WeeklySync() {
                           {HEALTH_LABEL[p.health]}
                         </span>
                       </div>
+                      {pAsks.length === 0 && p.bac == null && pct === null && facts.length === 0 && (p.topRisks ?? []).length === 0 && (p.pendingChangeTitles ?? []).length === 0 && (
+                        <p className="sync-sponsor-facts">Nothing outstanding.</p>
+                      )}
                       {pAsks.length > 0 && (
                         <div className="sync-recap-block">
                           <h3 className="sync-recap-h">Waiting on a decision</h3>
@@ -560,19 +567,19 @@ export default function WeeklySync() {
                         <div className="sync-stats" aria-label={`${p.name} figures`}>
                           {p.bac != null && (
                             <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
-                              <span className="sync-stat-value">{fmtMoney(p.bac)}</span>
+                              <span className={statValueClass(fmtMoney(p.bac))}>{fmtMoney(p.bac)}</span>
                               <span className="sync-stat-label">Budget</span>
                             </button>
                           )}
                           {p.bac != null && (
                             <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
-                              <span className="sync-stat-value">{fmtMoney(p.spent ?? 0)}</span>
+                              <span className={statValueClass(fmtMoney(p.spent ?? 0))}>{fmtMoney(p.spent ?? 0)}</span>
                               <span className="sync-stat-label">Spent</span>
                             </button>
                           )}
                           {p.forecast != null && (
                             <button type="button" className="sync-stat sync-stat-btn" aria-expanded={detail === budgetKey} onClick={() => setDetail(detail === budgetKey ? null : budgetKey)}>
-                              <span className="sync-stat-value">{fmtMoney(p.forecast)}</span>
+                              <span className={statValueClass(fmtMoney(p.forecast))}>{fmtMoney(p.forecast)}</span>
                               <span className="sync-stat-label">Forecast final cost</span>
                             </button>
                           )}

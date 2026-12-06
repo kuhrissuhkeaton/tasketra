@@ -278,4 +278,33 @@ describe("Weekly sync", () => {
     expect(copied).toContain("1. Pick a vendor (Website Relaunch)");
     expect(copied).not.toContain("Asks waiting:");
   });
+
+  it("steps an eight-figure sponsor value down a size, and an empty sponsor card gets its line (v215.1)", async () => {
+    m.getWeeklySync.mockResolvedValue({
+      projects: [
+        { id: "big", name: "Big Build", health: "at_risk", statedHealth: null, statedAt: null, lastActivityAt: null, overdueTasks: 0, openDecisions: 0, bac: 12470000, spent: 386000, forecast: 2218861, tasksDone: 17, tasksTotal: 100, percentComplete: 0.17 },
+        { id: "quiet", name: "Quiet Project", health: "on_track", statedHealth: null, statedAt: null, lastActivityAt: null, overdueTasks: 0, openDecisions: 0 },
+      ],
+      asks: [],
+    });
+    await renderPage();
+    const audBtn = Array.from(container.querySelectorAll(".sync-aud-btn")).find((b) => b.textContent === "Sponsor");
+    await act(async () => { audBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const valueFor = (text: string) =>
+      Array.from(container.querySelectorAll(".sync-stat-value")).find((el) => el.textContent === text);
+    // The 11-character budget steps down; the 10-character forecast does not.
+    expect(valueFor("$12,470,000")?.classList.contains("long")).toBe(true);
+    expect(valueFor("$2,218,861")?.classList.contains("long")).toBe(false);
+    const cards = container.querySelectorAll(".sync-sponsor-card");
+    expect(cards[1].textContent).toContain("Nothing outstanding.");
+    expect(cards[0].textContent).not.toContain("Nothing outstanding.");
+  });
+
+  it("pins the long-value tile rule in the stylesheet (v215.1)", async () => {
+    // @ts-ignore node types are not in the app tsconfig
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/index.css", "utf8");
+    expect(css).toMatch(/\.sync-stat-value\.long \{[^}]*font-size: 21px/);
+    expect(css).toMatch(/^\.sync-stat \{[^}]*min-width: 0/m);
+  });
 });

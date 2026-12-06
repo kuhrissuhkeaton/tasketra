@@ -3152,8 +3152,9 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .sync-week { margin: 0 0 14px; }
 .sync-week-chip { display: inline-block; padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); font-size: 13px; font-weight: 600; color: var(--navy); }
 .sync-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 6px; }
-.sync-stat { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.sync-stat { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
 .sync-stat-value { font-family: 'Fraunces', serif; font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--navy); }
+.sync-stat-value.long { font-size: 21px; }
 .sync-stat-of { font-size: 16px; font-weight: 600; color: var(--slate-text); }
 .sync-stat-label { font-size: 12.5px; font-weight: 600; color: var(--slate-text); }
 .sync-step { margin-top: 26px; }
