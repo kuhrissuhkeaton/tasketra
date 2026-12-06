@@ -3861,7 +3861,23 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
    --page ground now. (v184.2 replaces this arrangement with a grid --
    full-height side bar, top bar over the content column only -- in
    the section at the end of this file.) */
-.project-shell { flex-wrap: wrap; background: var(--page); }
+/* v220: the shell ground carries the auth screen's glow recipe (Kk
+   loves that wash and asked for it inside the app): the lime glow at
+   the top-left and the faint ink glow at the bottom-right over the
+   --page ground, showing in the margins around the content sheet.
+   background-attachment: fixed anchors both glows to the viewport --
+   the shell is as tall as the document, so without it the gradients
+   would stretch over the full page height instead of sitting at the
+   visible frame's corners the way they do on the 100vh auth screen.
+   The dark variants sit with the top bar rules below. */
+.project-shell {
+  flex-wrap: wrap;
+  background:
+    radial-gradient(circle at 15% 10%, rgba(201, 222, 69, 0.18), transparent 45%),
+    radial-gradient(circle at 85% 90%, rgba(27, 31, 20, 0.05), transparent 45%),
+    var(--page);
+  background-attachment: fixed;
+}
 .project-main { background: transparent; }
 
 /* --- Layer 1: the top bar -------------------------------------------
@@ -3874,8 +3890,31 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
   flex: 0 0 100%; height: var(--topbar-height); box-sizing: border-box;
   display: flex; align-items: center; gap: var(--space-4);
   padding: 0 var(--space-4);
-  background: var(--page);
+  /* v220: the same glow recipe as the shell, with the same fixed
+     attachment -- the sticky bar paints the identical viewport-
+     anchored slice of the wash, so the glow runs unbroken across
+     the bar and the margins below it instead of the bar covering
+     its strip with flat --page. */
+  background:
+    radial-gradient(circle at 15% 10%, rgba(201, 222, 69, 0.18), transparent 45%),
+    radial-gradient(circle at 85% 90%, rgba(27, 31, 20, 0.05), transparent 45%),
+    var(--page);
+  background-attachment: fixed;
   position: sticky; top: 0; z-index: 58;
+}
+/* v220 dark mode: the quieter lime only, mirroring the auth screen's
+   dark variant (both dark entry points, as there). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .project-shell,
+  :root:not([data-theme="light"]) .app-topbar {
+    background: radial-gradient(circle at 15% 10%, rgba(201, 222, 69, 0.07), transparent 45%), var(--page);
+    background-attachment: fixed;
+  }
+}
+:root[data-theme="dark"] .project-shell,
+:root[data-theme="dark"] .app-topbar {
+  background: radial-gradient(circle at 15% 10%, rgba(201, 222, 69, 0.07), transparent 45%), var(--page);
+  background-attachment: fixed;
 }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
 /* v207: the collapse control's panel glyph sits as a block in its round button. */
