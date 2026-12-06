@@ -7,7 +7,7 @@ import { useDocumentTitle } from "../lib/documentTitle";
 import { proPriceLabel } from "../lib/pricing";
 import { PageHeader, SoftCard } from "../components/ui";
 
-// Going Pro without leaving Tasketra: the server creates an embedded
+// Subscribing without leaving Tasketra: the server creates an embedded
 // Stripe Checkout session and Stripe's form mounts here. The trial terms
 // ride on the form itself (the server's submit message states them), so
 // this page's copy sticks to price and renewal facts. If anything about
@@ -92,11 +92,11 @@ export default function Checkout() {
     <div className="project-shell">
       <AppSidebar />
       <main id="main-content" className="project-main">
-        <PageHeader title="Checkout" subtitle="Tasketra Pro" />
+        <PageHeader title="Checkout" subtitle="Tasketra" />
 
         <SoftCard className="ui-narrow checkout-card">
           <p className="muted" style={{ marginBottom: 4 }}>Plan</p>
-          <h2 className="billing-plan-name">Tasketra Pro</h2>
+          <h2 className="billing-plan-name">Tasketra</h2>
           <p>
             <strong>{price}</strong>. Renews automatically until you cancel. Cancel any time from Billing.
           </p>

@@ -1,12 +1,12 @@
-// Trial intent: remembering that a brand-new account signed up for the Pro
-// trial, across the email-confirmation round trip.
+// Trial intent: remembering that a brand-new account is headed to Billing
+// to start its trial, across the email-confirmation round trip.
 //
-// The Pro offer on tasketra.com links to /login?plan=pro, and registration
-// there continues straight to Billing -- in the tab that registered. But the
+// Every registration continues straight to Billing -- in the tab that
+// registered. But the
 // account starts unverified, so that tab waits behind the verify-email gate
 // at the Billing URL, while the tab the person actually confirms in (the
 // emailed link) lands on /verify-email, whose only way forward is the app
-// home. Nothing carried the trial intent across, so a plan=pro signup who
+// home. Nothing carried the trial intent across, so a signup who
 // clicked the emailed link never reached Billing and the trial never
 // started.
 //
@@ -22,7 +22,7 @@ import type { User } from "./api";
 
 const KEY = "tasketra.trialIntent";
 
-/** Called when a plan=pro registration succeeds in this browser. */
+/** Called when a registration succeeds in this browser. */
 export function rememberTrialIntent(email: string): void {
   try {
     window.localStorage.setItem(KEY, JSON.stringify({ email }));

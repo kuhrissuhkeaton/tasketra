@@ -12,9 +12,9 @@ import { announce } from "../lib/announce";
 
 const PLAN_LABEL: Record<string, string> = {
   founding: "Founding member",
-  trialing: "Pro (trial)",
-  active: "Pro",
-  past_due: "Pro (payment problem)",
+  trialing: "Free trial",
+  active: "Subscribed",
+  past_due: "Subscribed (payment problem)",
   free: "Free",
 };
 
@@ -127,6 +127,12 @@ export default function Billing() {
 
   const trialOffer = details ? details.canStartTrial : true;
 
+  // Whole days left in the trial, for the countdown next to the end date.
+  // Null when there is no trial end to count down to (or it has passed).
+  const trialDaysLeft = details?.trialEnd
+    ? Math.ceil((new Date(details.trialEnd).getTime() - Date.now()) / 86_400_000)
+    : null;
+
   return (
     <div className="project-shell">
       <AppSidebar />
@@ -139,7 +145,7 @@ export default function Billing() {
 
         {billingResult === "success" && plan !== "free" && (
           <p className="form-success" style={{ marginBottom: 20 }}>
-            You're all set. Thanks for subscribing to Tasketra Pro.
+            You're all set. Thanks for subscribing to Tasketra.
           </p>
         )}
         {billingResult === "success" && plan === "free" && waiting && (
@@ -167,14 +173,14 @@ export default function Billing() {
 
           {plan === "founding" && (
             <p className="muted">
-              As a founding member, Tasketra's Pro features are free for you, forever, as a
+              As a founding member, everything in Tasketra is free for you, forever, as a
               thank-you for helping build it. No card, no trial, no catch.
             </p>
           )}
 
           {plan === "past_due" && (
             <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
-              Your last payment didn't go through. You still have Pro while we retry
+              Your last payment didn't go through. You still have full access while we retry
               {details?.graceEndsAt ? `, until about ${fmtMoment(details.graceEndsAt, null, { dayOnly: true })}` : ""}. Update your card to keep it.
               Your projects are safe either way.
             </div>
@@ -184,7 +190,10 @@ export default function Billing() {
             <>
               {plan === "trialing" && details?.trialEnd && (
                 <p>
-                  Your free trial ends on <strong>{fmtMoment(details.trialEnd, null, { dayOnly: true })}</strong>.
+                  Your free trial ends on <strong>{fmtMoment(details.trialEnd, null, { dayOnly: true })}</strong>
+                  {trialDaysLeft !== null && trialDaysLeft > 0 && (
+                    <> — <strong>{trialDaysLeft} {trialDaysLeft === 1 ? "day" : "days"} left</strong></>
+                  )}.
                   {details.cancelAtPeriodEnd
                     ? " You've canceled, so you won't be charged."
                     : ` After that your card is charged ${proPriceLabel(details.interval)} until you cancel.`}
@@ -193,7 +202,7 @@ export default function Billing() {
               {plan === "active" && details?.currentPeriodEnd && (
                 <p>
                   {details.cancelAtPeriodEnd
-                    ? <>Canceled. Pro stays on until <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong>, then you move to Free and keep all your projects.</>
+                    ? <>Canceled. Your plan stays on until <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong>, then you move to Free and keep all your projects.</>
                     : <>Renews on <strong>{fmtMoment(details.currentPeriodEnd, null, { dayOnly: true })}</strong> ({proPriceLabel(details.interval)}).</>}
                 </p>
               )}
@@ -210,11 +219,20 @@ export default function Billing() {
           {plan === "free" && (
             <>
               <p className="muted">
-                Up to 3 active projects (finished projects don't count), up to 25 members in your workspace, and 2GB of document storage.
-                {trialOffer
-                  ? " Upgrade to Pro for unlimited projects and 25GB of storage, 14 days free, cancel any time from this page. After 14 days, your Pro plan begins and your card is charged $29 a month. Cancel before the trial ends and you won't be charged."
-                  : " Upgrade to Pro for unlimited projects and 25GB of storage."}
+                Right now you're on the free plan: up to 3 active projects (finished projects don't count), up to 25 members in your workspace, and 2GB of document storage.
               </p>
+              {trialOffer ? (
+                <p>
+                  Start a 14-day free trial for the full product: unlimited projects and 25GB of document storage.
+                  Free for 14 days; your card is charged on day 15 unless you cancel.
+                  Monthly is ${PRO_MONTHLY_USD}; annual is ${PRO_ANNUAL_USD} (two months free). Cancel any time from this page.
+                </p>
+              ) : (
+                <p>
+                  Subscribe for the full product: unlimited projects and 25GB of document storage.
+                  Monthly is ${PRO_MONTHLY_USD}; annual is ${PRO_ANNUAL_USD} (two months free).
+                </p>
+              )}
               {details?.hasBillingAccount && (
                 <p className="muted">
                   Your earlier subscription has ended. Everything you built is still here.
@@ -226,14 +244,14 @@ export default function Billing() {
                   type="button"
                   onClick={() => upgrade("month")}
                 >
-                  Upgrade · ${PRO_MONTHLY_USD}/month
+                  {trialOffer ? "Start trial" : "Subscribe"} · ${PRO_MONTHLY_USD}/month
                 </button>
                 <button
                   className="btn btn-ghost"
                   type="button"
                   onClick={() => upgrade("year")}
                 >
-                  Upgrade · ${PRO_ANNUAL_USD}/year (2 months free)
+                  {trialOffer ? "Start trial" : "Subscribe"} · ${PRO_ANNUAL_USD}/year (2 months free)
                 </button>
               </div>
             </>

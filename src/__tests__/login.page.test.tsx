@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 //
-// The sign-up page, once per offer the pricing page links to.
+// The sign-up page. Since v218 there is ONE offer (14-day free trial, card
+// required), whatever link brought the person here; the old ?plan= values
+// only ride along on the analytics events as attribution.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -73,53 +75,54 @@ function type(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-const OLD_BANNERS = ["Going for a founding member spot", "if one's still open", "you'll land on Billing"];
+const OFFER_HEADLINE = "Start your 14-day free trial";
+const OFFER_SUBHEAD = "14 days free, then $29 a month or $290 a year. A card is needed to start the trial, and you won't be charged until day 15. Cancel anytime.";
+const RETIRED_COPY = [
+  "Start your first project free",
+  "3 projects free",
+  "Claim a founding member spot",
+  "Free Pro forever for the first 100 accounts.",
+  "spots left",
+  "Your spot is confirmed once you confirm your email.",
+  "Create free account",
+  "Claim my founding spot",
+];
 
-describe("register page, by plan", () => {
-  it("free (no plan)", async () => {
+describe("register page: one offer, whatever the link said", () => {
+  for (const url of ["/login?mode=register", "/login?mode=register&plan=pro", "/login?mode=register&plan=founding"]) {
+    it(`shows the trial offer at ${url}`, async () => {
+      await render(url);
+      expect(headline()).toBe(OFFER_HEADLINE);
+      expect(container.textContent).toContain(OFFER_SUBHEAD);
+      expect(submitButton().textContent).toBe("Create account and start trial");
+      for (const old of RETIRED_COPY) expect(container.textContent).not.toContain(old);
+      expect(container.querySelector(".form-success")).toBeNull();
+      // The founding-spots lookup belonged to the retired variant.
+      expect(calls.foundingStatus).not.toHaveBeenCalled();
+    });
+  }
+
+  it("carries no Beta pill on the wordmark", async () => {
     await render("/login?mode=register");
-    expect(headline()).toBe("Start your first project free");
-    expect(container.textContent).toContain("3 projects free. WBS, RAID log, budget and roadmap included. No credit card.");
-    expect(submitButton().textContent).toBe("Create free account");
-    expect(container.querySelector(".form-success")).toBeNull();
-    expect(calls.foundingStatus).not.toHaveBeenCalled();
-  });
-
-  it("founding, with the spots left", async () => {
-    await render("/login?mode=register&plan=founding");
-    expect(headline()).toBe("Claim a founding member spot");
-    expect(container.textContent).toContain("Free Pro forever for the first 100 accounts.");
-    expect(container.textContent).toContain("37 of 100 spots left.");
-    expect(container.textContent).toContain("Your spot is confirmed once you confirm your email.");
-    expect(submitButton().textContent).toBe("Claim my founding spot");
-    for (const old of OLD_BANNERS) expect(container.textContent).not.toContain(old);
-    expect(container.querySelector(".form-success")).toBeNull();
-  });
-
-  it("founding leaves the count out when it can't be fetched", async () => {
-    calls.foundingStatus.mockRejectedValue(new Error("offline"));
-    await render("/login?mode=register&plan=founding");
-    expect(container.textContent).not.toContain("spots left");
-    expect(container.textContent).toContain("Free Pro forever for the first 100 accounts.");
-  });
-
-  it("pro", async () => {
-    await render("/login?mode=register&plan=pro");
-    expect(headline()).toBe("Start your 14-day Pro trial");
-    expect(container.textContent).toContain("14 days free. A card is needed to start the trial and you won't be charged until it ends. Cancel anytime.");
-    expect(submitButton().textContent).toBe("Create account and start trial");
-    for (const old of OLD_BANNERS) expect(container.textContent).not.toContain(old);
-    expect(container.querySelector(".form-success")).toBeNull();
+    expect(container.querySelector(".brand-lockup-beta")).toBeNull();
   });
 
   it("keeps the helper text, the founder note and the terms line", async () => {
     await render("/login?mode=register");
     expect(container.textContent).toContain("At least 8 characters. One email, one account.");
-    expect(container.textContent).toContain("Built by a PM with 20+ years in the field. Reply to any email from us and I read it.");
+    expect(container.textContent).toContain("Built by a PM with 15+ years in the field. Reply to any email from us and I read it.");
+    expect(container.textContent).not.toContain("20+ years");
     expect(container.textContent).toContain("Terms of Service");
     const note = container.querySelector(".auth-founder-note")!;
     const consent = container.querySelector(".auth-consent")!;
     expect(note.compareDocumentPosition(consent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("words the referral banner for the one-offer model", async () => {
+    await render("/login?mode=register&ref=FRIEND1");
+    const banner = container.querySelector(".form-success");
+    expect(banner?.textContent).toContain("Referred by a friend -- you'll both get a free month once you subscribe.");
+    expect(container.textContent).not.toContain("upgrade to Pro");
   });
 
   it("sign-in mode keeps Sign in and no offer", async () => {
@@ -158,23 +161,23 @@ describe("after sign-up", () => {
     await flush();
   }
 
-  it("founding goes to the app, not Billing", async () => {
+  it("every new account continues to Billing to start the trial", async () => {
+    await signUp("/login?mode=register");
+    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/app/billing");
+    expect(track.mock.calls.filter((c) => c[0] === "signup_started")).toHaveLength(1);
+    expect(track).toHaveBeenCalledWith("signup_completed", { plan: "none" });
+  });
+
+  it("a founding link still lands on Billing; the plan value is attribution only", async () => {
     await signUp("/login?mode=register&plan=founding");
-    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/app");
+    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/app/billing");
     expect(track).toHaveBeenCalledWith("signup_started", { plan: "founding" });
     expect(track).toHaveBeenCalledWith("signup_completed", { plan: "founding" });
   });
 
-  it("pro goes to Billing to start the trial", async () => {
+  it("a pro link lands on Billing as before", async () => {
     await signUp("/login?mode=register&plan=pro");
     expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/app/billing");
     expect(track).toHaveBeenCalledWith("signup_completed", { plan: "pro" });
-  });
-
-  it("free goes to the app and reports plan none, once per visit", async () => {
-    await signUp("/login?mode=register");
-    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/app");
-    expect(track.mock.calls.filter((c) => c[0] === "signup_started")).toHaveLength(1);
-    expect(track).toHaveBeenCalledWith("signup_completed", { plan: "none" });
   });
 });

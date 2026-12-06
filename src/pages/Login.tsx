@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
@@ -8,26 +8,19 @@ import { rememberTrialIntent } from "../lib/trialIntent";
 import { markTimezoneFilled } from "../lib/timezoneNote";
 import { useDocumentTitle } from "../lib/documentTitle";
 
-/** Which offer brought someone to sign up: the tasketra.com pricing buttons
- *  link here with ?plan=pro or ?plan=founding; anything else is the free plan. */
+/** Which link brought someone to sign up: the tasketra.com pricing buttons
+ *  used to link here with ?plan=pro or ?plan=founding. Kept for analytics
+ *  attribution only (it rides along on the signup events) -- since v218
+ *  there is ONE offer, so every plan value gets the same page copy and the
+ *  same next step: Billing, to start the trial. */
 export type SignupPlan = "none" | "pro" | "founding";
 
-const REGISTER_COPY: Record<SignupPlan, { headline: string; subhead: string; button: string }> = {
-  none: {
-    headline: "Start your first project free",
-    subhead: "3 projects free. WBS, RAID log, budget and roadmap included. No credit card.",
-    button: "Create free account",
-  },
-  founding: {
-    headline: "Claim a founding member spot",
-    subhead: "Free Pro forever for the first 100 accounts.",
-    button: "Claim my founding spot",
-  },
-  pro: {
-    headline: "Start your 14-day Pro trial",
-    subhead: "14 days free. A card is needed to start the trial and you won't be charged until it ends. Cancel anytime.",
-    button: "Create account and start trial",
-  },
+/** The one offer (v218, aligned with tasketra.com/pricing): 14 days free
+ *  with the full product, a card required to start, charged on day 15. */
+const REGISTER_COPY = {
+  headline: "Start your 14-day free trial",
+  subhead: "14 days free, then $29 a month or $290 a year. A card is needed to start the trial, and you won't be charged until day 15. Cancel anytime.",
+  button: "Create account and start trial",
 };
 
 function EyeIcon({ crossed }: { crossed: boolean }) {
@@ -56,19 +49,9 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
-  const [founding, setFounding] = useState<{ cap: number; remaining: number; full: boolean } | null>(null);
   const signupStarted = useRef(false);
   const { refresh } = useAuth();
   const navigate = useNavigate();
-
-  // Only worth a request on the founding offer. If it fails, the count is
-  // simply left out.
-  useEffect(() => {
-    if (plan !== "founding") return;
-    let cancelled = false;
-    api.foundingStatus().then((s) => { if (!cancelled) setFounding(s); }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [plan]);
 
   // Switching between Sign in and Create account starts clean: an error from
   // the other mode no longer follows you across.
@@ -93,15 +76,17 @@ export default function Login() {
       } else {
         await api.register(email, password, refCode);
         track("signup_completed", source ? { plan, source } : { plan });
-        // Remember the Pro intent in this browser: if the person confirms
+        // Remember the trial intent in this browser: if the person confirms
         // their email in another tab, the intent is what carries them on to
         // Billing once they're verified (see lib/trialIntent).
-        if (plan === "pro") rememberTrialIntent(email);
+        rememberTrialIntent(email);
       }
       await refresh();
-      // Only the Pro offer continues to Billing. A founding spot is awarded
-      // when the email is confirmed, with no card and no Billing step.
-      navigate(mode === "register" && plan === "pro" ? "/app/billing" : "/app");
+      // Sign-in goes to the app. A new account continues to Billing to start
+      // its trial (a card is required); if the email isn't confirmed yet,
+      // the verify-email gate waits at that URL and the trial intent above
+      // carries the trip across the confirmation tab.
+      navigate(mode === "register" ? "/app/billing" : "/app");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
       // The Sign in button is disabled while busy, which drops focus to the
@@ -119,21 +104,16 @@ export default function Login() {
     track("signup_started", source ? { plan, source } : { plan });
   }
 
-  const copy = REGISTER_COPY[plan];
-  const showFoundingCount = plan === "founding" && founding !== null && !founding.full && founding.cap > 0;
+  const copy = REGISTER_COPY;
 
   return (
     <main className="auth-screen">
       <div className="auth-card">
-        <Wordmark beta />
+        <Wordmark />
         {mode === "register" ? (
           <div className="auth-offer">
             <h1 className="auth-headline">{copy.headline}</h1>
-            <p className="auth-subhead">
-              {copy.subhead}
-              {showFoundingCount && <> <strong>{founding!.remaining} of {founding!.cap} spots left.</strong></>}
-              {plan === "founding" && " Your spot is confirmed once you confirm your email."}
-            </p>
+            <p className="auth-subhead">{copy.subhead}</p>
           </div>
         ) : (
           <>
@@ -144,7 +124,7 @@ export default function Login() {
 
         {mode === "register" && refCode && (
           <p className="form-success" style={{ marginBottom: 4 }}>
-            Referred by a friend -- you'll both get a free month once you upgrade to Pro.
+            Referred by a friend -- you'll both get a free month once you subscribe.
           </p>
         )}
 
@@ -201,7 +181,7 @@ export default function Login() {
         {mode === "register" && (
           <>
             <p className="auth-founder-note">
-              Built by a PM with 20+ years in the field. Reply to any email from us and I read it.
+              Built by a PM with 15+ years in the field. Reply to any email from us and I read it.
               <span className="auth-founder-sign">Karissa</span>
             </p>
             <p className="auth-consent">

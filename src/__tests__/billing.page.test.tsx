@@ -50,11 +50,20 @@ describe("Billing page", () => {
     expect(container.textContent).toContain("$29 per month");
   });
 
-  it("says Pro stays on until the end date after cancelling", async () => {
+  it("says the plan stays on until the end date after cancelling", async () => {
     plan = "active";
     calls.status.mockResolvedValue({ plan: "active", currentPeriodEnd: "2026-11-15T12:00:00Z", interval: "year", cancelAtPeriodEnd: true, canStartTrial: false, hasBillingAccount: true });
     await render();
-    expect(container.textContent).toContain("Canceled. Pro stays on until");
+    expect(container.textContent).toContain("Canceled. Your plan stays on until");
+  });
+
+  it("counts down the days left in the trial", async () => {
+    plan = "trialing";
+    const trialEnd = new Date(Date.now() + 4.5 * 86_400_000).toISOString();
+    calls.status.mockResolvedValue({ plan: "trialing", trialEnd, interval: "month", cancelAtPeriodEnd: false, canStartTrial: false, hasBillingAccount: true });
+    await render();
+    expect(container.textContent).toContain("free trial ends");
+    expect(container.textContent).toContain("5 days left");
   });
 
   it("only promises a free trial to someone who hasn't had one", async () => {
@@ -69,8 +78,9 @@ describe("Billing page", () => {
     plan = "free";
     calls.status.mockResolvedValue({ plan: "free", canStartTrial: true, hasBillingAccount: false, cancelAtPeriodEnd: false });
     await render();
-    expect(container.textContent).toContain("14 days free, cancel any time from this page.");
-    expect(container.textContent).toContain("After 14 days, your Pro plan begins and your card is charged $29 a month. Cancel before the trial ends and you won't be charged.");
+    expect(container.textContent).toContain("Start a 14-day free trial for the full product");
+    expect(container.textContent).toContain("Free for 14 days; your card is charged on day 15 unless you cancel.");
+    expect(container.textContent).toContain("Monthly is $29; annual is $290 (two months free)");
   });
 
   it("sends upgrades to the checkout page instead of starting a hosted session", async () => {
@@ -87,7 +97,7 @@ describe("Billing page", () => {
       );
     });
     await flush();
-    await act(async () => { button("Upgrade · $290/year").click(); });
+    await act(async () => { button("Start trial · $290/year").click(); });
     await flush();
     expect(container.textContent).toContain("CHECKOUT PAGE");
     expect(calls.checkout).not.toHaveBeenCalled();

@@ -64,7 +64,8 @@ describe("Checkout page", () => {
     expect(m.factory).toHaveBeenCalledWith("pk_test_1");
     expect(m.init).toHaveBeenCalledWith({ clientSecret: "cs_test_1" });
     expect(m.mount).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain("Tasketra Pro");
+    expect(container.querySelector(".billing-plan-name")?.textContent).toBe("Tasketra");
+    expect(container.textContent).not.toContain("Tasketra Pro");
     expect(container.textContent).toContain("$29 per month");
     expect(container.textContent).toContain("Renews automatically until you cancel. Cancel any time from Billing.");
     expect(container.textContent).toContain("Payments are processed securely by Stripe. Your card details never touch Tasketra's servers.");
