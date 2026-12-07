@@ -73,6 +73,134 @@ export default withSentry(async (req: Request) => {
       return json({ project });
     }
 
+    // v228.1: deleting the charter is its own explicit action, not a field
+    // update -- an ordinary PATCH with charter: null stays a 400. The
+    // charter is a JSONB object on the project with no row of its own, so
+    // the project holds it in trashed_charter (an envelope: the charter
+    // itself, its original file's id, and its sponsor decision's id when
+    // that decision was already answered) until it is restored or the
+    // Trash is emptied. The original file is a normal document: it is
+    // soft-deleted alongside the charter and restored with it.
+    if (body.deleteCharter) {
+      const [project] = await database.sql`
+        SELECT name, charter, charter_original_document_id, charter_decision_id, charter_deleted_at
+        FROM projects WHERE id = ${id}
+      `;
+      if (!project) return json({ error: "Not found" }, { status: 404 });
+      const current = sanitizeCharter(project.charter) ?? {};
+      // A charter exists once it has any field written — or an original
+      // file attached (the upload door's PDF-only charter has no fields).
+      if (Object.keys(current).length === 0 && !project.charter_original_document_id && !project.charter_decision_id) {
+        return json({ error: "There's no charter to delete." }, { status: 400 });
+      }
+      if (project.charter_deleted_at) {
+        return json({ error: "A deleted charter is already waiting in the Trash. Restore it, or empty the Trash, before deleting this one." }, { status: 400 });
+      }
+
+      // Approval: a request still waiting on the sponsor is withdrawn --
+      // its decision is soft-deleted, so the public link stops working at
+      // once, and the link is NOT carried into the envelope: restoring
+      // the charter never resurrects a request, the PM asks again. A
+      // decision the sponsor already answered is history, not a request:
+      // the row stays in Decisions untouched and its id rides in the
+      // envelope, so a restored charter shows its recorded answer again.
+      let carriedDecisionId: string | null = null;
+      if (project.charter_decision_id) {
+        const [decision] = await database.sql`
+          SELECT id, status FROM decision_requests WHERE id = ${project.charter_decision_id} AND deleted_at IS NULL
+        `;
+        if (decision) {
+          if (decision.status === "resolved") {
+            carriedDecisionId = decision.id as string;
+          } else {
+            await database.sql`UPDATE decision_requests SET deleted_at = now() WHERE id = ${decision.id}`;
+            await logActivity(database, { projectId: id, entityType: "decision", entityId: decision.id as string, entityTitle: null, action: "deleted", summary: "charter approval request withdrawn" });
+          }
+        }
+      }
+
+      const envelope = {
+        charter: current,
+        original_document_id: (project.charter_original_document_id as string | null) ?? null,
+        decision_id: carriedDecisionId,
+      };
+      await database.sql`
+        UPDATE projects SET
+          trashed_charter = ${JSON.stringify(envelope)}::jsonb,
+          charter_deleted_at = now(),
+          charter = '{}'::jsonb,
+          charter_original_document_id = NULL,
+          charter_decision_id = NULL
+        WHERE id = ${id}
+      `;
+      if (envelope.original_document_id) {
+        await database.sql`UPDATE documents SET deleted_at = now() WHERE id = ${envelope.original_document_id} AND deleted_at IS NULL`;
+      }
+      await logActivity(database, { projectId: id, entityType: "project", entityId: id, entityTitle: project.name, action: "deleted", summary: "charter deleted" });
+      return json({ ok: true });
+    }
+
+    // v228.1: restoring the charter from the Trash. The envelope comes
+    // back whole -- every field, the original file (restored and
+    // re-linked), and an answered sponsor decision re-links so its answer
+    // shows again. A charter written in the meantime is never overwritten:
+    // restoring over a live charter is refused, in plain words.
+    if (body.restoreCharter) {
+      const [project] = await database.sql`
+        SELECT name, charter, charter_original_document_id, trashed_charter, charter_deleted_at FROM projects WHERE id = ${id}
+      `;
+      if (!project) return json({ error: "Not found" }, { status: 404 });
+      const held = (project.trashed_charter ?? null) as {
+        charter?: unknown; original_document_id?: string | null; decision_id?: string | null;
+      } | null;
+      const heldCharter = held ? sanitizeCharter(held.charter) : null;
+      if (!project.charter_deleted_at || !held || !heldCharter) {
+        return json({ error: "There's no deleted charter to restore." }, { status: 400 });
+      }
+      const current = sanitizeCharter(project.charter);
+      if ((current && Object.keys(current).length > 0) || project.charter_original_document_id) {
+        return json({ error: "This project has a charter again, so the deleted one can't be restored over it. Empty the Trash to let the deleted one go for good." }, { status: 400 });
+      }
+
+      // The original file comes back with the charter — unless it was
+      // permanently deleted from the Trash in the meantime, in which case
+      // the charter restores without it rather than failing.
+      let originalId: string | null = null;
+      if (held.original_document_id) {
+        const [doc] = await database.sql`
+          SELECT id, deleted_at FROM documents WHERE id = ${held.original_document_id} AND project_id = ${id}
+        `;
+        if (doc) {
+          originalId = doc.id as string;
+          if (doc.deleted_at) {
+            await database.sql`UPDATE documents SET deleted_at = NULL WHERE id = ${doc.id}`;
+          }
+        }
+      }
+      let decisionId: string | null = null;
+      if (held.decision_id) {
+        const [decision] = await database.sql`
+          SELECT id FROM decision_requests WHERE id = ${held.decision_id} AND deleted_at IS NULL
+        `;
+        if (decision) decisionId = decision.id as string;
+      }
+
+      const [restored] = await database.sql`
+        UPDATE projects SET
+          charter = ${JSON.stringify(heldCharter)}::jsonb,
+          charter_original_document_id = ${originalId},
+          charter_decision_id = ${decisionId},
+          trashed_charter = NULL,
+          charter_deleted_at = NULL
+        WHERE id = ${id}
+        RETURNING id, name, description, created_at, owner_id, webhook_enabled, ccb_enabled, archived, deleted_at,
+          roadmap_share_enabled, roadmap_share_token, closure_checklist, closure_notes, closed_at, stage,
+          size, approach, show_all_tabs, extra_tabs, charter, tolerances, stage_gates, charter_original_document_id
+      `;
+      await logActivity(database, { projectId: id, entityType: "project", entityId: id, entityTitle: project.name, action: "restored", summary: "charter restored" });
+      return json({ project: restored });
+    }
+
     // Closure is its own pair of explicit actions rather than an ordinary
     // field update, same reasoning as restore above -- "close" and "reopen"
     // are discrete events worth their own audit-log entries, not something

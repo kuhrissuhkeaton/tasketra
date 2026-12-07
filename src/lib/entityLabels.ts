@@ -25,6 +25,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   objective: "Objective",
   key_result: "Key result",
   project: "Project",
+  charter: "Charter",
   status_update: "Check-in",
   cost_entry: "Logged cost",
 };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type CharterApproval, type ProjectDocument } from "../lib/api";
 import { HowItWorks } from "./Layered";
+import { useConfirm } from "./ConfirmDialog";
 import { PencilIcon } from "./PencilIcon";
 import { HelpCircle } from "./HelpCircle";
 import { fmtMoment } from "../lib/format";
@@ -78,6 +79,10 @@ export function CharterTab({
   const [originalDoc, setOriginalDoc] = useState<ProjectDocument | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  // v228.1: deleting the charter (to the Trash, restorable).
+  const confirmDialog = useConfirm();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -198,6 +203,36 @@ export function CharterTab({
       setUploadError(err.message || "That upload didn't go through. Your file wasn't changed — try again.");
     } finally {
       setUploading(false);
+    }
+  }
+
+  // v228.1: the charter's own delete. It goes to the project's Trash —
+  // the whole charter, with its original file — and can be restored from
+  // the Trash tab. A sponsor request still waiting is withdrawn by the
+  // delete (the server soft-deletes it, so the link stops working); the
+  // confirm says so before it happens.
+  async function deleteCharter() {
+    const pending = approval?.status === "pending";
+    const message = pending
+      ? "Delete this project's charter? It goes to the Trash, with its attached original file, and you can restore it from the Trash tab. The sponsor's pending approval request is withdrawn — if you restore the charter, you'll need to ask again."
+      : "Delete this project's charter? It goes to the Trash, with its attached original file, and you can restore it from the Trash tab any time.";
+    if (!(await confirmDialog(message, "Delete charter"))) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await api.deleteCharter(projectId);
+      onSaved({});
+      onOriginalChange?.(null);
+      setDraft({});
+      setApproval(null);
+      setOriginalDoc(null);
+      setEditingKey(null);
+      setSavedAt(false);
+      setView("doors");
+    } catch (err: any) {
+      setDeleteError(err.message || "Couldn't delete the charter.");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -643,6 +678,21 @@ export function CharterTab({
             </p>
           )}
         </>
+      )}
+
+      {isOwner && view !== "doors" && (hasContent || charterOriginalDocumentId) && (
+        <div className="settings-card danger-zone no-print" style={{ marginTop: 16 }}>
+          <p className="settings-card-label">Danger zone</p>
+          <p className="muted" style={{ marginBottom: 12 }}>
+            Deleting the charter moves it to this project&apos;s Trash, along with its attached original
+            file. You can restore it from the Trash tab any time.
+            {approval?.status === "pending" && " The sponsor's pending approval request is withdrawn."}
+          </p>
+          <button className="btn btn-danger" type="button" disabled={deleting} onClick={deleteCharter}>
+            {deleting ? "Deleting..." : "Delete charter"}
+          </button>
+          {deleteError && <p className="form-error">{deleteError}</p>}
+        </div>
       )}
     </div>
   );

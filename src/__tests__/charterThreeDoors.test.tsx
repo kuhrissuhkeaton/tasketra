@@ -19,6 +19,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 });
 
 import { CharterTab } from "../components/CharterTab";
+import { ConfirmProvider } from "../components/ConfirmDialog";
 import type { Charter } from "../lib/charter";
 import type { ProjectDocument } from "../lib/api";
 
@@ -57,20 +58,22 @@ async function mount(charter: Charter, opts: { isOwner?: boolean; pmName?: strin
   const onOriginalChange = vi.fn();
   await act(async () => {
     root.render(
-      <CharterTab
-        projectId="p1"
-        projectName="Portal Launch"
-        charter={charter}
-        isOwner={opts.isOwner ?? true}
-        size="full"
-        showAll
-        okrsVisible={false}
-        pmName={opts.pmName ?? "Karissa Keaton"}
-        charterOriginalDocumentId={opts.originalId ?? null}
-        onSaved={vi.fn()}
-        onOriginalChange={onOriginalChange}
-        onOpenTab={vi.fn()}
-      />,
+      <ConfirmProvider>
+        <CharterTab
+          projectId="p1"
+          projectName="Portal Launch"
+          charter={charter}
+          isOwner={opts.isOwner ?? true}
+          size="full"
+          showAll
+          okrsVisible={false}
+          pmName={opts.pmName ?? "Karissa Keaton"}
+          charterOriginalDocumentId={opts.originalId ?? null}
+          onSaved={vi.fn()}
+          onOriginalChange={onOriginalChange}
+          onOpenTab={vi.fn()}
+        />
+      </ConfirmProvider>,
     );
   });
   await act(async () => {

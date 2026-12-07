@@ -23,6 +23,12 @@ import { documentsStore } from "../lib/blobs.ts";
 // including those under a trashed objective (the objective purge's cascade
 // would take them anyway; doing it explicitly keeps the result the same
 // regardless of statement order).
+//
+// v228.1: the charter joins the trash. It has no row of its own — it is a
+// JSONB object on the project — so a deleted charter is held on the
+// project (trashed_charter + charter_deleted_at) and listed from there;
+// restoring it calls back to the project endpoint's restoreCharter
+// action, and the purge simply discards the held envelope.
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
@@ -64,7 +70,8 @@ export default withSentry(async (req: Request) => {
         (SELECT COUNT(*) FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
         (SELECT COUNT(*) FROM key_results kr JOIN objectives o ON o.id = kr.objective_id WHERE o.project_id = ${projectId} AND kr.deleted_at IS NOT NULL AND o.deleted_at IS NULL) +
         (SELECT COUNT(*) FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
-        (SELECT COUNT(*) FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL)
+        (SELECT COUNT(*) FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL) +
+        (SELECT COUNT(*) FROM projects WHERE id = ${projectId} AND charter_deleted_at IS NOT NULL)
         AS total
     `;
     const docRows = await database.sql`
@@ -91,6 +98,12 @@ export default withSentry(async (req: Request) => {
     await database.sql`DELETE FROM objectives WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
     await database.sql`DELETE FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
     await database.sql`DELETE FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;
+    // v228.1: a trashed charter is held on the project itself; emptying
+    // the trash discards the envelope for good. Its original file is a
+    // normal trashed document, already removed by the documents purge
+    // above (with its blob) — if it was restored on its own first, it is
+    // live and stays, and only the charter's pointer to it is discarded.
+    await database.sql`UPDATE projects SET trashed_charter = NULL, charter_deleted_at = NULL WHERE id = ${projectId} AND charter_deleted_at IS NOT NULL`;
 
     // Best-effort file cleanup: a blob that survives is orphaned and
     // invisible (keyed by the document's own id), never a reason to keep
@@ -153,6 +166,8 @@ export default withSentry(async (req: Request) => {
     SELECT 'cost_entry' AS entity_type, id, description AS title, deleted_at FROM cost_entries WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
     UNION ALL
     SELECT 'status_update' AS entity_type, id, body AS title, deleted_at FROM status_updates WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+    UNION ALL
+    SELECT 'charter' AS entity_type, id, 'Project charter' AS title, charter_deleted_at AS deleted_at FROM projects WHERE id = ${projectId} AND charter_deleted_at IS NOT NULL
     ORDER BY deleted_at DESC
   `;
 

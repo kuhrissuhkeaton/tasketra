@@ -774,7 +774,7 @@ export type FeedItem = {
 };
 
 export type TrashItem = {
-  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "cost_entry" | "status_update";
+  entity_type: "task" | "issue" | "risk" | "stakeholder" | "decision" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "cost_entry" | "status_update" | "charter";
   id: string;
   title: string;
   deleted_at: string;
@@ -1442,6 +1442,12 @@ export const api = {
   deleteProject: (id: string) => request<{ ok: true }>(`/project?id=${id}`, { method: "DELETE" }),
   restoreProject: (id: string) =>
     request<{ project: Project }>("/project", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
+  // v228.1: the charter's own delete/restore are explicit actions on the
+  // project endpoint (an ordinary PATCH with charter: null stays refused).
+  deleteCharter: (id: string) =>
+    request<{ ok: true }>("/project", { method: "PATCH", body: JSON.stringify({ id, deleteCharter: true }) }),
+  restoreCharter: (id: string) =>
+    request<{ project: Project }>("/project", { method: "PATCH", body: JSON.stringify({ id, restoreCharter: true }) }),
   setProjectClosed: (id: string, closed: boolean) =>
     request<{ project: Project }>("/project", {
       method: "PATCH", body: JSON.stringify(closed ? { id, closeProject: true } : { id, reopenProject: true }),
@@ -1656,8 +1662,13 @@ export const api = {
       roadmap_item: "/roadmap", quality_item: "/quality", procurement_item: "/procurement",
       comm_plan_item: "/communications", compliance_item: "/compliance", objective: "/objectives",
       key_result: "/key-results", cost_entry: "/budget", status_update: "/status-updates",
+      charter: "/project",
     };
-    return request<{ ok: true }>(path[entityType], { method: "PATCH", body: JSON.stringify({ id, restore: true }) });
+    // v228.1: a charter restores through the project endpoint's own
+    // restoreCharter action — { restore: true } there would restore the
+    // project itself, not its charter.
+    const body = entityType === "charter" ? { id, restoreCharter: true } : { id, restore: true };
+    return request<{ ok: true }>(path[entityType], { method: "PATCH", body: JSON.stringify(body) });
   },
 
   listDocuments: (projectId: string) =>

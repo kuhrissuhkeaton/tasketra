@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v228.1",
+    date: "Dec 7, 2026",
+    title: "You can delete a charter now",
+    body: "The Charter tab has a Delete charter button (in the danger zone at the bottom). The charter goes to the project's Trash — its attached original file goes with it — and you can restore it from the Trash tab any time, exactly as it was. If your sponsor's approval request is still waiting, deleting the charter withdraws it; a restored charter can be sent for approval again.",
+  },
+  {
     version: "v228",
     date: "Dec 7, 2026",
     title: "The charter gets three doors",

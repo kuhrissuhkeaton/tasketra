@@ -13,6 +13,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 });
 
 import { CharterTab } from "../components/CharterTab";
+import { ConfirmProvider } from "../components/ConfirmDialog";
 import type { Charter } from "../lib/charter";
 
 let container: HTMLDivElement;
@@ -37,17 +38,19 @@ afterEach(() => {
 async function mount(charter: Charter, isOwner = true) {
   await act(async () => {
     root.render(
-      <CharterTab
-        projectId="p1"
-        projectName="Clinic"
-        charter={charter}
-        isOwner={isOwner}
-        size="full"
-        showAll
-        okrsVisible={false}
-        onSaved={vi.fn()}
-        onOpenTab={vi.fn()}
-      />,
+      <ConfirmProvider>
+        <CharterTab
+          projectId="p1"
+          projectName="Clinic"
+          charter={charter}
+          isOwner={isOwner}
+          size="full"
+          showAll
+          okrsVisible={false}
+          onSaved={vi.fn()}
+          onOpenTab={vi.fn()}
+        />
+      </ConfirmProvider>,
     );
   });
   await act(async () => {
