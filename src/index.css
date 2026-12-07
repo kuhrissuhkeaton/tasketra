@@ -2783,6 +2783,16 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .page-head-actions .row-menu-btn { min-width: 36px; min-height: 36px; font-size: 20px; border: 1px solid var(--border); background: var(--panel); color: var(--navy); }
 .page-head-actions .row-menu-btn:hover, .page-head-actions .row-menu-btn[aria-expanded="true"] { background: var(--tint); }
 .project-main .page-head { align-items: center; }
+/* v227: the project page head is two deliberate parts: a title block
+   (the title with a meta row tight under it — the stage pill, and the
+   health strip unboxed when the project has a status) and the Learn
+   card docked in its own slot at the right, top aligned with the
+   title. The card renders nothing once dismissed or finished, and
+   the title block takes the full width. */
+.project-main .project-page-head { align-items: flex-start; justify-content: flex-start; gap: 12px 22px; }
+.project-head-main { flex: 1 1 auto; min-width: 0; }
+.project-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.project-head-meta .hs-strip { flex: 1 1 100%; }
 .breadcrumb li:first-child { flex: none; }
 
 /* Jump-to-form button for the register entry forms (phones and portrait tablets). */
@@ -2809,14 +2819,10 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .notif-panel:focus { outline: none; }
 .modal-overlay { overscroll-behavior: contain; }
 @media (max-width: 640px) {
-  /* Project page head: the title and the ... menu share the first row; the
-     stage chip always sits on its own row beneath, whatever the title length. */
-  .project-main .project-page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 8px; align-items: center; }
-  .project-main .project-page-head > h1 { grid-column: 1; grid-row: 1; min-width: 0; }
-  .project-main .project-page-head > .page-head-actions { display: contents; }
-  .project-main .project-page-head .row-menu-wrap { grid-column: 2; grid-row: 1; }
-  .project-main .project-page-head .stage-chip { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
-  .project-main .project-page-head > :not(h1):not(.page-head-actions) { grid-column: 1 / -1; }
+  /* Project page head: the title block stacks first and the Learn card
+     sits under it (v227's two-part head as a single column; the ≤860px
+     checklist rule already makes the card full width). */
+  .project-main .project-page-head { flex-direction: column; align-items: stretch; row-gap: 12px; }
 }
 
 /* ---- v118: Dashboard filter rows scroll sideways on phones instead of stacking ---- */

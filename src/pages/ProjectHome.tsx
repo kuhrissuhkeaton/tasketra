@@ -343,12 +343,26 @@ export default function ProjectHome() {
             </ol>
           </nav>
         )}
+        {/* v227: the head is two deliberate parts — a title block (the
+            title, with a meta row tight under it) and the Learn card
+            docked in its own slot at the right, top aligned with the
+            title. The card renders nothing once dismissed or finished,
+            and the title block then takes the full width. */}
         <div className="page-head project-page-head">
-          <h1>{stripHeading ? (project?.name || "Project") : (viewLabel ?? (project?.name || "Project"))}</h1>
-          <div className="page-head-actions">
-            <StageChip stage={project?.stage} />
-            {/* v174: the one-item "Project actions" (⋯) menu is gone --
-                Trash is a real section in the sidebar's Wrap up group. */}
+          <div className="project-head-main">
+            <h1>{stripHeading ? (project?.name || "Project") : (viewLabel ?? (project?.name || "Project"))}</h1>
+            <div className="project-head-meta">
+              <div className="page-head-actions">
+                <StageChip stage={project?.stage} />
+                {/* v174: the one-item "Project actions" (⋯) menu is gone --
+                    Trash is a real section in the sidebar's Wrap up group. */}
+              </div>
+              {/* v227: the health strip joins the meta row, unboxed —
+                  the verdict first, the stated check-in after it, the
+                  order the Overview's status tier presents them. On the
+                  home tab the tier itself carries them (HomeTab). */}
+              {id && !onCalmHome && tab !== "home" && <HealthStrip projectId={id} refreshKey={`${tab}:${healthNonce}`} onOpenTab={(t) => setParams({ tab: t })} isOwner={project?.is_owner ?? false} bare />}
+            </div>
           </div>
           {user &&
             (doingTourState ? (
@@ -380,9 +394,9 @@ export default function ProjectHome() {
           </div>
         )}
 
-        {/* v172: on the standard/full home the strip renders inside the
-            StatusTier instead (HomeTab); everywhere else it stands alone. */}
-        {id && !onCalmHome && tab !== "home" && <HealthStrip projectId={id} refreshKey={`${tab}:${healthNonce}`} onOpenTab={(t) => setParams({ tab: t })} isOwner={project?.is_owner ?? false} />}
+        {/* v172/v227: the health strip lives in the page head's meta row
+            (above); on the standard/full home the StatusTier carries it
+            instead (HomeTab), and the calm home has none. */}
 
         {/* v172: project navigation moved into the sidebar
             (ProjectSidebarNav); the two stacked tab bars that used to
