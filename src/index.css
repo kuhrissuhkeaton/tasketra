@@ -2911,7 +2911,7 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .pw-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .pw-list { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .pw-row::before { content: none; }
-.pw-row { position: relative; display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--border); min-width: 0; }
+.pw-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; column-gap: 14px; row-gap: 2px; padding: 12px 16px; border-top: 1px solid var(--border); min-width: 0; }
 .pw-row:first-child { border-top: 0; }
 .pw-row:hover { background: var(--surface-muted); border-radius: var(--radius); }
 .pw-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -2929,14 +2929,28 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .dash-stated { display: block; font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .pw-activity { font-size: 12px; }
 .pw-meta { display: flex; align-items: center; gap: 12px; flex: none; }
+/* F-R7-1: grid placement for the row's pieces. The verdict cell is third
+   in DOM order (reading order: name, reason, verdict, stated, activity,
+   stage, progress, menu) but the grid sets it in the right-hand group
+   beside the stage and progress cells, centred against the text stack —
+   the exact slot the flex row gave it. The verdict-to-stage distance
+   stays the meta group's inner 12px (the 14px column gap minus 2px). */
+.pw-main { grid-column: 1; grid-row: 1; }
+.pw-tail { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pw-row .pw-cell-health { grid-column: 2; grid-row: 1 / span 2; }
+.pw-meta { grid-column: 3; grid-row: 1 / span 2; margin-left: -2px; }
+.pw-menu { grid-column: 4; grid-row: 1 / span 2; }
+.pw-row-solo { grid-template-columns: minmax(0, 1fr) auto auto; }
 .pw-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 120px; }
 .pw-progress .progress-track { width: 64px; flex: none; }
 .pw-menu { position: relative; flex: none; }
 .pw-foot { margin: 4px 0 0; font-size: 13px; }
 @media (max-width: 760px) {
-  .pw-row { flex-wrap: wrap; row-gap: 8px; padding-right: 48px; }
-  .pw-main { flex: 1 1 100%; }
-  .pw-meta { flex-wrap: wrap; gap: 8px; }
+  .pw-row { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; column-gap: 8px; padding-right: 48px; }
+  .pw-main { grid-column: 1 / -1; grid-row: 1; }
+  .pw-tail { grid-column: 1 / -1; grid-row: 2; }
+  .pw-row .pw-cell-health { grid-column: 1; grid-row: 3; margin-top: 6px; }
+  .pw-meta { grid-column: 2; grid-row: 3; flex-wrap: wrap; gap: 8px; margin-top: 6px; margin-left: 0; }
   .pw-menu { position: absolute; top: 8px; right: 8px; }
 }
 .pw-menu .project-card-menu-btn { position: static; }

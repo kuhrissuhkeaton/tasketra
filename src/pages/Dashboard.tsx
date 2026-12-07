@@ -1243,7 +1243,7 @@ export default function Dashboard() {
             ) : (
               <ul className="pw-list">
                 {shownRows.map((r) => (
-                  <li className="pw-row" key={r.project.id} style={{ opacity: deletingId === r.project.id ? 0.5 : 1 }}>
+                  <li className={r.project.is_owner === false ? "pw-row pw-row-solo" : "pw-row"} key={r.project.id} style={{ opacity: deletingId === r.project.id ? 0.5 : 1 }}>
                     <div className="pw-main">
                       {renamingId === r.project.id ? (
                         <form
@@ -1269,6 +1269,14 @@ export default function Dashboard() {
                       ) : (
                         <span className="pw-reason muted">{r.reason}</span>
                       )}
+                    </div>
+                    {/* F-R7-1: the verdict cell sits here in DOM order — after
+                        the reason, before the stated check-in — so a screen
+                        reader hears the verdict first (the Overview order).
+                        The .pw-row grid places it back in the right-hand
+                        group visually; the look does not change. */}
+                    <span className="pw-cell pw-cell-health">{r.project.closed_at ? <span className="pill pill-neutral">Closed</span> : <span className={`pill ${HEALTH_PILL[r.health]}`}>{HEALTH_LABEL[r.health]}</span>}</span>
+                    <div className="pw-tail">
                       {r.stated && !r.project.closed_at && (
                         <span className="pw-stated muted">{r.stated}</span>
                       )}
@@ -1281,7 +1289,6 @@ export default function Dashboard() {
                       </span>
                     </div>
                     <div className="pw-meta">
-                      <span className="pw-cell pw-cell-health">{r.project.closed_at ? <span className="pill pill-neutral">Closed</span> : <span className={`pill ${HEALTH_PILL[r.health]}`}>{HEALTH_LABEL[r.health]}</span>}</span>
                       <span className="pw-cell pw-cell-stage"><StageChip stage={r.project.stage ?? "initiate"} small /></span>
                       <span className="pw-progress" title={r.total > 0 ? `${r.done} of ${r.total} tasks done` : "No tasks yet"}>
                         <span className="progress-track" aria-hidden="true"><span className="progress-fill" style={{ width: `${r.pct}%` }} /></span>
