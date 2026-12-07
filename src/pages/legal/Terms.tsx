@@ -3,7 +3,7 @@ import { PRO_MONTHLY_USD, PRO_ANNUAL_USD } from "../../lib/pricing";
 
 export default function Terms() {
   return (
-    <LegalLayout title="Terms of Service" updated="August 4, 2026">
+    <LegalLayout title="Terms of Service" updated="December 7, 2026">
       <p>
         These Terms of Service ("Terms") are a legal agreement between you and Tasketra ("Tasketra," "we," "us," or
         "our") governing your access to and use of Tasketra, our project management application available at
@@ -80,23 +80,25 @@ export default function Terms() {
           the refund/cancellation language is one we're comfortable standing behind. */}
       <h2>7. Fees and billing</h2>
       <p>
-        Tasketra offers a Free plan (up to 3 projects, 2GB of storage) at no cost, forever. The Pro plan unlocks
-        unlimited projects and 25GB of storage for ${PRO_MONTHLY_USD}/month or ${PRO_ANNUAL_USD}/year, and starts with a 14-day free trial.
+        Tasketra is a subscription service. A subscription costs ${PRO_MONTHLY_USD}/month or
+        ${PRO_ANNUAL_USD}/year, starts with a 14-day free trial, and gives you unlimited projects and 25GB of
+        storage. Accounts created before subscriptions launched keep the free tier they started on (up to 3
+        projects and 2GB of storage) unless they subscribe.
       </p>
       <p>
-        <strong>A payment method is required to start a Pro trial.</strong> If you don't cancel before the trial
+        <strong>A payment method is required to start the trial.</strong> If you don't cancel before the trial
         ends, we'll automatically charge the payment method on file for the plan and interval you selected, and
         your subscription will continue to renew automatically at that price at the end of each billing period
         until you cancel. We'll never charge you during the trial itself.
       </p>
       <p>
-        The first 100 accounts to register get every Pro feature free, permanently, as a founding member -- no
-        trial, no card required, and no future charge.
+        The first 100 accounts to verify their email address become founding members: full access free,
+        permanently -- no trial, no card required, and no future charge.
       </p>
       <p>
         You can cancel anytime from the Billing page in the app, which opens a secure, Stripe-hosted billing
         portal -- no need to contact us. Cancellation takes effect at the end of your current billing period, and
-        you keep Pro access until then; we don't provide refunds for the unused portion of a period except where
+        you keep full access until then; we don't provide refunds for the unused portion of a period except where
         required by law. All payments are processed by Stripe; Tasketra never receives or stores your full card
         number.
       </p>
@@ -136,7 +138,8 @@ export default function Terms() {
         To the maximum extent permitted by law, Tasketra won't be liable for any indirect, incidental, special,
         consequential, or punitive damages, or for any loss of data, profits, or business, arising from your use of
         the Service. Our total liability for any claim arising from these Terms or the Service is limited to the
-        amount you paid us in the twelve months before the claim arose (which is $0 if you're on the Free plan).
+        amount you paid us in the twelve months before the claim arose (which is $0 if you haven't paid us
+        anything in that period).
       </p>
 
       <h2>11. Governing law</h2>

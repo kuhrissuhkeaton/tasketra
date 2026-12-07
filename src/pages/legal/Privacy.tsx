@@ -2,7 +2,7 @@ import { LegalLayout } from "../../components/LegalLayout";
 
 export default function Privacy() {
   return (
-    <LegalLayout title="Privacy Policy" updated="October 6, 2026">
+    <LegalLayout title="Privacy Policy" updated="December 7, 2026">
       <p>
         This Privacy Policy explains what information Tasketra ("we," "us," "our") collects, how we use it, and
         the choices you have. It applies to tasketra.com and the Tasketra application (the "Service").
@@ -102,7 +102,7 @@ export default function Privacy() {
           you as an individual.
         </li>
         <li>
-          <strong>Stripe</strong> -- processes payments and manages subscriptions for the Pro plan. Stripe collects
+          <strong>Stripe</strong> -- processes payments and manages subscriptions for Tasketra. Stripe collects
           your payment details directly through its own secure checkout -- we never see or store your full card
           number. We share your email and an account identifier with Stripe so it can create and manage your
           subscription.
