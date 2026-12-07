@@ -101,10 +101,10 @@ export function FirstRunScreen({
 
       <div className="first-run-note">
         <p>
-          I built Tasketra because I was tired of gluing five tools together. If anything is confusing,
-          reply to any email from us. I read every one.
+          We built Tasketra because we were tired of gluing five tools together. If anything is confusing,
+          tell us — use Feedback in the menu under your initials, top right. We read every note.
         </p>
-        <p className="first-run-note-sign">Karissa</p>
+        <p className="first-run-note-sign">The Tasketra Team</p>
       </div>
 
       <p className="first-run-footer">

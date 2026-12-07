@@ -125,7 +125,11 @@ describe("Dashboard first run", () => {
     expect(container.querySelector("h1")?.textContent).toBe("What are you running?");
     expect(container.textContent).toContain("WELCOME TO TASKETRA");
     expect(container.textContent).toContain("Fastest. See it working.");
-    expect(container.textContent).toContain("I built Tasketra because I was tired of gluing five tools together.");
+    expect(container.textContent).toContain("We built Tasketra because we were tired of gluing five tools together.");
+    expect(container.textContent).toContain("use Feedback in the menu under your initials, top right");
+    expect(container.textContent).toContain("We read every note.");
+    expect(container.textContent).not.toContain("reply to any email from us");
+    expect(container.querySelector(".first-run-note-sign")?.textContent).toBe("The Tasketra Team");
     expect(container.querySelector('a[href="/app/resources#how-it-works"]')?.textContent).toBe("How a project runs from Initiate to Close");
     expect(cardButton("Start with example data").textContent).toBe("Use this template");
     for (const gone of ["New project", "Create project"]) expect(button(gone)).toBeUndefined();
