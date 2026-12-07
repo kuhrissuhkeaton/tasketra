@@ -6,6 +6,7 @@
 import crypto from "node:crypto";
 import { getSiteUrl } from "./env.ts";
 import { sendEmail } from "./notify.ts";
+import { brandedEmailHtml } from "./emailTemplate.ts";
 import { foundingCap } from "./accountRules.ts";
 import { json } from "./http.ts";
 
@@ -28,11 +29,23 @@ export async function createVerificationToken(database: any, userId: string, ema
 
 export async function sendVerificationEmail(email: string, rawToken: string): Promise<boolean> {
   const link = `${getSiteUrl()}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  // v224: the text part is the v221-audited wording, unchanged; the HTML
+  // part is the branded shell with the link as its one button.
+  const html = brandedEmailHtml({
+    headline: "Confirm your email",
+    intro: ["Confirm your email address to finish setting up your Tasketra account:"],
+    cta: { label: "Confirm my email", url: link },
+    outro: [
+      `This link works for ${TOKEN_HOURS} hours. If you didn't sign up for Tasketra, you can ignore this email and nothing will happen.`,
+    ],
+  });
   const result = await sendEmail(
     email,
     "Confirm your email for Tasketra",
     `Hi,\n\nConfirm your email address to finish setting up your Tasketra account:\n\n${link}\n\n` +
-      `This link works for ${TOKEN_HOURS} hours. If you didn't sign up for Tasketra, you can ignore this email and nothing will happen.\n\n-- Karissa`
+      `This link works for ${TOKEN_HOURS} hours. If you didn't sign up for Tasketra, you can ignore this email and nothing will happen.\n\n-- Karissa`,
+    undefined,
+    html
   );
   return !!(result as any)?.sent;
 }

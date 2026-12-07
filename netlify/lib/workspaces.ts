@@ -13,6 +13,7 @@
 
 import crypto from "node:crypto";
 import { sendEmail } from "./notify.ts";
+import { brandedEmailHtml } from "./emailTemplate.ts";
 import { getSiteUrl } from "./env.ts";
 import { logActivity } from "./activity.ts";
 import { getWorkspaceRole } from "./ownership.ts";
@@ -124,10 +125,24 @@ async function sendInviteEmail(params: {
 }): Promise<void> {
   const link = `${getSiteUrl()}/invite/${encodeURIComponent(params.rawToken)}`;
   const expiry = fmtDay(params.expiresAt, { long: true });
+  // v224: text part unchanged; branded HTML part with the invite link
+  // as its one button.
+  const html = brandedEmailHtml({
+    headline: "You've been invited",
+    intro: [
+      `Hi — ${params.inviterName} invited you to join ${params.workspaceName} on Tasketra, the project workspace their team works in. If you accept, you'll be a member of the workspace and able to see and work on its projects. Your email address came from ${params.inviterName}; nothing about their projects — no names, no contents — is shared in this invitation.`,
+    ],
+    cta: { label: "Review the invitation", url: link },
+    outro: [
+      `This invitation expires on ${expiry}. If you weren't expecting it, you can decline it on that page, or simply ignore this email — ignoring it creates no account and shares nothing.`,
+    ],
+  });
   await sendEmail(
     params.email,
     `${params.inviterName} invited you to ${params.workspaceName} on Tasketra`,
-    `Hi — ${params.inviterName} invited you to join ${params.workspaceName} on Tasketra, the project workspace their team works in. If you accept, you'll be a member of the workspace and able to see and work on its projects. Your email address came from ${params.inviterName}; nothing about their projects — no names, no contents — is shared in this invitation. Review and respond to the invitation: ${link}. This invitation expires on ${expiry}. If you weren't expecting it, you can decline it on that page, or simply ignore this email — ignoring it creates no account and shares nothing. — Tasketra`
+    `Hi — ${params.inviterName} invited you to join ${params.workspaceName} on Tasketra, the project workspace their team works in. If you accept, you'll be a member of the workspace and able to see and work on its projects. Your email address came from ${params.inviterName}; nothing about their projects — no names, no contents — is shared in this invitation. Review and respond to the invitation: ${link}. This invitation expires on ${expiry}. If you weren't expecting it, you can decline it on that page, or simply ignore this email — ignoring it creates no account and shares nothing. — Tasketra`,
+    undefined,
+    html
   );
 }
 
@@ -305,7 +320,15 @@ export async function acceptWorkspaceInvite(
       await sendEmail(
         inviter.email,
         `${displayNameOf(user)} accepted your invitation to ${wsName}`,
-        `${displayNameOf(user)} accepted your invitation and is now a member of ${wsName} on Tasketra. They can see and work on the workspace's projects.`
+        `${displayNameOf(user)} accepted your invitation and is now a member of ${wsName} on Tasketra. They can see and work on the workspace's projects.`,
+        undefined,
+        // v224: branded shell, no action link in this notice.
+        brandedEmailHtml({
+          headline: "Invitation accepted",
+          intro: [
+            `${displayNameOf(user)} accepted your invitation and is now a member of ${wsName} on Tasketra. They can see and work on the workspace's projects.`,
+          ],
+        })
       );
     }
   }

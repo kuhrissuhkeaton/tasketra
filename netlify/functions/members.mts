@@ -5,6 +5,7 @@ import { hasProjectAccess, isProjectManager, isProjectOwner } from "../lib/owner
 import { json } from "../lib/http.ts";
 import { logActivity } from "../lib/activity.ts";
 import { sendEmail } from "../lib/notify.ts";
+import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { getSiteUrl } from "../lib/env.ts";
 import { MEMBER_LIMIT_PER_PROJECT } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
@@ -110,10 +111,21 @@ export default withSentry(async (req: Request) => {
     });
 
     if (!existingUser) {
+      // v224: text part unchanged; branded HTML part with the sign-up
+      // link as its one button.
+      const html = brandedEmailHtml({
+        headline: "You've been invited",
+        intro: [
+          `You've been invited to collaborate on "${project?.name || "a project"}" in Tasketra. Create an account with this email address (${email}) to get access:`,
+        ],
+        cta: { label: "Create your account", url: `${getSiteUrl()}/login` },
+      });
       await sendEmail(
         email,
         `You've been invited to a Tasketra project${project?.name ? `: ${project.name}` : ""}`,
-        `You've been invited to collaborate on "${project?.name || "a project"}" in Tasketra. Create an account with this email address (${email}) to get access: ${getSiteUrl()}/login`
+        `You've been invited to collaborate on "${project?.name || "a project"}" in Tasketra. Create an account with this email address (${email}) to get access: ${getSiteUrl()}/login`,
+        undefined,
+        html
       );
     }
 

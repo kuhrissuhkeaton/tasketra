@@ -3,6 +3,7 @@ import { db } from "../lib/db.ts";
 import { generateResetToken } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { sendEmail } from "../lib/notify.ts";
+import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { getSiteUrl } from "../lib/env.ts";
 import { checkRateLimit, getClientIp } from "../lib/rate-limit.ts";
 import { withSentry } from "../lib/sentry.ts";
@@ -43,10 +44,20 @@ export default withSentry(async (req: Request) => {
     VALUES (${user.id}, ${hash}, ${expiresAt.toISOString()})
   `;
 
+  const resetLink = `${getSiteUrl()}/reset-password?token=${raw}`;
+  // v224: text part unchanged; branded HTML part with the link as its button.
+  const html = brandedEmailHtml({
+    headline: "Reset your password",
+    intro: ["Someone requested a password reset for your Tasketra account. If this was you, use the button below within the next hour:"],
+    cta: { label: "Reset my password", url: resetLink },
+    outro: ["If you didn't request this, you can safely ignore this email."],
+  });
   await sendEmail(
     email,
     "Reset your Tasketra password",
-    `Someone requested a password reset for your Tasketra account. If this was you, use this link within the next hour: ${getSiteUrl()}/reset-password?token=${raw}\n\nIf you didn't request this, you can safely ignore this email.`
+    `Someone requested a password reset for your Tasketra account. If this was you, use this link within the next hour: ${resetLink}\n\nIf you didn't request this, you can safely ignore this email.`,
+    undefined,
+    html
   );
 
   return json(GENERIC_RESPONSE);

@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { json } from "../lib/http.ts";
 import { sendEmail } from "../lib/notify.ts";
+import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { checkRateLimit, getClientIp } from "../lib/rate-limit.ts";
 
@@ -125,7 +126,15 @@ export default withSentry(async (req: Request) => {
         await sendEmail(
           owner.owner_email,
           `Decision response: ${decision.title}`,
-          `${responderName} responded "${chosenOption}" to "${decision.title}". It stays open until you confirm the outcome in Tasketra's Decisions tab.`
+          `${responderName} responded "${chosenOption}" to "${decision.title}". It stays open until you confirm the outcome in Tasketra's Decisions tab.`,
+          undefined,
+          // v224: branded shell, no action link in this notice.
+          brandedEmailHtml({
+            headline: "Decision response",
+            intro: [
+              `${responderName} responded "${chosenOption}" to "${decision.title}". It stays open until you confirm the outcome in Tasketra's Decisions tab.`,
+            ],
+          })
         );
       }
     } catch {

@@ -4,6 +4,7 @@ import { json } from "../lib/http.ts";
 import { stripe } from "../lib/stripe.ts";
 import { getEnv, getSiteUrl } from "../lib/env.ts";
 import { sendEmail } from "../lib/notify.ts";
+import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import type Stripe from "stripe";
 import { withSentry } from "../lib/sentry.ts";
 import { proPriceLabel } from "../../src/lib/pricing.ts";
@@ -121,13 +122,22 @@ export default withSentry(async (req: Request) => {
     if (!user?.email) return;
 
     const adminEmail = getEnv("ADMIN_EMAIL");
+    // v224: text part unchanged; branded HTML shell (no action link, no button).
+    const cancelHtml = brandedEmailHtml({
+      headline: "Sorry to see you go",
+      intro: [
+        "Looks like you canceled your Tasketra subscription -- it'll stay active through the end of your current billing period, no rush.",
+        "Mind telling me why? Not asking to talk you out of it, genuinely just want to know what didn't work. Hit reply, one line is plenty.",
+      ],
+    });
     await sendEmail(
       user.email,
       "Sorry to see you go",
       `Hi,\n\nLooks like you canceled your Tasketra subscription -- it'll stay active through the end of` +
         ` your current billing period, no rush.\n\nMind telling me why? Not asking to talk you out of it,` +
         ` genuinely just want to know what didn't work. Hit reply, one line is plenty.\n\n-- Karissa`,
-      adminEmail || undefined
+      adminEmail || undefined,
+      cancelHtml
     );
     if (adminEmail) {
       await sendEmail(adminEmail, "A subscription just canceled", `${user.email} just canceled their Tasketra subscription.`);
@@ -223,13 +233,24 @@ export default withSentry(async (req: Request) => {
       if (!row || row.payment_failed_notified_at) break;
       await database.sql`UPDATE subscriptions SET payment_failed_notified_at = now() WHERE user_id = ${row.user_id}`;
       const adminEmail = getEnv("ADMIN_EMAIL");
+      // v224: text part unchanged; branded HTML shell, no button (the
+      // billing link stays inline in the body, as in the text part).
+      const failedHtml = brandedEmailHtml({
+        headline: "Your Tasketra payment didn't go through",
+        intro: [
+          "We couldn't charge your card for Tasketra. Nothing is lost: you keep full access for now while we retry, and all your projects stay exactly as they are.",
+          `To fix it, update your card here: ${getSiteUrl()}/app/billing`,
+          "If it isn't fixed in about two weeks your workspace is paused (read-only) and your projects are kept.",
+        ],
+      });
       await sendEmail(
         row.email,
         "Your Tasketra payment didn't go through",
         `Hi,\n\nWe couldn't charge your card for Tasketra. Nothing is lost: you keep full access for now while we retry,` +
           ` and all your projects stay exactly as they are.\n\nTo fix it, update your card here:\n${getSiteUrl()}/app/billing\n\n` +
           `If it isn't fixed in about two weeks your workspace is paused (read-only) and your projects are kept.\n\n-- Karissa`,
-        adminEmail || undefined
+        adminEmail || undefined,
+        failedHtml
       );
       if (adminEmail) await sendEmail(adminEmail, "A Tasketra payment failed", `A renewal payment failed for ${row.email}.`);
       break;
@@ -245,12 +266,22 @@ export default withSentry(async (req: Request) => {
       const interval = sub.items?.data?.[0]?.price?.recurring?.interval;
       const amount = proPriceLabel(interval);
       const endsOn = sub.trial_end ? new Date(sub.trial_end * 1000).toUTCString().slice(0, 16) : "soon";
+      // v224: text part unchanged; branded HTML shell, no button (the
+      // billing link stays inline in the body, as in the text part).
+      const trialEndHtml = brandedEmailHtml({
+        headline: "Your Tasketra trial ends soon",
+        intro: [
+          `Your free trial ends on ${endsOn}. After that your card is charged ${amount} until you cancel.`,
+          `To keep it going, you don't need to do anything. To cancel or change your plan, use Manage billing: ${getSiteUrl()}/app/billing`,
+        ],
+      });
       await sendEmail(
         user.email,
         "Your Tasketra trial ends soon",
         `Hi,\n\nYour free trial ends on ${endsOn}. After that your card is charged ${amount} until you cancel.\n\n` +
           `To keep it going, you don't need to do anything. To cancel or change your plan, use Manage billing:\n${getSiteUrl()}/app/billing\n\n-- Karissa`,
-        getEnv("ADMIN_EMAIL") || undefined
+        getEnv("ADMIN_EMAIL") || undefined,
+        trialEndHtml
       );
       break;
     }

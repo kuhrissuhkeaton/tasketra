@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getEnv } from "../lib/env.ts";
 import { sendEmail } from "../lib/notify.ts";
+import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { withSentry } from "../lib/sentry.ts";
 
 // A short, personal check-in to founding members -- not a survey widget,
@@ -32,13 +33,23 @@ export default withSentry(async () => {
 
   for (const user of due) {
     try {
+      // v224: text part unchanged; the branded shell wraps it like every
+      // other user-facing email (no action link, so no button).
+      const pulseHtml = brandedEmailHtml({
+        headline: "How's Tasketra working for you?",
+        intro: [
+          "Quick check-in since you're one of the first people actually using Tasketra: how's it going? Anything missing, confusing, or just annoying?",
+          "Hit reply and tell me -- I read every one, and it genuinely shapes what gets built next.",
+        ],
+      });
       const result = await sendEmail(
         user.email,
         "How's Tasketra working for you?",
         `Hi,\n\nQuick check-in since you're one of the first people actually using Tasketra: how's it going?` +
           ` Anything missing, confusing, or just annoying?\n\nHit reply and tell me -- I read every one, and it` +
           ` genuinely shapes what gets built next.\n\n-- Karissa`,
-        adminEmail || undefined
+        adminEmail || undefined,
+        pulseHtml
       );
       if (result.sent) {
         await database.sql`UPDATE users SET last_pulse_sent_at = now() WHERE id = ${user.id}`;

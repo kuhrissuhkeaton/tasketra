@@ -4,6 +4,7 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
 import { getStrictAdmin } from "../lib/adminGate.ts";
 import { json } from "../lib/http.ts";
 import { sendEmail } from "../lib/notify.ts";
+import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { withSentry } from "../lib/sentry.ts";
 
 const VALID_STATUSES = ["new", "planned", "shipped", "dismissed"];
@@ -65,7 +66,17 @@ export default withSentry(async (req: Request) => {
           "Update on your Tasketra feedback",
           `Hi,\n\nYou left this feedback a little while back:\n\n"${existing.message}"\n\n` +
             `Wanted to let you know we acted on it. Thanks for taking the time to tell us --` +
-            ` it genuinely shapes what we build next.\n\n-- Tasketra`
+            ` it genuinely shapes what we build next.\n\n-- Tasketra`,
+          undefined,
+          // v224: branded shell, no action link in this notice.
+          brandedEmailHtml({
+            headline: "Update on your feedback",
+            intro: [
+              "You left this feedback a little while back:",
+              `"${existing.message}"`,
+              "Wanted to let you know we acted on it. Thanks for taking the time to tell us -- it genuinely shapes what we build next.",
+            ],
+          })
         );
       }
       const [feedback] = await database.sql`

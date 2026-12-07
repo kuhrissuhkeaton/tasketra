@@ -7,6 +7,7 @@ import { withSentry } from "../lib/sentry.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
 import { checkRateLimit } from "../lib/rate-limit.ts";
 import { sendEmail } from "../lib/notify.ts";
+import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import {
   INVITE_SENDS_PER_DAY,
   buildPeoplePayload,
@@ -267,8 +268,15 @@ export default withSentry(async (req: Request): Promise<Response> => {
         entityId: workspaceId, entityTitle: wsName, action: "updated",
         summary: `Ownership of ${wsName} moved from ${fromName} to ${toName}`,
       });
-      await sendEmail(me.email, `You transferred ownership of ${wsName}`, `You transferred ownership of ${wsName} on Tasketra to ${toName}. You remain a member and an Admin of the workspace.`);
-      await sendEmail(target.email, `You now own ${wsName} on Tasketra`, `${fromName} transferred ownership of ${wsName} to you. The workspace's projects, members, and history are unchanged; its plan is now covered by your account.`);
+      // v224: text parts unchanged; branded shells (notices, no action links).
+      await sendEmail(me.email, `You transferred ownership of ${wsName}`, `You transferred ownership of ${wsName} on Tasketra to ${toName}. You remain a member and an Admin of the workspace.`, undefined, brandedEmailHtml({
+        headline: "Ownership transferred",
+        intro: [`You transferred ownership of ${wsName} on Tasketra to ${toName}. You remain a member and an Admin of the workspace.`],
+      }));
+      await sendEmail(target.email, `You now own ${wsName} on Tasketra`, `${fromName} transferred ownership of ${wsName} to you. The workspace's projects, members, and history are unchanged; its plan is now covered by your account.`, undefined, brandedEmailHtml({
+        headline: `You now own ${wsName}`,
+        intro: [`${fromName} transferred ownership of ${wsName} to you. The workspace's projects, members, and history are unchanged; its plan is now covered by your account.`],
+      }));
       return json({ ok: true });
     }
 
