@@ -3608,6 +3608,41 @@ a.dash-attention-next:hover { text-decoration: underline; text-underline-offset:
 .charter-doc-foot { margin: 0; font-size: 13.5px; }
 .charter-row > .charter-section { flex: 1; min-width: 0; }
 
+/* v228: charter three doors — the doors, the document's header block, and
+   the side panels (approval + checklist) beside the document. */
+.charter-wide { max-width: 1180px; }
+.charter-lede { color: var(--slate-text); margin: 0 0 16px; max-width: 62ch; }
+.charter-doors-title { margin: 0 0 6px; font-size: 19px; }
+.charter-doors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 16px; }
+.charter-door { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; }
+.charter-door-ic { width: 40px; height: 40px; border-radius: 11px; background: var(--cream); color: var(--ink); display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+.charter-door h3 { margin: 0 0 6px; font-size: 16.5px; }
+.charter-door p { margin: 0 0 14px; color: var(--slate-text); font-size: 13.5px; flex: 1; }
+.charter-door-who { font-size: 12px; color: var(--slate); margin-bottom: 12px; }
+.charter-door .btn { text-align: center; }
+.charter-orline { text-align: center; color: var(--slate); font-size: 12.5px; margin: 16px 0 0; }
+.charter-switch { margin: 0 0 12px; }
+.charter-docwrap { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 16px; align-items: start; }
+.charter-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.charter-docttl { font-family: 'Fraunces', serif; font-size: 21px; font-weight: 700; color: var(--navy); margin: 0; }
+.charter-hdr { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; background: var(--card); }
+.charter-hdr-item { font-size: 13.5px; min-width: 0; }
+.charter-hdr-label { display: flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--slate); font-weight: 700; margin-bottom: 2px; }
+.charter-hdr-value { overflow-wrap: anywhere; }
+.charter-hdr-value .charter-dot { display: inline-block; vertical-align: baseline; }
+.charter-checklist { list-style: none; margin: 0 0 10px; padding: 0; font-size: 13.5px; }
+.charter-checklist li { padding: 3px 0; }
+.charter-checklist li::before { content: "✓ "; color: var(--success); font-weight: 700; }
+.charter-checklist li.charter-checklist-todo::before { content: "○ "; color: var(--slate-2); font-weight: 400; }
+.charter-attach { display: flex; align-items: center; gap: 8px; border: 1px dashed var(--border); border-radius: 10px; padding: 8px 12px; font-size: 13px; overflow-wrap: anywhere; }
+.charter-pdf { min-width: 0; }
+.charter-pdf-title { margin: 0 0 6px; font-size: 15px; }
+.charter-pdf iframe { width: 100%; height: 520px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+@media (max-width: 960px) { .charter-docwrap { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .charter-doors { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .charter-hdr { grid-template-columns: 1fr; } }
+@media print { .charter-docwrap { display: block; } .charter-wide { max-width: none; } .charter-pdf iframe { height: auto; } }
+
 /* v172: Learn (the hub, renamed) */
 .learn-article-body { max-width: 680px; }
 .learn-article-body p { line-height: 1.65; }

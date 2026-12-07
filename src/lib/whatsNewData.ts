@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v228",
+    date: "Dec 7, 2026",
+    title: "The charter gets three doors",
+    body: "A project with no charter yet now offers three ways to start one: write it from the template as a document, upload the charter you already have (Word or PDF — your original file stays attached as the copy of record), or use the quick form. Every door lands on the same charter: a document with the fields the app reads — sponsor, budget, timeline, success, and now the project manager's authority level — in a header at the top, and headed sections below, including two new ones: high-level risks and exit criteria. The sponsor approval flow works exactly as before, and a checklist beside the document ticks off the standard sections as you cover them — guidance only, never a gate.",
+  },
+  {
     version: "v206",
     date: "Dec 4, 2026",
     title: "Private notes on decisions",

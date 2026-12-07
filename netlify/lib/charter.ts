@@ -4,6 +4,11 @@
 
 export const CHARTER_FIELDS = [
   "purpose", "objectives", "scope_in", "scope_out", "sponsor", "budget", "timeline", "success",
+  // v228 (three doors): the PMBOK additions. pm_authority is the header's
+  // authority level for the project manager; risks and exit_criteria are
+  // document sections. All three live in the same JSON record, so existing
+  // charters sanitize exactly as before.
+  "pm_authority", "risks", "exit_criteria",
 ] as const;
 
 export type CharterField = (typeof CHARTER_FIELDS)[number];

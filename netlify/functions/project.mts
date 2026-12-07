@@ -38,6 +38,8 @@ export default withSentry(async (req: Request) => {
       SELECT p.id, p.name, p.description, p.created_at, p.owner_id, p.webhook_enabled,
         p.ccb_enabled, p.archived, p.deleted_at, p.roadmap_share_enabled, p.roadmap_share_token,
         p.closure_checklist, p.closure_notes, p.closed_at, p.stage, p.size, p.approach, p.show_all_tabs, p.extra_tabs, p.charter, p.tolerances, p.stage_gates,
+        p.charter_original_document_id,
+        (SELECT u.display_name FROM users u WHERE u.id = p.owner_id) AS owner_name,
         (p.owner_id = ${userId}) AS is_owner,
         (SELECT max(al.created_at) FROM activity_log al WHERE al.project_id = p.id) AS last_activity_at,
         ((SELECT count(*)::int FROM tasks t WHERE t.project_id = p.id AND t.deleted_at IS NULL)
@@ -136,6 +138,23 @@ export default withSentry(async (req: Request) => {
     if (hasCharter && !charter) {
       return json({ error: "charter must be an object." }, { status: 400 });
     }
+    // v228: the charter's copy-of-record pointer. A string attaches a
+    // document that already lives in this project's Documents; null
+    // detaches it. The document row itself is never touched here, so the
+    // file follows the project (and its Trash) exactly as any document does.
+    const hasCharterOriginal = body?.charterOriginalDocumentId !== undefined;
+    const charterOriginalId: string | null = hasCharterOriginal ? (body.charterOriginalDocumentId ?? null) : null;
+    if (hasCharterOriginal && charterOriginalId !== null) {
+      if (typeof charterOriginalId !== "string") {
+        return json({ error: "charterOriginalDocumentId must be a document id or null." }, { status: 400 });
+      }
+      const [doc] = await database.sql`
+        SELECT id FROM documents WHERE id = ${charterOriginalId} AND project_id = ${id} AND deleted_at IS NULL
+      `;
+      if (!doc) {
+        return json({ error: "That file isn't in this project's documents." }, { status: 400 });
+      }
+    }
     const hasTolerances = body?.tolerances !== undefined;
     const tolerances = hasTolerances ? sanitizeTolerances(body.tolerances) : null;
     if (hasTolerances && !tolerances) {
@@ -149,7 +168,7 @@ export default withSentry(async (req: Request) => {
     if (hasName && !body.name.trim()) {
       return json({ error: "Project name can't be empty." }, { status: 400 });
     }
-    if (!hasName && !hasDescription && !hasWebhook && !hasCcb && !hasRoadmapShare && !hasClosureChecklist && !hasClosureNotes && !hasStage && !hasSize && !hasApproach && !hasShowAllTabs && !hasExtraTabs && !hasCharter && !hasTolerances && !hasStageGates) {
+    if (!hasName && !hasDescription && !hasWebhook && !hasCcb && !hasRoadmapShare && !hasClosureChecklist && !hasClosureNotes && !hasStage && !hasSize && !hasApproach && !hasShowAllTabs && !hasExtraTabs && !hasCharter && !hasTolerances && !hasStageGates && !hasCharterOriginal) {
       return json({ error: "Nothing to update." }, { status: 400 });
     }
 
@@ -187,11 +206,12 @@ export default withSentry(async (req: Request) => {
         extra_tabs = COALESCE(${hasExtraTabs ? body.extra_tabs : null}, extra_tabs),
         stage_gates = COALESCE(${hasStageGates ? body.stage_gates : null}, stage_gates),
         charter = CASE WHEN ${hasCharter} THEN ${hasCharter ? JSON.stringify(charter) : null}::jsonb ELSE charter END,
+        charter_original_document_id = CASE WHEN ${hasCharterOriginal} THEN ${charterOriginalId} ELSE charter_original_document_id END,
         tolerances = CASE WHEN ${hasTolerances} THEN ${hasTolerances ? JSON.stringify(tolerances) : null}::jsonb ELSE tolerances END
       WHERE id = ${id}
       RETURNING id, name, description, created_at, owner_id, webhook_enabled, ccb_enabled, archived, deleted_at,
         roadmap_share_enabled, roadmap_share_token, closure_checklist, closure_notes, closed_at, stage,
-        size, approach, show_all_tabs, extra_tabs, charter, tolerances, stage_gates
+        size, approach, show_all_tabs, extra_tabs, charter, tolerances, stage_gates, charter_original_document_id
     `;
 
     if (hasStage) {
@@ -215,6 +235,10 @@ export default withSentry(async (req: Request) => {
 
     if (hasCharter) {
       await logActivity(database, { projectId: id, entityType: "project", entityId: id, entityTitle: project.name, action: "updated", summary: "charter updated" });
+    }
+
+    if (hasCharterOriginal) {
+      await logActivity(database, { projectId: id, entityType: "project", entityId: id, entityTitle: project.name, action: "updated", summary: charterOriginalId ? "charter original file attached" : "charter original file removed" });
     }
 
     if (hasName || hasDescription) {

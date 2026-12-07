@@ -202,6 +202,10 @@ export type Project = {
   // v171: JSON array of tab ids grown back in place on a light project.
   extra_tabs?: string | null;
   charter?: Charter;
+  // v228: the charter's uploaded original (a documents row), and the
+  // project owner's display name (the PM of record for the charter header).
+  charter_original_document_id?: string | null;
+  owner_name?: string | null;
   tolerances?: Tolerances;
   stage_gates?: boolean;
 };
@@ -1421,6 +1425,7 @@ export const api = {
     name?: string; description?: string; ccb_enabled?: boolean;
     closureChecklist?: Record<string, boolean>; closureNotes?: string; stage?: ProjectStage;
     size?: ProjectSize; approach?: ProjectApproach; show_all_tabs?: boolean; extra_tabs?: string; charter?: Charter; tolerances?: Tolerances; stage_gates?: boolean;
+    charterOriginalDocumentId?: string | null;
   }) =>
     request<{ project: Project }>("/project", { method: "PATCH", body: JSON.stringify({ id, ...patch }) }),
   getStageGate: (projectId: string) =>

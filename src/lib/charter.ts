@@ -1,7 +1,7 @@
 // Front-end mirror of netlify/lib/charter.ts: the charter's fields, which of
 // them a Light project shows, and the small text helpers the Charter tab uses.
 
-export type CharterField = "purpose" | "objectives" | "scope_in" | "scope_out" | "sponsor" | "budget" | "timeline" | "success";
+export type CharterField = "purpose" | "objectives" | "scope_in" | "scope_out" | "sponsor" | "budget" | "timeline" | "success" | "pm_authority" | "risks" | "exit_criteria";
 export type Charter = Partial<Record<CharterField, string>>;
 
 /** Fields shown to a Light project. Others appear once it grows, or when they already hold text. */

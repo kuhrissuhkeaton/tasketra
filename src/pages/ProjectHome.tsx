@@ -451,7 +451,10 @@ export default function ProjectHome() {
             size={size}
             showAll={showAll}
             okrsVisible={!isTabHidden("okrs", size, showAll, extraTabs)}
+            pmName={project?.owner_name ?? null}
+            charterOriginalDocumentId={project?.charter_original_document_id ?? null}
             onSaved={(charter) => setProject((p) => (p ? { ...p, charter } : p))}
+            onOriginalChange={(documentId) => setProject((p) => (p ? { ...p, charter_original_document_id: documentId } : p))}
             onOpenTab={(t) => setParams({ tab: t })}
           />
         )}

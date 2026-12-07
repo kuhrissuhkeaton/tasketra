@@ -14,6 +14,23 @@ describe("sanitizeCharter", () => {
     expect(sanitizeCharter("x")).toBeNull();
     expect(sanitizeCharter([])).toBeNull();
   });
+  it("v228: keeps the PMBOK additions (PM authority, risks, exit criteria)", () => {
+    expect(sanitizeCharter({
+      purpose: "Why",
+      pm_authority: "  Approve spend to $10,000  ",
+      risks: "SSO timing",
+      exit_criteria: "Portal live for 30 days",
+    })).toEqual({
+      purpose: "Why",
+      pm_authority: "Approve spend to $10,000",
+      risks: "SSO timing",
+      exit_criteria: "Portal live for 30 days",
+    });
+  });
+  it("v228: a pre-v228 charter sanitizes identically (no keys invented)", () => {
+    const before = { purpose: "Why", objectives: "What", scope_in: "In", scope_out: "Out", sponsor: "Sam", budget: "$5", timeline: "Q1", success: "Done" };
+    expect(sanitizeCharter(before)).toEqual(before);
+  });
 });
 
 describe("charterWritten and charterComplete", () => {

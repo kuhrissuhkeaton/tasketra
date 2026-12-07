@@ -76,7 +76,9 @@ describe("CharterTab document view (v172)", () => {
 
   it("Edit opens just that section's field, and Cancel restores it", async () => {
     await mount({ purpose: "Old purpose", objectives: "One goal", scope_in: "X", sponsor: "Sam" });
-    const editBtn = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Edit")) as HTMLButtonElement;
+    // v228: the sponsor now edits from the header block, so target the
+    // Purpose section's own pencil — the per-section behaviour is the same.
+    const editBtn = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Edit Purpose") as HTMLButtonElement;
     await act(async () => editBtn.click());
     const area = container.querySelector("textarea") as HTMLTextAreaElement;
     expect(area).not.toBeNull();

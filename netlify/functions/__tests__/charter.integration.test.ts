@@ -68,4 +68,65 @@ describe("project charter", () => {
     await patch(owner, { id: project.id, charter: { purpose: "Why" } });
     expect((await read()).status).toBe("done");
   });
+
+  it("v228: a fully populated charter round-trips losslessly, PMBOK fields included", async () => {
+    const owner = await createTestUser("charter-full@example.com");
+    const project = await createTestProject(owner.id, "P");
+    const full = {
+      purpose: "Give residents one place for routine requests.",
+      objectives: "Launch by June\nMove ten request types online",
+      scope_in: "Portal, staff queue, SSO",
+      scope_out: "Permitting system replacement",
+      sponsor: "Dana Whitfield, VP Digital Services",
+      budget: "$467,500 + $42,500 reserve",
+      timeline: "Dec 2026 – Jun 2027",
+      success: "40% of routine requests handled without staff help",
+      pm_authority: "Approve spend to $10,000",
+      risks: "SSO approval timing sits with central IT",
+      exit_criteria: "Portal live for all residents, old forms retired",
+    };
+    const res = await patch(owner, { id: project.id, charter: full });
+    expect(res.status).toBe(200);
+    expect((await getProject(owner, project.id)).charter).toEqual(full);
+  });
+
+  it("v228: the charter's original file attaches, reads back, and detaches", async () => {
+    const owner = await createTestUser("charter-original@example.com");
+    const project = await createTestProject(owner.id, "P");
+    const database = db();
+    const [doc] = await database.sql`
+      INSERT INTO documents (project_id, uploaded_by, filename, mime_type, size_bytes, blob_key)
+      VALUES (${project.id}, ${owner.id}, 'Portal-Charter-signed.pdf', 'application/pdf', 1234, 'test-blob-key')
+      RETURNING id
+    `;
+    expect((await getProject(owner, project.id)).charter_original_document_id).toBeNull();
+
+    const attached = await patch(owner, { id: project.id, charterOriginalDocumentId: doc.id });
+    expect(attached.status).toBe(200);
+    const after = await getProject(owner, project.id);
+    expect(after.charter_original_document_id).toBe(doc.id);
+    expect(after.owner_name).toBeDefined();
+
+    const detached = await patch(owner, { id: project.id, charterOriginalDocumentId: null });
+    expect(detached.status).toBe(200);
+    expect((await getProject(owner, project.id)).charter_original_document_id).toBeNull();
+    // Detaching never touches the document itself.
+    const [stillThere] = await database.sql`SELECT deleted_at FROM documents WHERE id = ${doc.id}`;
+    expect(stillThere.deleted_at).toBeNull();
+  });
+
+  it("v228: attaching a file that is not this project's live document is refused", async () => {
+    const owner = await createTestUser("charter-original-bad@example.com");
+    const project = await createTestProject(owner.id, "P");
+    const other = await createTestProject(owner.id, "Other");
+    const database = db();
+    const [doc] = await database.sql`
+      INSERT INTO documents (project_id, uploaded_by, filename, mime_type, size_bytes, blob_key)
+      VALUES (${other.id}, ${owner.id}, 'other.pdf', 'application/pdf', 10, 'test-blob-key-2')
+      RETURNING id
+    `;
+    expect((await patch(owner, { id: project.id, charterOriginalDocumentId: doc.id })).status).toBe(400);
+    expect((await patch(owner, { id: project.id, charterOriginalDocumentId: "00000000-0000-0000-0000-000000000000" })).status).toBe(400);
+    expect((await getProject(owner, project.id)).charter_original_document_id).toBeNull();
+  });
 });
