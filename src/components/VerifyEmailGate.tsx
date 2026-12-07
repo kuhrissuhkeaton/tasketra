@@ -5,11 +5,11 @@ import { Wordmark } from "./Wordmark";
 import { useDocumentTitle } from "../lib/documentTitle";
 
 // Shown in place of the app until the person confirms their email address.
-// They can ask for another link, fix a mistyped address, or sign out.
+// They can ask for another link or fix a mistyped address.
 
 export function VerifyEmailGate() {
   useDocumentTitle("Check your email");
-  const { user, refresh, logout } = useAuth();
+  const { user, refresh } = useAuth();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [suggestion, setSuggestion] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function VerifyEmailGate() {
   return (
     <main className="auth-screen">
       <div className="auth-card">
-        <Wordmark beta />
+        <Wordmark />
         <h1 className="auth-tagline">Check your email</h1>
         <p>
           We sent a confirmation link to <strong>{user?.email}</strong>. Click it to finish setting up your account. It can take a minute to arrive; check spam too.
@@ -67,9 +67,7 @@ export function VerifyEmailGate() {
         ) : (
           <>
             <button type="button" className="btn btn-primary btn-block" onClick={resend} disabled={busy}>Send it again</button>
-            <button type="button" className="btn btn-ghost btn-block" onClick={() => { setEditing(true); setNotice(null); }}>Wrong address? Change it</button>
-            <button type="button" className="btn btn-ghost btn-block" onClick={refresh}>I've confirmed it</button>
-            <button type="button" className="btn-link" onClick={() => logout()}>Sign out</button>
+            <button type="button" className="btn-link" onClick={() => { setEditing(true); setNotice(null); }}>Wrong address? Change it</button>
           </>
         )}
       </div>

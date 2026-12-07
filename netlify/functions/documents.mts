@@ -152,7 +152,7 @@ export default withSentry(async (req: Request) => {
       return json(
         {
           error: `Storage limit reached (${fmtGB(capBytes)} used across your projects). ${
-            isPaidPlan(plan) ? "Delete some files to free up room." : "Upgrade to Pro for more room, or delete some files."
+            isPaidPlan(plan) ? "Delete some files to free up room." : "Upgrade for more room, or delete some files."
           }`,
           upgradeRequired: !isPaidPlan(plan),
         },

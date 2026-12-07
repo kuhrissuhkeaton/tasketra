@@ -56,6 +56,20 @@ describe("VerifyEmailGate", () => {
     expect(container.textContent).toContain("We sent a new link");
   });
 
+  it("keeps the screen to one action: no Beta pill, no confirmed-it button, no sign-out (v221)", async () => {
+    await act(async () => { root.render(<MemoryRouter><VerifyEmailGate /></MemoryRouter>); });
+    expect(container.querySelector(".brand-lockup-beta")).toBeNull();
+    expect(container.textContent).not.toContain("Beta");
+    expect(button("Send it again")).toBeTruthy();
+    expect(button("I've confirmed it")).toBeUndefined();
+    expect(button("Sign out")).toBeUndefined();
+    // The wrong-address escape hatch stays, demoted to a small text link.
+    const change = button("Wrong address? Change it");
+    expect(change).toBeTruthy();
+    expect(change.className).toContain("btn-link");
+    expect(change.className).not.toContain("btn-block");
+  });
+
   it("offers the suggested fix when the new address looks like a typo", async () => {
     calls.change.mockRejectedValue(new ApiError("That email address looks like a typo. Did you mean me@gmail.com?", 400, false, "me@gmail.com"));
     await act(async () => { root.render(<MemoryRouter><VerifyEmailGate /></MemoryRouter>); });
@@ -79,6 +93,7 @@ describe("VerifyEmail page", () => {
     expect(calls.verify).toHaveBeenCalledWith("abc");
     expect(container.textContent).toContain("Your email is confirmed");
     expect(container.textContent).toContain("founding member");
+    expect(container.querySelector(".brand-lockup-beta")).toBeNull();
     expect(refresh).toHaveBeenCalled();
   });
 

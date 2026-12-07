@@ -226,9 +226,9 @@ export default withSentry(async (req: Request) => {
       await sendEmail(
         row.email,
         "Your Tasketra payment didn't go through",
-        `Hi,\n\nWe couldn't charge your card for Tasketra Pro. Nothing is lost: you keep Pro for now while we retry,` +
+        `Hi,\n\nWe couldn't charge your card for Tasketra. Nothing is lost: you keep full access for now while we retry,` +
           ` and all your projects stay exactly as they are.\n\nTo fix it, update your card here:\n${getSiteUrl()}/app/billing\n\n` +
-          `If it isn't fixed in about two weeks your account moves to the Free plan (your projects are kept).\n\n-- Karissa`,
+          `If it isn't fixed in about two weeks your workspace is paused (read-only) and your projects are kept.\n\n-- Karissa`,
         adminEmail || undefined
       );
       if (adminEmail) await sendEmail(adminEmail, "A Tasketra payment failed", `A renewal payment failed for ${row.email}.`);
@@ -248,8 +248,8 @@ export default withSentry(async (req: Request) => {
       await sendEmail(
         user.email,
         "Your Tasketra trial ends soon",
-        `Hi,\n\nYour free Pro trial ends on ${endsOn}. After that your card is charged ${amount} until you cancel.\n\n` +
-          `To keep Pro, you don't need to do anything. To cancel or change your plan, use Manage billing:\n${getSiteUrl()}/app/billing\n\n-- Karissa`,
+        `Hi,\n\nYour free trial ends on ${endsOn}. After that your card is charged ${amount} until you cancel.\n\n` +
+          `To keep it going, you don't need to do anything. To cancel or change your plan, use Manage billing:\n${getSiteUrl()}/app/billing\n\n-- Karissa`,
         getEnv("ADMIN_EMAIL") || undefined
       );
       break;

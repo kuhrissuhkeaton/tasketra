@@ -37,7 +37,7 @@ export default function VerifyEmail() {
   return (
     <main className="auth-screen">
       <div className="auth-card">
-        <Wordmark beta />
+        <Wordmark />
         {state === "working" && (
           <>
             <h1 className="sr-only">Confirming your email</h1>

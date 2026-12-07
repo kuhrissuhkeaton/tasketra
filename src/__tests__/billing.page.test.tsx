@@ -83,6 +83,30 @@ describe("Billing page", () => {
     expect(container.textContent).toContain("Monthly is $29; annual is $290 (two months free)");
   });
 
+  it("acknowledges the confirmed email when the person lands here straight from verification (v221)", async () => {
+    plan = "free";
+    calls.status.mockResolvedValue({ plan: "free", canStartTrial: true, hasBillingAccount: false, cancelAtPeriodEnd: false });
+    await render("/app/billing?verified=1");
+    expect(container.textContent).toContain("Your email is confirmed");
+    expect(container.textContent).toContain("Next step: start your 14-day free trial");
+    expect(container.textContent).toContain("isn't charged until day 15");
+    expect(button("Start trial · $29/month")).toBeTruthy();
+  });
+
+  it("does not show the confirmation line on a plain Billing visit", async () => {
+    plan = "free";
+    calls.status.mockResolvedValue({ plan: "free", canStartTrial: true, hasBillingAccount: false, cancelAtPeriodEnd: false });
+    await render();
+    expect(container.textContent).not.toContain("Your email is confirmed");
+  });
+
+  it("does not show the confirmation line to a trialing account even with the flag", async () => {
+    plan = "trialing";
+    calls.status.mockResolvedValue({ plan: "trialing", trialEnd: "2026-10-30T12:00:00Z", interval: "month", cancelAtPeriodEnd: false, canStartTrial: false, hasBillingAccount: true });
+    await render("/app/billing?verified=1");
+    expect(container.textContent).not.toContain("Your email is confirmed");
+  });
+
   it("sends upgrades to the checkout page instead of starting a hosted session", async () => {
     plan = "free";
     calls.status.mockResolvedValue({ plan: "free", canStartTrial: true, hasBillingAccount: false, cancelAtPeriodEnd: false });

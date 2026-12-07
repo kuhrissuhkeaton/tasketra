@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import type { User } from "../lib/api";
 
 const auth = vi.hoisted(() => ({ user: null as User | null }));
@@ -33,13 +33,15 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
+const SearchProbe = () => { const l = useLocation(); return <span data-search>{l.search}</span>; };
+
 async function renderAt(path: string) {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/app" element={<><TrialIntentRedirect /><p>app home</p></>} />
-          <Route path="/app/billing" element={<><TrialIntentRedirect /><p>billing page</p></>} />
+          <Route path="/app" element={<><TrialIntentRedirect /><SearchProbe /><p>app home</p></>} />
+          <Route path="/app/billing" element={<><TrialIntentRedirect /><SearchProbe /><p>billing page</p></>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -56,6 +58,15 @@ describe("TrialIntentRedirect", () => {
     await renderAt("/app");
     expect(container.textContent).toContain("billing page");
     expect(container.textContent).not.toContain("app home");
+    // v221: the redirect flags the arrival as straight-from-verification so
+    // Billing can acknowledge the confirmed email and name the next step.
+    expect(container.querySelector("[data-search]")?.textContent).toBe("?verified=1");
+  });
+
+  it("leaves a plain Billing visit unflagged", async () => {
+    auth.user = verifiedFree;
+    await renderAt("/app/billing");
+    expect(container.querySelector("[data-search]")?.textContent).toBe("");
   });
 
   it("leaves a verified free account with no stored intent where it is", async () => {

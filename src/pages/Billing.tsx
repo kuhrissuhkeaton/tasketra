@@ -83,6 +83,10 @@ export default function Billing() {
 
   const plan = user?.plan || "free";
   const billingResult = params.get("billing");
+  // Set only by the trial-intent redirect (App.tsx) when it carries a
+  // just-verified signup here: the person clicked the confirmation link in
+  // their email and landed on Billing, so say so and name the next step.
+  const verifiedArrival = params.get("verified") === "1";
 
   // Coming back from Stripe, our copy of the subscription is updated by a
   // webhook that can lag a few seconds. Check again for a short while rather
@@ -162,6 +166,11 @@ export default function Billing() {
         {billingResult === "canceled" && (
           <p className="muted" style={{ marginBottom: 20 }}>
             Checkout was canceled. No changes were made.
+          </p>
+        )}
+        {verifiedArrival && plan === "free" && (
+          <p className="form-success" style={{ marginBottom: 20 }}>
+            Your email is confirmed. Next step: start your 14-day free trial below. Your card isn't charged until day 15, and you can cancel any time before then.
           </p>
         )}
 

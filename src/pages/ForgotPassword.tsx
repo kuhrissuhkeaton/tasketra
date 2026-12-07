@@ -28,7 +28,7 @@ export default function ForgotPassword() {
   return (
     <main className="auth-screen">
       <div className="auth-card">
-        <Wordmark beta />
+        <Wordmark />
         <h1 className="auth-tagline">Reset your password</h1>
 
         {sent ? (

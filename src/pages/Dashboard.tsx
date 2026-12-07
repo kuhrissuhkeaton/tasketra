@@ -1056,7 +1056,7 @@ export default function Dashboard() {
             error={firstRunError && (
               <>
                 {firstRunError.message}
-                {firstRunError.upgrade && <>{" "}<Link to="/app/billing">Upgrade to Pro</Link></>}
+                {firstRunError.upgrade && <>{" "}<Link to="/app/billing">Upgrade</Link></>}
               </>
             )}
           />
@@ -1166,7 +1166,7 @@ export default function Dashboard() {
               {upgradeNotice && (
                 <p className="form-error" role="alert">
                   {upgradeNotice}{" "}
-                  <Link to="/app/billing">Upgrade to Pro</Link>
+                  <Link to="/app/billing">Upgrade</Link>
                 </p>
               )}
               <div className="new-project-actions">
@@ -1180,7 +1180,7 @@ export default function Dashboard() {
         {upgradeNotice && !showNew && (
           <p className="form-error">
             {upgradeNotice}{" "}
-            <Link to="/app/billing">Upgrade to Pro</Link>
+            <Link to="/app/billing">Upgrade</Link>
           </p>
         )}
 

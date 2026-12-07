@@ -39,7 +39,7 @@ export default function ResetPassword() {
     return (
       <main className="auth-screen">
         <div className="auth-card">
-          <Wordmark beta />
+          <Wordmark />
           <h1 className="sr-only">Password reset link</h1>
           <p className="muted" style={{ marginTop: 16 }}>
             This reset link is missing its token. Request a new one from the{" "}
@@ -53,7 +53,7 @@ export default function ResetPassword() {
   return (
     <main className="auth-screen">
       <div className="auth-card">
-        <Wordmark beta />
+        <Wordmark />
         <h1 className="auth-tagline">Choose a new password</h1>
 
         <form onSubmit={onSubmit}>

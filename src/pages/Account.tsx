@@ -290,7 +290,7 @@ export default function Account() {
 
         <SoftCard title="Your referral link" className="ui-narrow billing-card">
           <p className="muted" style={{ marginTop: 0 }}>
-            Share it -- when someone joins through your link and subscribes to Pro, you both get a free month.
+            Share it -- when someone joins through your link and subscribes, you both get a free month.
           </p>
           {referrals && (
             <>

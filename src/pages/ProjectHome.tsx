@@ -6976,7 +6976,7 @@ function StorageMeter({ storage }: { storage: StorageUsage }) {
       </div>
       {atCap && (
         <p className="muted" style={{ fontSize: 12, marginTop: 4, marginBottom: 0 }}>
-          Storage limit reached. <Link to="/app/billing">Upgrade to Pro</Link> for more room, or delete some files.
+          Storage limit reached. <Link to="/app/billing">Upgrade</Link> for more room, or delete some files.
         </p>
       )}
     </div>
@@ -7065,7 +7065,7 @@ function DocumentsTab({ projectId }: { projectId: string }) {
           {upgradeRequired && (
             <>
               {" "}
-              <Link to="/app/billing">Upgrade to Pro</Link>
+              <Link to="/app/billing">Upgrade</Link>
             </>
           )}
         </p>

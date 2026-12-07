@@ -73,7 +73,11 @@ export function TrialIntentRedirect() {
   useEffect(() => {
     if (!user || user.emailVerified === false) return;
     if (takeTrialIntent(user) && !location.pathname.startsWith("/app/billing")) {
-      navigate("/app/billing", { replace: true });
+      // ?verified=1 tells Billing this arrival came straight from the email
+      // confirmation, so it can say the address is confirmed and name the
+      // trial as the next step (v221) instead of dropping the person on an
+      // unexplained Billing page.
+      navigate("/app/billing?verified=1", { replace: true });
     }
   }, [user, location.pathname, navigate]);
   return null;
