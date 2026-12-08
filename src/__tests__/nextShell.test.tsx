@@ -94,7 +94,7 @@ describe("Phone tab bar", () => {
 
   it("has Today, Projects, Inbox and Me, with the current one marked", async () => {
     await render(<Shell><p>BODY</p></Shell>, "/next/inbox");
-    expect([...tabs().querySelectorAll(".nx-tab")].map((t) => t.textContent)).toEqual(["Today", "Projects", "Inbox", "Me"]);
+    expect([...tabs().querySelectorAll(".nx-phonebar-tab")].map((t) => t.textContent)).toEqual(["Today", "Projects", "Inbox", "Me"]);
     expect(tabs().querySelector('a[href="/next/my-work"]')?.textContent).toBe("Today");
     expect(tabs().querySelector('a[href="/next/me"]')?.textContent).toBe("Me");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Inbox");
@@ -183,5 +183,19 @@ describe("Sign in", () => {
     expect(container.querySelector('button[type="submit"]')?.textContent).toBe("Create account");
     expect(container.textContent).toContain("14 days free, then $29 a month or $290 a year.");
     expect(container.textContent).not.toMatch(/\bPro\b/);
+  });
+});
+
+describe("Phone tab bar styles stay separate from in-page switches", () => {
+  // Dec 2026: the phone bar once shared .nx-tabs/.nx-tab with the Sign in and
+  // Risks and decisions switches, which hid them on desktop and pinned them
+  // to the bottom of the screen on phones.
+  it("never hides or pins the shared switch styles", async () => {
+    // @ts-ignore node builtin: the app tsconfig has no node types, vitest runs in node
+    const { readFileSync } = await import("node:fs");
+    const css: string = readFileSync("src/next/next.css", "utf8"); // tests run from the repo root
+    expect(css).not.toMatch(/\.nx-tabs\s*\{[^}]*display:\s*none/);
+    expect(css).not.toMatch(/\.nx-tabs\s*\{[^}]*position:\s*fixed/);
+    expect(css).toMatch(/\.nx-phonebar\s*\{\s*display:\s*none/);
   });
 });

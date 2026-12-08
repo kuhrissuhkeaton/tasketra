@@ -243,3 +243,23 @@ describe("Risks and decisions page", () => {
     expect(text()).not.toContain("Old");
   });
 });
+
+describe("decided items on the Decisions tab (Meetings, R30)", () => {
+  it("lists what was decided, linking each to the meeting where it was made", async () => {
+    mocks.listDecisions.mockResolvedValue({ decisions: [
+      decision({ id: "d1", title: "Choose meeting day", deadline: "2026-12-18" }),
+      decision({ id: "d2", status: "resolved", title: "Steering committee will meet on Thursdays", chosen_option: "Steering committee will meet on Thursdays",
+        outcome_confirmed_at: "2026-12-08T15:00:00Z", meeting: { id: "m1", title: "Steering committee", date: "2026-12-08" } }),
+      decision({ id: "d3", status: "resolved", title: "Approve acquisition strategy", chosen_option: "Approve", responder_name: "Dana Reyes",
+        outcome_confirmed_at: "2026-12-01T15:00:00Z", meeting: null }),
+    ] });
+    await render();
+    await click(button("Decisions (1)"));
+    const decided = container.querySelector(".nx-decided")!;
+    expect(decided.querySelector("h3")?.textContent).toBe("Decided (2)");
+    const rows = [...decided.querySelectorAll(".nx-row")].map((r) => r.textContent);
+    expect(rows[0]).toBe("Steering committee will meet on ThursdaysDecided at Steering committee, Dec 8");
+    expect(rows[1]).toBe("Approve acquisition strategy: ApproveDecided by Dana Reyes");
+    expect(decided.querySelector("a")?.getAttribute("href")).toBe("/next/projects/p1/meetings/m1");
+  });
+});

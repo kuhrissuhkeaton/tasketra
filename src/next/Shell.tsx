@@ -123,9 +123,9 @@ export function Shell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
-        <nav aria-label="Tabs" className="nx-tabs">
+        <nav aria-label="Tabs" className="nx-phonebar">
           {PHONE_TABS.map((t) => (
-            <Link key={t.path} to={`${NEXT_BASE}/${t.path}`} className="nx-tab" aria-current={tabFor(pathname, current) === t.path ? "page" : undefined}>
+            <Link key={t.path} to={`${NEXT_BASE}/${t.path}`} className="nx-phonebar-tab" aria-current={tabFor(pathname, current) === t.path ? "page" : undefined}>
               <Icon name={t.icon} size={22} />
               <span>{t.label}</span>
             </Link>

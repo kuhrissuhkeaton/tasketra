@@ -1,7 +1,7 @@
 // Meetings (mockup R30): what was said, what was decided, and the actions
 // that come out of it, each turned into a task with one owner and one date.
 // Pure, so it can be tested without rendering.
-import type { Meeting, MeetingActionItem } from "../lib/api";
+import type { Decision, Meeting, MeetingActionItem } from "../lib/api";
 import { fmtDay } from "../lib/format";
 
 export const MEETING_TYPES: Meeting["meeting_type"][] = ["status", "steering", "kickoff", "retro", "ccb_review", "other"];
@@ -72,14 +72,58 @@ export function meetingsHeadline(meetings: Pick<Meeting, "action_items">[]): str
   return open > 0 ? `${count}, ${open} open ${open === 1 ? "action" : "actions"}` : count;
 }
 
+const DECISION_LINE = /^\s*(?:[-*•]\s*)?(?:decision|decided)\s*[:\-–]\s*(.+?)\s*$/i;
+
+/**
+ * Decisions written in the notes, one per line, not recorded yet.
+ * A line counts when it starts with "Decision:" or "Decided:", with or without a bullet.
+ */
+export function decisionsInNotes(notes: string | null | undefined, recorded: Pick<Decision, "title">[] = []): string[] {
+  const have = new Set(recorded.map((d) => d.title.trim().toLowerCase()));
+  const out: string[] = [];
+  for (const line of (notes ?? "").split(/\r?\n/)) {
+    const text = line.match(DECISION_LINE)?.[1]?.trim().replace(/\s+/g, " ").slice(0, 300);
+    if (!text) continue;
+    const key = text.toLowerCase();
+    if (have.has(key)) continue;
+    have.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
+/** The decisions made at this meeting, oldest first. */
+export function decisionsAt(decisions: Decision[], meetingId: string): Decision[] {
+  return decisions.filter((d) => d.meeting?.id === meetingId).sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+/**
+ * One decision in words. Recorded in one sentence: just that sentence.
+ * Settled from a question: "Approve acquisition strategy: Approve".
+ */
+export function decisionWords(d: Pick<Decision, "title" | "chosen_option">): string {
+  const outcome = d.chosen_option?.trim();
+  return outcome && outcome.toLowerCase() !== d.title.trim().toLowerCase() ? `${d.title}: ${outcome}` : d.title;
+}
+
+/** "Steering committee, Dec 8": where a decision was made. */
+export function meetingLabel(m: { title: string; date: string | null }): string {
+  return m.date ? `${m.title}, ${fmtDay(m.date, { year: false })}` : m.title;
+}
+
 /** The meeting as plain text, to paste into an email to the people who came. */
-export function meetingAsText(m: Meeting, projectName: string): string {
+export function meetingAsText(m: Meeting, projectName: string, decisions: Decision[] = []): string {
   const lines: string[] = [];
   lines.push(`${m.title} (${projectName})`);
   lines.push(meetingSub(m).replace(" · ", ", "));
   if (m.attendees?.trim()) lines.push(`Attendees: ${m.attendees.trim()}`);
   if (m.notes?.trim()) {
     lines.push("", "Notes", m.notes.trim());
+  }
+  const decided = decisionsAt(decisions, m.id);
+  if (decided.length) {
+    lines.push("", "Decisions");
+    for (const d of decided) lines.push(`- ${decisionWords(d)}`);
   }
   const actions = actionsOf(m);
   if (actions.length) {

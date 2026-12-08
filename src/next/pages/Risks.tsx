@@ -8,6 +8,7 @@ import { NEXT_BASE } from "../nav";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
+import { decisionWords, meetingLabel } from "../meetings";
 import {
   ASSUMPTION_STATUS_LABEL, ISSUE_STATUS_LABEL, LEVELS, LEVEL_LABEL, RISK_STATUS_LABEL, SEVERITY_LABEL,
   activeAssumptions, activeIssues, activeRisks, openDecisions, riskMap, riskSentence, waitingOn, type Level,
@@ -127,7 +128,7 @@ export default function Risks() {
                 <AssumptionList items={assumptions} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(a, p, w) => save("assumptions", a, p, w)} />
               </>
             )}
-            {show === "decisions" && <DecisionList decisions={decisions} projectId={id} />}
+            {show === "decisions" && <DecisionList decisions={decisions} decided={data.decisions.filter((d) => d.status === "resolved")} projectId={id} />}
           </div>
         </section>
 
@@ -263,8 +264,9 @@ function AssumptionList({ items, ...p }: ListProps<Assumption> & { items: Assump
   );
 }
 
-function DecisionList({ decisions, projectId }: { decisions: Decision[]; projectId: string }) {
+function DecisionList({ decisions, decided, projectId }: { decisions: Decision[]; decided: Decision[]; projectId: string }) {
   const oldApp = `/app/projects/${projectId}?tab=decisions`;
+  const recent = [...decided].sort((a, b) => (b.outcome_confirmed_at ?? b.responded_at ?? b.created_at).localeCompare(a.outcome_confirmed_at ?? a.responded_at ?? a.created_at)).slice(0, 10);
   return (
     <>
       {decisions.length === 0 ? (
@@ -281,7 +283,28 @@ function DecisionList({ decisions, projectId }: { decisions: Decision[]; project
           ))}
         </ul>
       )}
-      <p className="nx-hint nx-log-foot">To ask for a decision or confirm an answer, <Link to={oldApp}>open Decisions in the current app</Link>.</p>
+      {recent.length > 0 && (
+        <section aria-labelledby="nx-decided-title" className="nx-decided">
+          <h3 className="nx-eyebrow" id="nx-decided-title">Decided{decided.length > recent.length ? ` (latest ${recent.length} of ${decided.length})` : ` (${decided.length})`}</h3>
+          <ul className="nx-list">
+            {recent.map((d) => (
+              <li key={d.id} className="nx-row nx-log-row">
+                <div className="nx-row-main">
+                  <p className="nx-row-title">{decisionWords(d)}</p>
+                  <p className="nx-row-sub">
+                    {d.meeting ? (
+                      <>Decided at <Link to={`${NEXT_BASE}/projects/${projectId}/meetings/${d.meeting.id}`}>{meetingLabel(d.meeting)}</Link></>
+                    ) : (
+                      <>Decided{d.responder_name ? ` by ${d.responder_name}` : ""}</>
+                    )}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p className="nx-hint nx-log-foot">To ask for a decision or confirm an answer, <Link to={oldApp}>open Decisions in the current app</Link>. Decisions made in a meeting can be recorded from the meeting.</p>
     </>
   );
 }

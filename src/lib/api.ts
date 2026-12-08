@@ -482,6 +482,9 @@ export type Decision = {
   // fixtures built before v162) do not carry it; the API always sends both.
   owner_stakeholder_id?: string | null;
   owner?: { id: string; name: string; role: string | null } | null;
+  // Redesign (Meetings, R30): the meeting where it was decided, if any.
+  // Optional because payloads before migration 20261212120000 lack it.
+  meeting?: { id: string; title: string; date: string | null } | null;
 };
 
 export type Issue = {
@@ -1645,12 +1648,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ projectId, title, context, options, deadline, stakeholderIds, ownerStakeholderId }),
     }),
+  // Redesign (Meetings, R30): a decision made in a meeting, in one sentence; saved as decided.
+  recordMeetingDecision: (projectId: string, meetingId: string, decided: string) =>
+    request<{ decision: { id: string; title: string } }>("/decisions", {
+      method: "POST",
+      body: JSON.stringify({ projectId, meetingId, decided }),
+    }),
   deleteDecision: (id: string) => request<{ ok: true }>(`/decisions?id=${id}`, { method: "DELETE" }),
   restoreDecision: (id: string) =>
     request<{ ok: true }>("/decisions", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
   // v151 (Part D): confirm an existing response as the outcome, or record
   // an outcome directly. Only this resolves the decision.
-  confirmDecision: (id: string, confirm: { recordId: string } | { chosenOption: string }) =>
+  // Redesign (Meetings, R30): meetingId links it to the meeting where it was settled.
+  confirmDecision: (id: string, confirm: ({ recordId: string } | { chosenOption: string }) & { meetingId?: string }) =>
     request<{ ok: true }>("/decisions", { method: "PATCH", body: JSON.stringify({ id, action: "confirm", ...confirm }) }),
   // v175: "Stop sharing" -- rotates the decision's public token so the old
   // link dies at once; the response carries the fresh token to share instead.

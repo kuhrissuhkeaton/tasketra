@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type Meeting, type MeetingActionItem, type Project, type ProjectPeoplePayload } from "../../lib/api";
+import { api, type Decision, type Meeting, type MeetingActionItem, type Project, type ProjectPeoplePayload } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { todayKeyInZone } from "../../lib/format";
@@ -9,11 +9,14 @@ import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import {
-  MEETING_TYPES, MEETING_TYPE_LABEL, actionsInNotes, actionsOf, actionsToSend, actionsWord, meetingAsText, meetingSub, meetingsHeadline,
+  MEETING_TYPES, MEETING_TYPE_LABEL, actionsInNotes, actionsOf, actionsToSend, actionsWord, decisionWords, decisionsAt, decisionsInNotes,
+  meetingAsText, meetingSub, meetingsHeadline,
 } from "../meetings";
+import { openDecisions } from "../risks";
+import { kindMessage } from "../people";
 
 type Person = ProjectPeoplePayload["people"][number];
-type Data = { project: Project; meetings: Meeting[]; people: Person[] };
+type Data = { project: Project; meetings: Meeting[]; people: Person[]; decisions: Decision[] };
 
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `a${Date.now()}${Math.random().toString(36).slice(2)}`);
 
@@ -31,12 +34,13 @@ export default function Meetings() {
   async function load() {
     setFailed(false);
     try {
-      const [{ project }, { meetings }, people] = await Promise.all([
+      const [{ project }, { meetings }, people, decisions] = await Promise.all([
         api.getProject(id),
         api.listMeetings(id),
         api.getProjectPeople(id).catch(() => null),
+        api.listDecisions(id).then((r) => r.decisions).catch(() => [] as Decision[]),
       ]);
-      setData({ project, meetings, people: people?.people ?? [] });
+      setData({ project, meetings, people: people?.people ?? [], decisions });
     } catch {
       setFailed(true);
     }
@@ -48,6 +52,16 @@ export default function Meetings() {
 
   const base = `${NEXT_BASE}/projects/${id}`;
   const selected = data.meetings.find((m) => m.id === meetingId) ?? null;
+
+  /** Decisions change on the server (recorded, settled, undone): fetch them again. */
+  async function reloadDecisions() {
+    try {
+      const { decisions } = await api.listDecisions(id);
+      setData((d) => d && { ...d, decisions });
+    } catch {
+      // The meeting still works; the list catches up on the next load.
+    }
+  }
 
   function putMeeting(m: Meeting) {
     setData((d) => d && { ...d, meetings: d.meetings.map((x) => (x.id === m.id ? m : x)) });
@@ -130,6 +144,7 @@ export default function Meetings() {
             onSaved={putMeeting}
             onDelete={removeMeeting}
             onReload={load}
+            onDecisionsChanged={reloadDecisions}
           />
         )}
       </div>
@@ -187,7 +202,7 @@ function LogMeeting({ projectId, onAdded }: { projectId: string; onAdded: (m: Me
 
 type ActionPick = { on: boolean; owner: string; due: string };
 
-function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onReload }: {
+function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onReload, onDecisionsChanged }: {
   meeting: Meeting;
   data: Data;
   base: string;
@@ -195,6 +210,7 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
   onSaved: (m: Meeting) => void;
   onDelete: (m: Meeting) => void;
   onReload: () => Promise<void>;
+  onDecisionsChanged: () => Promise<void>;
 }) {
   const toast = useToast();
   const [title, setTitle] = useState(meeting.title);
@@ -336,7 +352,7 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
 
   async function copyNotes() {
     try {
-      await navigator.clipboard.writeText(meetingAsText(meeting, data.project.name));
+      await navigator.clipboard.writeText(meetingAsText(meeting, data.project.name, data.decisions));
       toast.show({ title: "Notes copied", detail: "Paste them into an email to the people who came." });
     } catch {
       toast.show({ title: "We could not copy the notes", detail: "Select the notes and copy them yourself." });
@@ -351,7 +367,9 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
       </div>
       <h2 className="nx-detail-title" id="nx-meet-title">{meeting.title}</h2>
 
-      {/* Actions first: they are what the meeting leaves behind (mockup R30). */}
+      <MeetingDecisions meeting={meeting} data={data} base={base} readOnly={readOnly} onChanged={onDecisionsChanged} />
+
+      {/* Actions: what the meeting leaves behind (mockup R30). */}
       <section aria-labelledby="nx-meet-actions" className="nx-meet-section">
         <h3 className="nx-eyebrow" id="nx-meet-actions">Actions</h3>
         {found.length > 0 && !readOnly && (
@@ -482,5 +500,151 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * Decisions made at this meeting (mockup R30: "Decision recorded ... It is
+ * added to Decisions and linked to this meeting."). Record one in a sentence,
+ * record the ones written as "Decision:" in the notes, or settle a decision
+ * that was waiting. Each can be undone.
+ */
+function MeetingDecisions({ meeting, data, base, readOnly, onChanged }: {
+  meeting: Meeting; data: Data; base: string; readOnly: boolean; onChanged: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [waitingId, setWaitingId] = useState("");
+  const [outcome, setOutcome] = useState("");
+
+  const made = decisionsAt(data.decisions, meeting.id);
+  const found = decisionsInNotes(meeting.notes, data.decisions);
+  const waiting = openDecisions(data.decisions);
+  const picked = waiting.find((d) => d.id === waitingId) ?? null;
+  const decisionsLink = `${base}/risks`;
+
+  const failed = (err: unknown) => setError(kindMessage(err, "That did not save. Nothing was lost. Try again in a moment."));
+
+  /** Record each sentence; Undo deletes exactly the ones made here. True when all were saved. */
+  async function record(sentences: string[]): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    const ids: string[] = [];
+    try {
+      for (const s of sentences) {
+        const { decision } = await api.recordMeetingDecision(data.project.id, meeting.id, s);
+        ids.push(decision.id);
+      }
+    } catch (err) {
+      failed(err);
+    }
+    setBusy(false);
+    if (ids.length === 0) return false;
+    await onChanged();
+    toast.show({
+      title: ids.length === 1 ? "Decision recorded" : `${ids.length} decisions recorded`,
+      detail: ids.length === 1 ? `${sentences[0]} It is added to Decisions and linked to this meeting.` : "They are added to Decisions and linked to this meeting.",
+      undo: async () => {
+        try { await Promise.all(ids.map((d) => api.deleteDecision(d))); } finally { await onChanged(); }
+      },
+    });
+    return ids.length === sentences.length;
+  }
+
+  async function addOne(e: React.FormEvent) {
+    e.preventDefault();
+    const sentence = text.trim();
+    if (!sentence) { setError("Write what was decided, in one sentence."); return; }
+    if (await record([sentence])) setText("");
+  }
+
+  async function settle(e: React.FormEvent) {
+    e.preventDefault();
+    if (!picked) { setError("Choose the decision that was waiting."); return; }
+    if (!outcome) { setError("Choose what was decided."); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.confirmDecision(picked.id, { chosenOption: outcome, meetingId: meeting.id });
+      await onChanged();
+      toast.show({
+        title: "Decision settled",
+        detail: `${picked.title}: ${outcome}. It is linked to this meeting.`,
+        undo: async () => {
+          try { await api.reopenDecision(picked.id); } finally { await onChanged(); }
+        },
+      });
+      setWaitingId("");
+      setOutcome("");
+    } catch (err) {
+      failed(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="nx-meet-decisions" className="nx-meet-section">
+      <h3 className="nx-eyebrow" id="nx-meet-decisions">Decisions</h3>
+      {found.length > 0 && !readOnly && (
+        <div className="nx-meet-found" role="status">
+          <p><b>{found.length} {found.length === 1 ? "decision" : "decisions"} found in your notes.</b> {found.slice(0, 3).join("; ")}{found.length > 3 ? "; …" : ""}</p>
+          <button type="button" className="nx-btn nx-btn-outline" disabled={busy} onClick={() => void record(found)}>Record {found.length === 1 ? "it" : "them"}</button>
+        </div>
+      )}
+      {made.length === 0 ? (
+        <p className="nx-muted">No decisions recorded yet. Write down each thing that was agreed, so it is not decided twice.</p>
+      ) : (
+        <ul className="nx-meet-decisions">
+          {made.map((d) => (
+            <li key={d.id} className="nx-meet-decision">
+              <span className="nx-pill nx-pill-ok">Decided</span>
+              <span>{decisionWords(d)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {made.length > 0 && <p className="nx-hint"><Link to={decisionsLink}>See all decisions for this project</Link></p>}
+
+      {!readOnly && (
+        <>
+          <form className="nx-quickadd nx-meet-add" onSubmit={addOne} noValidate>
+            <label className="nx-sr-only" htmlFor="nx-meet-new-decision">What was decided?</label>
+            <input
+              id="nx-meet-new-decision" className="nx-input" maxLength={300} value={text}
+              placeholder="What was decided, in one sentence"
+              onChange={(e) => { setText(e.target.value); setError(null); }}
+            />
+            <button type="submit" className="nx-btn nx-btn-outline" disabled={busy}>Record</button>
+          </form>
+
+          {waiting.length > 0 && (
+            <form className="nx-meet-settle" onSubmit={settle} noValidate aria-labelledby="nx-meet-settle-title">
+              <p className="nx-field-label" id="nx-meet-settle-title">Or settle a decision that was waiting</p>
+              <div className="nx-meet-settle-fields">
+                <label className="nx-field">
+                  <span className="nx-field-label">Decision</span>
+                  <select className="nx-input" value={waitingId} onChange={(e) => { setWaitingId(e.target.value); setOutcome(""); setError(null); }}>
+                    <option value="">Choose a decision</option>
+                    {waiting.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+                  </select>
+                </label>
+                <label className="nx-field">
+                  <span className="nx-field-label">What was decided</span>
+                  <select className="nx-input" value={outcome} disabled={!picked} onChange={(e) => { setOutcome(e.target.value); setError(null); }}>
+                    <option value="">{picked ? "Choose an answer" : "Choose a decision first"}</option>
+                    {(picked?.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </label>
+              </div>
+              <button type="submit" className="nx-btn nx-btn-outline" disabled={busy}>Mark as decided here</button>
+            </form>
+          )}
+        </>
+      )}
+      {error && <p className="nx-error" role="alert">{error}</p>}
+    </section>
   );
 }

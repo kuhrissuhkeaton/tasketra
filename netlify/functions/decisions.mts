@@ -29,6 +29,17 @@ import { withSentry } from "../lib/sentry.ts";
 // below is repeated wherever a reader needs the outcome
 // (decision-public, charter-approval, stage-gate, weekly-report).
 
+// Redesign (Meetings, R30): one sentence, like a task title.
+const MAX_MEETING_DECISION = 300;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A live (not deleted) meeting of this project. */
+async function meetingInProject(database: any, meetingId: unknown, projectId: string): Promise<boolean> {
+  if (typeof meetingId !== "string" || !UUID.test(meetingId)) return false;
+  const [m] = await database.sql`SELECT 1 FROM meetings WHERE id = ${meetingId} AND project_id = ${projectId} AND deleted_at IS NULL`;
+  return Boolean(m);
+}
+
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
@@ -48,6 +59,11 @@ export default withSentry(async (req: Request) => {
     const decisions = await database.sql`
       SELECT dr.id, dr.title, dr.context, dr.notes, dr.options, dr.deadline, dr.public_token, dr.status, dr.created_at,
         dr.owner_stakeholder_id,
+        -- Redesign (Meetings, R30): the meeting where it was decided, if any.
+        -- A meeting in the Trash resolves to NULL, like a deleted owner.
+        (SELECT json_build_object('id', m.id, 'title', m.title, 'date', to_char(m.meeting_date, 'YYYY-MM-DD'))
+           FROM meetings m
+           WHERE m.id = dr.meeting_id AND m.deleted_at IS NULL) AS meeting,
         -- v162 (F-11): the accountable owner -- a stakeholder or role --
         -- resolved like the recipients below. A soft-deleted stakeholder
         -- resolves to NULL: the owner is gone, so the request reads as
@@ -94,6 +110,40 @@ export default withSentry(async (req: Request) => {
   if (req.method === "POST") {
     const body = await req.json().catch(() => null) as any;
     const projectId = body?.projectId;
+
+    // Redesign (Meetings, R30): a decision made in a meeting, written as one
+    // sentence ("Steering committee will meet on Thursdays"). It is saved
+    // already decided, with that sentence as its outcome, recorded under the
+    // name of the person who wrote it down, and linked to the meeting.
+    if (body?.meetingId !== undefined && body?.decided !== undefined) {
+      const decided = typeof body.decided === "string" ? body.decided.trim().replace(/\s+/g, " ") : "";
+      if (!decided) return json({ error: "Write what was decided, in one sentence." }, { status: 400 });
+      if (decided.length > MAX_MEETING_DECISION) {
+        return json({ error: `Keep it to ${MAX_MEETING_DECISION} characters. Put the detail in the meeting notes.` }, { status: 400 });
+      }
+      if (!projectId || !(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+      if (!(await meetingInProject(database, body.meetingId, projectId))) {
+        return json({ error: "That meeting was not found. It may have been deleted." }, { status: 404 });
+      }
+      const [me] = await database.sql`
+        SELECT COALESCE(NULLIF(TRIM(display_name), ''), email) AS name FROM users WHERE id = ${userId}
+      `;
+      const [decision] = await database.sql`
+        INSERT INTO decision_requests (project_id, title, options, public_token, status, meeting_id)
+        VALUES (${projectId}, ${decided}, ${JSON.stringify([decided])}, ${crypto.randomBytes(24).toString("base64url")}, 'resolved', ${body.meetingId})
+        RETURNING id, title, status, created_at, meeting_id
+      `;
+      await database.sql`
+        INSERT INTO decision_records (decision_request_id, chosen_option, responder_name, confirmed_at)
+        VALUES (${decision.id}, ${decided}, ${me?.name ?? "Project owner"}, now())
+      `;
+      await logActivity(database, {
+        projectId, entityType: "decision", entityId: decision.id, entityTitle: decided,
+        action: "created", summary: "Decision recorded in a meeting",
+      });
+      return json({ decision }, { status: 201 });
+    }
+
     const title = (body?.title || "").trim();
     const options: string[] = Array.isArray(body?.options) ? body.options.filter(Boolean) : [];
     const recipientIds: string[] = Array.isArray(body?.stakeholderIds) ? body.stakeholderIds : [];
@@ -156,6 +206,12 @@ export default withSentry(async (req: Request) => {
       if (existing.status === "resolved") {
         return json({ error: "This decision has already been decided." }, { status: 409 });
       }
+      // Redesign (Meetings, R30): settled at a meeting -- the same confirm,
+      // plus the link. Checked before anything is written.
+      const meetingId = body?.meetingId ?? null;
+      if (meetingId !== null && !(await meetingInProject(database, meetingId, existing.project_id))) {
+        return json({ error: "That meeting was not found. It may have been deleted." }, { status: 404 });
+      }
       let outcomeOption: string | null = null;
       if (body?.recordId) {
         const [record] = await database.sql`
@@ -182,10 +238,10 @@ export default withSentry(async (req: Request) => {
       } else {
         return json({ error: "recordId or chosenOption is required to confirm a decision." }, { status: 400 });
       }
-      await database.sql`UPDATE decision_requests SET status = 'resolved' WHERE id = ${id}`;
+      await database.sql`UPDATE decision_requests SET status = 'resolved', meeting_id = ${meetingId} WHERE id = ${id}`;
       await logActivity(database, {
         projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title,
-        action: "updated", summary: `Decision confirmed: ${outcomeOption}`,
+        action: "updated", summary: `Decision confirmed${meetingId ? " in a meeting" : ""}: ${outcomeOption}`,
       });
       return json({ ok: true });
     }
@@ -329,7 +385,8 @@ export default withSentry(async (req: Request) => {
         UPDATE decision_records SET confirmed_at = NULL
         WHERE decision_request_id = ${id} AND confirmed_at IS NOT NULL
       `;
-      await database.sql`UPDATE decision_requests SET status = 'open' WHERE id = ${id}`;
+      // Redesign (Meetings, R30): no longer decided at that meeting either.
+      await database.sql`UPDATE decision_requests SET status = 'open', meeting_id = NULL WHERE id = ${id}`;
       await logActivity(database, {
         projectId: existing.project_id, entityType: "decision", entityId: id, entityTitle: existing.title,
         action: "updated", summary: "Decision reopened: the confirmed outcome was cleared",
