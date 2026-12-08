@@ -25,22 +25,27 @@ function ensureRegion(): HTMLElement | null {
 // Created as soon as the app loads, so it exists before the first message.
 ensureRegion();
 
-let clearTimer: number | undefined;
+// Plain setTimeout, not window.setTimeout: a message can still be pending
+// when the page (or a test's fake page) goes away, and the timer must not
+// reach for a window that is no longer there.
+let showTimer: ReturnType<typeof setTimeout> | undefined;
+let clearTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function announce(message: string): void {
   const el = ensureRegion();
   if (!el) return;
   // Clear first so the same message twice in a row is still announced.
   el.textContent = "";
-  window.clearTimeout(clearTimer);
-  window.setTimeout(() => {
+  // A newer message replaces one still waiting to be shown.
+  clearTimeout(showTimer);
+  clearTimeout(clearTimer);
+  showTimer = setTimeout(() => {
     el.textContent = message;
     // Don't leave the last message sitting in the region forever: the region
     // lives on <body> across every page, so an old "Project deleted." would
     // otherwise still be the most recent announcement on unrelated screens
     // minutes later. Clear it once it has had time to be read.
-    window.clearTimeout(clearTimer);
-    clearTimer = window.setTimeout(() => {
+    clearTimer = setTimeout(() => {
       el.textContent = "";
     }, 6000);
   }, 60);

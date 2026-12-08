@@ -19,25 +19,26 @@ export const MAIN_NAV: NavItem[] = [
 
 export const MORE_NAV: NavItem[] = [
   { label: "Programs", path: "programs", icon: "programs", ready: false },
-  { label: "Meetings", path: "meetings", icon: "meetings", ready: false },
+  { label: "Meetings", path: "meetings", icon: "meetings", ready: true },
   { label: "Workload", path: "workload", icon: "workload", ready: true },
   { label: "Budget", path: "budget", icon: "budget", ready: true },
   { label: "Risks and decisions", path: "risks", icon: "risks", ready: true },
   { label: "Inbox", path: "inbox", icon: "inbox", ready: true },
-  { label: "Help", path: "help", icon: "help", ready: false },
-  { label: "Settings", path: "settings", icon: "settings", ready: false },
+  { label: "Help", path: "help", icon: "help", ready: true },
+  { label: "Settings", path: "settings", icon: "settings", ready: true },
 ];
 
 export const ALL_NAV = [...MAIN_NAV, ...MORE_NAV];
 
 /**
  * The phone tab bar (mockups U7, R9, R10): the three places people go most,
- * by thumb. A fourth tab, More, opens the full menu.
+ * by thumb, then Me, which also lists every other place.
  */
 export const PHONE_TABS: { label: string; path: string; icon: IconName }[] = [
   { label: "Today", path: "my-work", icon: "mywork" },
   { label: "Projects", path: "projects", icon: "projects" },
   { label: "Inbox", path: "inbox", icon: "inbox" },
+  { label: "Me", path: "me", icon: "me" },
 ];
 
 export function navHref(item: NavItem): string {
@@ -50,4 +51,20 @@ export function activeNav(pathname: string): NavItem | undefined {
   if (rest === "") return MAIN_NAV[0];
   const first = rest.split("/")[0];
   return ALL_NAV.find((n) => n.path === first);
+}
+
+/** The Me page itself (not Meetings, which also starts with "me"). */
+export function isMePath(pathname: string): boolean {
+  return pathname.replace(/\/+$/, "") === `${NEXT_BASE}/me`;
+}
+
+/**
+ * Which phone tab a page belongs to. Pages that are only in the menu belong
+ * to Me, because Me lists them.
+ */
+export function tabFor(pathname: string, current: NavItem | undefined): string {
+  if (isMePath(pathname)) return "me";
+  if (!current) return "";
+  if (PHONE_TABS.some((t) => t.path === current.path)) return current.path;
+  return current.path === "" ? "" : "me";
 }

@@ -92,33 +92,34 @@ describe("Shell", () => {
 describe("Phone tab bar", () => {
   const tabs = () => container.querySelector('nav[aria-label="Tabs"]')!;
 
-  it("has Today, Projects, Inbox and More, with the current one marked", async () => {
+  it("has Today, Projects, Inbox and Me, with the current one marked", async () => {
     await render(<Shell><p>BODY</p></Shell>, "/next/inbox");
-    expect([...tabs().querySelectorAll(".nx-tab")].map((t) => t.textContent)).toEqual(["Today", "Projects", "Inbox", "More"]);
+    expect([...tabs().querySelectorAll(".nx-tab")].map((t) => t.textContent)).toEqual(["Today", "Projects", "Inbox", "Me"]);
     expect(tabs().querySelector('a[href="/next/my-work"]')?.textContent).toBe("Today");
+    expect(tabs().querySelector('a[href="/next/me"]')?.textContent).toBe("Me");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Inbox");
   });
 
-  it("marks Projects for pages inside a project", async () => {
+  it("marks Projects for pages inside a project, even a project's meetings", async () => {
     await render(<Shell><p>BODY</p></Shell>, "/next/projects/p1/tasks");
+    expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Projects");
+    await render(<Shell><p>BODY</p></Shell>, "/next/projects/p1/meetings");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Projects");
   });
 
-  it("marks More for pages only in the menu", async () => {
+  it("marks Me on the Me page and for pages that are only in the menu", async () => {
+    await render(<Shell><p>BODY</p></Shell>, "/next/me");
+    expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Me");
     await render(<Shell><p>BODY</p></Shell>, "/next/workload");
-    expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("More");
+    expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Me");
   });
 
-  it("opens the full menu from More, and Escape returns focus to it", async () => {
-    await render(<Shell><p>BODY</p></Shell>, "/next/my-work");
-    const more = [...tabs().querySelectorAll("button")].find((b) => b.textContent === "More")!;
-    expect(more.getAttribute("aria-controls")).toBe("nx-side");
-    await act(async () => { more.click(); });
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(container.querySelector("#nx-side")!.className).toContain("nx-side-open");
-    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(more);
+  it("links your name in the menu to Me", async () => {
+    await render(<Shell><p>BODY</p></Shell>, "/next/me");
+    const name = container.querySelector<HTMLAnchorElement>("a.nx-side-user")!;
+    expect(name.getAttribute("href")).toBe("/next/me");
+    expect(name.textContent).toBe("Jordan Lee");
+    expect(name.getAttribute("aria-current")).toBe("page");
   });
 });
 

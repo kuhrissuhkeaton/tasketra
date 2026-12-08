@@ -19,6 +19,10 @@ import Reports from "./pages/Reports";
 import People from "./pages/People";
 import Workload from "./pages/Workload";
 import Budget from "./pages/Budget";
+import Meetings from "./pages/Meetings";
+import Settings from "./pages/Settings";
+import Help from "./pages/Help";
+import Me from "./pages/Me";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
 import "./next.css";
@@ -59,14 +63,20 @@ function Pages() {
         <Route path="projects/:id/timeline" element={<Timeline />} />
         <Route path="projects/:id/status" element={<Report />} />
         <Route path="projects/:id/risks" element={<Risks />} />
+        <Route path="projects/:id/meetings" element={<Meetings />} />
+        <Route path="projects/:id/meetings/:meetingId" element={<Meetings />} />
         <Route path="my-work" element={<MyWork />} />
         <Route path="reports" element={<Reports />} />
         <Route path="people" element={<People />} />
+        <Route path="settings" element={<Settings />} />
+        <Route path="help" element={<Help />} />
+        <Route path="me" element={<Me />} />
         <Route path="inbox" element={<Inbox />} />
         <Route path="workload" element={<Workload />} />
         <Route path="projects/:id/budget" element={<Budget />} />
         <Route path="budget" element={<ProjectPicker title="Budget" area="budget" />} />
         <Route path="risks" element={<ProjectPicker title="Risks and decisions" area="risks" />} />
+        <Route path="meetings" element={<ProjectPicker title="Meetings" area="meetings" />} />
         <Route path="timeline" element={<TimelinePicker />} />
         {ALL_NAV.filter((n) => n.path && !n.ready).map((n) => (
           <Route key={n.path} path={`${n.path}/*`} element={<Coming />} />

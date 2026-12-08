@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
-import { MAIN_NAV, MORE_NAV, NEXT_BASE, PHONE_TABS, activeNav, navHref, type NavItem } from "./nav";
+import { MAIN_NAV, MORE_NAV, NEXT_BASE, PHONE_TABS, activeNav, isMePath, navHref, tabFor, type NavItem } from "./nav";
 import { clearBillingCache } from "./useBilling";
+import { appearanceAttrs, useAppearance } from "./appearance";
+import { readShortcut } from "./shortcuts";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 
 /**
  * The new app's frame: the sidebar from the mockups on the left, the page
@@ -17,6 +20,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const appearance = useAppearance();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuBtn = useRef<HTMLButtonElement>(null);
   // Whichever button opened the menu (top bar or tab bar) gets focus back.
@@ -38,6 +42,25 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
+  // Keyboard shortcuts (mockup R27): ? shows them, G then a letter goes to a page.
+  const [keysOpen, setKeysOpen] = useState(false);
+  const closeKeys = useCallback(() => setKeysOpen(false), []);
+  const armedAt = useRef<number | null>(null);
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented || keysOpen) return;
+      const hit = readShortcut(e, armedAt.current, Date.now());
+      if (!hit) { armedAt.current = null; return; }
+      if (hit.kind === "arm") { armedAt.current = Date.now(); return; }
+      armedAt.current = null;
+      e.preventDefault();
+      if (hit.kind === "help") setKeysOpen(true);
+      else navigate(hit.path);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [keysOpen, navigate]);
+
   async function signOut() {
     clearBillingCache();
     await logout();
@@ -57,7 +80,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="nx">
+    <div className="nx" {...appearanceAttrs(appearance)}>
       <a className="nx-skip" href="#nx-main">Skip to content</a>
       <div className="nx-layout">
         <header className="nx-topbar">
@@ -90,7 +113,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="nx-side-group" id="nx-more-label">More</div>
           <div role="group" aria-labelledby="nx-more-label">{MORE_NAV.map(link)}</div>
           <div className="nx-side-foot">
-            {user && <div className="nx-side-user" title={user.email}>{user.display_name || user.email}</div>}
+            {user && <Link to={`${NEXT_BASE}/me`} className="nx-side-user" title={user.email} aria-current={isMePath(pathname) ? "page" : undefined}>{user.display_name || user.email}</Link>}
             <button type="button" className="nx-side-signout" onClick={signOut}>Sign out</button>
           </div>
         </nav>
@@ -102,24 +125,14 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <nav aria-label="Tabs" className="nx-tabs">
           {PHONE_TABS.map((t) => (
-            <Link key={t.path} to={`${NEXT_BASE}/${t.path}`} className="nx-tab" aria-current={current?.path === t.path ? "page" : undefined}>
+            <Link key={t.path} to={`${NEXT_BASE}/${t.path}`} className="nx-tab" aria-current={tabFor(pathname, current) === t.path ? "page" : undefined}>
               <Icon name={t.icon} size={22} />
               <span>{t.label}</span>
             </Link>
           ))}
-          <button
-            type="button"
-            className="nx-tab"
-            aria-expanded={menuOpen}
-            aria-controls="nx-side"
-            aria-current={current && !PHONE_TABS.some((t) => t.path === current.path) ? "page" : undefined}
-            onClick={(e) => openMenu(e.currentTarget)}
-          >
-            <Icon name="menu" size={22} />
-            <span>More</span>
-          </button>
         </nav>
       </div>
+      {keysOpen && <ShortcutsDialog onClose={closeKeys} />}
     </div>
   );
 }

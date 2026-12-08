@@ -63,7 +63,7 @@ export function progressPercent(p: Pick<PortfolioProjectSummary, "doneTasks" | "
 const NEW_AREAS: Record<string, string> = {
   home: "", tasks: "tasks", timeline: "timeline", roadmap: "timeline", report: "status",
   risks: "risks", issues: "risks?show=issues", assumptions: "risks?show=assumptions", decisions: "risks?show=decisions",
-  budget: "budget",
+  budget: "budget", meetings: "meetings",
 };
 
 export function projectHref(projectId: string, area = "home"): string {
