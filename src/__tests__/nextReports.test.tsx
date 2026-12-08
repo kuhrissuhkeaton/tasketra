@@ -12,7 +12,7 @@ vi.mock("../lib/auth-context", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
 
-const mocks = { getPortfolio: vi.fn(), getStage: vi.fn(), listRisks: vi.fn(), listDecisions: vi.fn(), listTasks: vi.fn() };
+const mocks = { getPortfolio: vi.fn(), getStage: vi.fn(), listRisks: vi.fn(), listDecisions: vi.fn(), listTasks: vi.fn(), listReportSchedules: vi.fn() };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
 }));
@@ -131,6 +131,7 @@ beforeEach(() => {
   mocks.listRisks.mockResolvedValue({ risks: RISKS });
   mocks.listDecisions.mockResolvedValue({ decisions: DECISIONS });
   mocks.listTasks.mockResolvedValue({ tasks: TASKS });
+  mocks.listReportSchedules.mockResolvedValue({ schedules: [] });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 

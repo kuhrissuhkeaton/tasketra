@@ -1,6 +1,7 @@
 // Risks and decisions (mockup R3): wording, ordering and the risk map.
 // Pure, so it is tested without a browser.
 import type { Assumption, Decision, Issue, Risk } from "../lib/api";
+import { activeRisks as orderRisks, openDecisions as orderDecisions } from "./ordering";
 
 export type Level = Risk["probability"];
 export const LEVELS: Level[] = ["low", "medium", "high"];
@@ -11,14 +12,15 @@ export const ISSUE_STATUS_LABEL: Record<Issue["status"], string> = { open: "Open
 export const SEVERITY_LABEL: Record<Issue["severity"], string> = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
 export const ASSUMPTION_STATUS_LABEL: Record<Assumption["status"], string> = { unconfirmed: "Not checked yet", confirmed: "Confirmed", invalidated: "Turned out false" };
 
-const RANK: Record<Level, number> = { low: 1, medium: 2, high: 3 };
 const SEV_RANK: Record<Issue["severity"], number> = { low: 1, medium: 2, high: 3, critical: 4 };
 
 /** Open and watched risks, worst first (likelihood times impact), then oldest. */
 export function activeRisks(risks: Risk[]): Risk[] {
-  return risks
-    .filter((r) => r.status !== "resolved")
-    .sort((a, b) => RANK[b.probability] * RANK[b.impact] - RANK[a.probability] * RANK[a.impact] || a.created_at.localeCompare(b.created_at));
+  return orderRisks(risks);
+}
+
+export function openDecisions(items: Decision[]): Decision[] {
+  return orderDecisions(items);
 }
 
 export function activeIssues(issues: Issue[]): Issue[] {
@@ -29,9 +31,6 @@ export function activeAssumptions(items: Assumption[]): Assumption[] {
   return items.filter((a) => a.status !== "confirmed").sort((a, b) => (a.check_by ?? "9999").localeCompare(b.check_by ?? "9999") || a.created_at.localeCompare(b.created_at));
 }
 
-export function openDecisions(items: Decision[]): Decision[] {
-  return items.filter((d) => d.status === "open").sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.created_at.localeCompare(b.created_at));
-}
 
 /** Who a decision is waiting on, in a few words. */
 export function waitingOn(d: Decision): string {

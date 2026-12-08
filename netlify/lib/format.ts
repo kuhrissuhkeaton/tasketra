@@ -81,6 +81,23 @@ export function dayKeyInZone(now: Date, timeZone: string | null | undefined): st
   return now.toISOString().slice(0, 10);
 }
 
+/** The local day, hour (0-23), weekday (0 = Sunday) and day of the month of
+ *  a moment in a zone, for jobs that run at a set local time (the emailed
+ *  reports go out at 8am in the sender's zone). Unset or unrecognized zones
+ *  use UTC, exactly as dayKeyInZone does, and the day always agrees with it. */
+export function clockInZone(now: Date, timeZone: string | null | undefined): { dayKey: string; hour: number; weekday: number; monthDay: number } {
+  const zone = isValidTimeZone(timeZone) ? timeZone : "UTC";
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const dayKey = dayKeyInZone(now, zone);
+  return {
+    dayKey,
+    hour: Number(get("hour")) % 24,
+    weekday: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday")),
+    monthDay: Number(dayKey.slice(8, 10)),
+  };
+}
+
 /** A timestamp rendered in an explicit zone, abbreviation always printed:
  *  "Nov 24, 2026 · 7:00 PM EST". No zone (or an invalid one) means UTC,
  *  and the output says "UTC". */

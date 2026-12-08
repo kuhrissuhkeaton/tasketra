@@ -1,11 +1,25 @@
 // Reports (mockups R6 report builder, R20 board summary): a one-page summary
 // written from the project's own data, shaped by who it is for. Pure: every
 // input is passed in, so it is tested without rendering.
-import type { Decision, PortfolioProjectSummary, ProjectStage, Risk, StageData, Task } from "../lib/api";
+//
+// It depends on nothing from the browser API client, only on the small
+// shapes below, so the server builds the emailed report with this same code
+// (netlify/lib/reportSchedule.ts). The app's full objects fit these shapes.
 import { fmtDay, fmtMoney } from "../lib/format";
 import { HEALTH_LABEL } from "../lib/healthLabels";
-import { STAGE_LABEL } from "./project";
-import { activeRisks, openDecisions } from "./risks";
+import { STAGE_LABEL, type StageKey } from "./stageLabels";
+import { activeRisks, openDecisions } from "./ordering";
+
+type ProjectStage = StageKey;
+type Level = "low" | "medium" | "high";
+type Risk = { id: string; title: string; status: string; probability: Level; impact: Level; owner_name?: string | null; created_at: string };
+type Decision = { title: string; status: string; deadline: string | null; created_at: string };
+type Task = { status: string; owner_name?: string | null; due_date: string | null };
+type StageData = { stage: ProjectStage; checklist: { done: number; total: number } };
+type PortfolioProjectSummary = {
+  name: string; stage: ProjectStage; closed_at?: string | null; health: "on_track" | "at_risk" | "off_track";
+  doneTasks: number; totalTasks: number; overdueTasks: number; bac?: number | null; ac?: number;
+};
 
 export type Audience = "sponsor" | "team" | "client" | "me";
 export type Section = "health" | "progress" | "budget" | "risks" | "decisions" | "workload";

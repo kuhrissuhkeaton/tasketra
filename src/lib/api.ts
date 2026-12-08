@@ -1401,6 +1401,35 @@ export type Program = {
 export type ProgramsData = { programs: Program[]; teams: { id: string; name: string; canManage: boolean }[] };
 export type ProgramPatch = { name?: string; description?: string | null; leadUserId?: string | null; addProjectIds?: string[]; removeProjectIds?: string[]; restore?: boolean };
 
+/** Redesign (Reports, mockup R6; draft): a project report emailed on a schedule. */
+export type ReportSchedule = {
+  id: string;
+  projectId: string;
+  createdBy: string;
+  createdByName: string;
+  audience: "sponsor" | "team" | "client" | "me";
+  sections: string[];
+  frequency: "weekly" | "monthly";
+  weekday: number | null;
+  monthDay: number | null;
+  /** "Every Friday", "Monthly, on the 1st" */
+  when: string;
+  note: string | null;
+  /** YYYY-MM-DD in the creator's time zone, or null before the first send. */
+  lastSentOn: string | null;
+  /** Plain words about the last attempt, e.g. "sent to 2 of 2". */
+  lastResult: string | null;
+  paused: boolean;
+  canManage: boolean;
+  recipients: string[];
+  /** Addresses that used the unsubscribe link; they are never re-added. */
+  unsubscribed: string[];
+};
+export type ReportScheduleInput = {
+  audience: string; sections: string[]; recipients: string[]; note?: string | null;
+  frequency?: "weekly" | "monthly"; weekday?: number; monthDay?: number;
+};
+
 export type NotificationItem = {
   id: string;
   type: "decision_response" | "feedback_update" | "feedback_inbox" | "project_activity";
@@ -2227,6 +2256,14 @@ export const api = {
   search: (q: string) => request<SearchResults>(`/search?q=${encodeURIComponent(q)}`),
   getWorkload: () => request<WorkloadData>("/workload"),
 
+  listReportSchedules: (projectId: string) => request<{ schedules: ReportSchedule[] }>(`/report-schedules?projectId=${encodeURIComponent(projectId)}`),
+  createReportSchedule: (projectId: string, input: ReportScheduleInput) =>
+    request<{ schedule: ReportSchedule }>("/report-schedules", { method: "POST", body: JSON.stringify({ projectId, ...input }) }),
+  sendReportNow: (projectId: string, input: ReportScheduleInput) =>
+    request<{ sent: number; total: number }>("/report-schedules?action=send-now", { method: "POST", body: JSON.stringify({ projectId, ...input }) }),
+  updateReportSchedule: (id: string, patch: Partial<ReportScheduleInput> & { paused?: boolean; restore?: boolean }) =>
+    request<{ schedule: ReportSchedule }>(`/report-schedules?id=${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteReportSchedule: (id: string) => request<{ ok: true }>(`/report-schedules?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
   listPrograms: () => request<ProgramsData>("/programs"),
   createProgram: (workspaceId: string, name: string, description?: string | null, leadUserId?: string | null) =>
     request<{ program: Program }>("/programs", { method: "POST", body: JSON.stringify({ workspaceId, name, description, leadUserId }) }),

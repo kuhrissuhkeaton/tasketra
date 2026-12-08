@@ -9,7 +9,7 @@ import { NEXT_BASE } from "./nav";
 export type RailStep = { key: ProjectStage | "track"; label: string; state: "done" | "current" | "next" | "later" | "ongoing" };
 
 const ORDER: ProjectStage[] = ["initiate", "plan", "execute", "close"];
-export const STAGE_LABEL: Record<ProjectStage, string> = { initiate: "Initiate", plan: "Plan", execute: "Do", close: "Close" };
+export { STAGE_LABEL } from "./stageLabels";
 
 export const RAIL_STATE_LABEL: Record<RailStep["state"], string> = {
   done: "Done",

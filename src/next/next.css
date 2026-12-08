@@ -961,3 +961,19 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
   .nx-prog-delete { margin-left: 0; }
 }
 .nx-prog-list { align-items: start; }
+
+/* ---------- Scheduled reports (mockup R6) ---------- */
+.nx-rb-form { position: static; }
+.nx-rb-send { display: flex; flex-direction: column; gap: 18px; padding-top: 4px; border-top: 1px solid var(--nx-line); padding-top: 18px; }
+.nx-rb-when { margin: 12px 0 0; max-width: 220px; }
+.nx-rb-note { margin-top: 12px; }
+.nx-rb-send .nx-error { margin: 0; }
+.nx-rb-sched { margin-top: 8px; }
+.nx-rb-sched-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.nx-rb-sched-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px 16px; padding: 14px 0; border-top: 1px solid var(--nx-track); }
+.nx-rb-sched-item:first-child { border-top: 0; }
+.nx-rb-sched-editing { background: var(--nx-lime-soft); border-radius: 12px; padding: 14px 12px; }
+.nx-rb-sched-main { min-width: 0; flex: 1 1 260px; }
+.nx-rb-sched-main .nx-row-sub { overflow-wrap: anywhere; margin-top: 4px; white-space: normal; overflow: visible; text-overflow: clip; }
+.nx-rb-sched-pill { margin-left: 8px; vertical-align: middle; }
+.nx-rb-sched-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
