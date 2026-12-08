@@ -278,6 +278,9 @@ export type ProjectMember = {
   invited_at: string;
   joined_at: string | null;
   is_ccb_reviewer?: boolean;
+  /** Five roles: present only while the roles switch is on. */
+  access_role?: AccessRole;
+  access_expires_at?: string | null;
 };
 
 // R6 workspace surface types (mirror netlify/functions/workspace.mts).
@@ -326,6 +329,8 @@ export type PeoplePayload = {
     role: "admin" | "member";
     isCreator: boolean;
     joinedAt: string | null;
+    /** Five roles: present only while the roles switch is on. */
+    accessRole?: AccessRole;
   }[];
   invited: {
     rowId: string;
@@ -335,9 +340,14 @@ export type PeoplePayload = {
     expiresAt: string;
     invitedByName: string | null;
     suspended: boolean;
+    accessRole?: AccessRole;
   }[];
   mappingPending?: number;
+  /** True while the five-roles switch is on. */
+  rolesOn?: boolean;
 };
+
+export type AccessRole = "admin" | "project_manager" | "team_member" | "stakeholder" | "guest";
 
 export type ProjectPeoplePayload = {
   project: { id: string; ownerId: string; workspaceId: string | null };
@@ -1990,9 +2000,11 @@ export const api = {
     request<{ ok: true }>("/key-results", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   listMembers: (projectId: string) =>
-    request<{ owner: { id: string; email: string }; members: ProjectMember[] }>(`/members?projectId=${projectId}`),
-  inviteMember: (projectId: string, email: string) =>
-    request<{ member: ProjectMember }>("/members", { method: "POST", body: JSON.stringify({ projectId, email }) }),
+    request<{ owner: { id: string; email: string }; members: ProjectMember[]; rolesOn?: boolean; rolesYouCanGive?: AccessRole[] }>(`/members?projectId=${projectId}`),
+  inviteMember: (projectId: string, email: string, role?: { accessRole: AccessRole; accessExpiresAt?: string | null }) =>
+    request<{ member: ProjectMember }>("/members", { method: "POST", body: JSON.stringify(role ? { projectId, email, ...role } : { projectId, email }) }),
+  setMemberAccess: (projectId: string, id: string, accessRole: AccessRole, accessExpiresAt?: string | null) =>
+    request<{ member: ProjectMember }>("/members", { method: "PATCH", body: JSON.stringify({ projectId, id, accessRole, accessExpiresAt }) }),
   removeMember: (projectId: string, id: string) =>
     request<{ ok: true }>(`/members?projectId=${projectId}&id=${id}`, { method: "DELETE" }),
 
@@ -2003,9 +2015,9 @@ export const api = {
     request<PeoplePayload>(`/workspace?action=people&workspaceId=${workspaceId}`),
   getProjectPeople: (projectId: string) =>
     request<ProjectPeoplePayload>(`/workspace?action=people&projectId=${projectId}`),
-  inviteToWorkspace: (workspaceId: string, email: string) =>
+  inviteToWorkspace: (workspaceId: string, email: string, role?: AccessRole) =>
     request<{ ok: true; toast: string }>("/workspace?action=invite", {
-      method: "POST", body: JSON.stringify({ workspaceId, email }),
+      method: "POST", body: JSON.stringify(role ? { workspaceId, email, role } : { workspaceId, email }),
     }),
   resendWorkspaceInvite: (workspaceId: string, rowId: string) =>
     request<{ ok: true }>("/workspace?action=resend", {
@@ -2023,7 +2035,7 @@ export const api = {
     request<{ ok: true }>("/workspace?action=rename", {
       method: "POST", body: JSON.stringify({ workspaceId, name }),
     }),
-  setWorkspaceMemberRole: (workspaceId: string, rowId: string, role: "admin" | "member") =>
+  setWorkspaceMemberRole: (workspaceId: string, rowId: string, role: "admin" | "member" | AccessRole) =>
     request<{ ok: true }>("/workspace?action=role", {
       method: "POST", body: JSON.stringify({ workspaceId, rowId, role }),
     }),

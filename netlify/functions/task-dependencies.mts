@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity } from "../lib/activity.ts";
@@ -58,6 +59,7 @@ export default withSentry(async (req: Request) => {
       return json({ error: "A task can't depend on itself." }, { status: 400 });
     }
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
     // Both ends must belong to the same project the caller has access to.
     const [task] = await database.sql`SELECT id, title, project_id FROM tasks WHERE id = ${taskId} AND deleted_at IS NULL`;
@@ -100,6 +102,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
     await database.sql`DELETE FROM task_task_links WHERE id = ${id}`;
     await logActivity(database, {
       projectId: existing.project_id, entityType: "task", entityId: existing.task_id, entityTitle: existing.task_title,

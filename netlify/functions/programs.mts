@@ -4,8 +4,7 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
-import { getAccessMode } from "../lib/flags.ts";
-import { getWorkspaceRole, projectAccessCondition } from "../lib/ownership.ts";
+import { getVisibility, getWorkspaceRole, projectAccessCondition } from "../lib/ownership.ts";
 import { listMyWorkspaces } from "../lib/workspaces.ts";
 
 // Redesign (Programs, mockup R28; draft, migration 20261209120000): named
@@ -77,7 +76,7 @@ export default withSentry(async (req: Request) => {
   const userId: string = signedIn;
   if (!["GET", "POST", "PATCH", "DELETE"].includes(req.method)) return json({ error: "Method not allowed" }, { status: 405 });
   const database = db();
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
 
   // Every program in the viewer's teams, with the projects they can open.
   async function load(onlyId?: string) {

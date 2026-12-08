@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
@@ -48,6 +49,7 @@ export default withSentry(async (req: Request) => {
     if (!objectiveId || !title) return json({ error: "objectiveId and title are required." }, { status: 400 });
     const objective = await loadObjectiveForAccess(database, objectiveId, userId);
     if (!objective) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, objective.project_id, "edit_plan"); if (refused) return refused; }
 
     if (body?.metricType && !VALID_METRIC_TYPES.includes(body.metricType)) {
       return json({ error: "Invalid metric type." }, { status: 400 });
@@ -75,6 +77,7 @@ export default withSentry(async (req: Request) => {
     if (!existing) return json({ error: "Not found" }, { status: 404 });
     const objective = await loadObjectiveForAccess(database, existing.objective_id, userId);
     if (!objective) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, objective.project_id, "edit_plan"); if (refused) return refused; }
 
     // Wave 2 (M3): restore from Trash, the same { restore: true } branch
     // every other register's PATCH carries. loadObjectiveForAccess above
@@ -126,6 +129,7 @@ export default withSentry(async (req: Request) => {
     if (!existing) return json({ error: "Not found" }, { status: 404 });
     const objective = await loadObjectiveForAccess(database, existing.objective_id, userId);
     if (!objective) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, objective.project_id, "edit_plan"); if (refused) return refused; }
 
     await database.sql`UPDATE key_results SET deleted_at = now() WHERE id = ${id}`;
     await logActivity(database, { projectId: objective.project_id, entityType: "key_result", entityId: id, entityTitle: `${objective.title}: ${existing.title}`, action: "deleted" });

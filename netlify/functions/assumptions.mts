@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
@@ -48,6 +49,7 @@ export default withSentry(async (req: Request) => {
     const statement = (body?.statement || "").trim();
     if (!projectId || !statement) return json({ error: "projectId and statement are required." }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
     if (body?.status && !VALID_STATUSES.includes(body.status)) {
       return json({ error: "Invalid status." }, { status: 400 });
@@ -72,6 +74,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
 
     if (body.restore) {
       await database.sql`UPDATE assumptions SET deleted_at = NULL WHERE id = ${id}`;
@@ -122,6 +125,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
     await database.sql`UPDATE assumptions SET deleted_at = now() WHERE id = ${id}`;
     await logActivity(database, { projectId: existing.project_id, entityType: "assumption", entityId: id, entityTitle: existing.statement, action: "deleted" });
     return json({ ok: true });

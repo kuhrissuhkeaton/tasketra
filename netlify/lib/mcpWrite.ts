@@ -14,6 +14,13 @@ import crypto from "node:crypto";
 import { McpToolError, projectOrThrow } from "./mcpData.ts";
 import { logActivity, diffSummary } from "./activity.ts";
 import { HEALTH_LABEL } from "../../src/lib/healthLabels.ts";
+import { ROLE_REFUSALS, roleAllows, taskChangeAction, type ProjectAction } from "./roles.ts";
+
+/** Five roles: the token can do no more than its owner's role allows.
+ *  Always passes while roles_mode is 'off'. */
+async function requireRole(userId: string, projectId: string, action: ProjectAction) {
+  if (!(await roleAllows(userId, projectId, action))) throw new McpToolError(ROLE_REFUSALS[action]);
+}
 
 const TASK_STATUSES = ["not_started", "in_progress", "blocked", "done"];
 const RISK_LEVELS = ["low", "medium", "high"];
@@ -45,6 +52,7 @@ function dateKey(v: unknown): string | null {
 
 export async function mcpCreateTask(database: any, userId: string, args: any) {
   const project = await projectOrThrow(database, userId, args?.project_id);
+  await requireRole(userId, project.id, "edit_plan");
   const title = titleOrThrow(args?.title);
   const dueDate =
     args?.due_date === undefined || args?.due_date === null ? null : dateOrThrow(args.due_date, "due_date");
@@ -80,10 +88,16 @@ export async function mcpUpdateTask(database: any, userId: string, args: any) {
     throw new McpToolError("task_id is required. Use list_tasks to find the id.");
   }
   const [existing] = await database.sql`
-    SELECT id, title, description, status, due_date FROM tasks
+    SELECT id, title, description, status, due_date, owner_user_id FROM tasks
     WHERE id = ${args.task_id} AND project_id = ${project.id} AND deleted_at IS NULL
   `;
   if (!existing) throw new McpToolError("That task was not found in this project.");
+  // Five roles: your own task's status and notes, or a Project manager's change.
+  {
+    const changed = ["status", "due_date", "description"].filter((k) => args?.[k] !== undefined)
+      .map((k) => (k === "due_date" ? "dueDate" : k));
+    await requireRole(userId, project.id, taskChangeAction(userId, { owner_user_id: existing.owner_user_id ?? null }, changed));
+  }
 
   const hasStatus = args?.status !== undefined;
   const hasDueDate = args?.due_date !== undefined;
@@ -135,6 +149,7 @@ export async function mcpUpdateTask(database: any, userId: string, args: any) {
 
 export async function mcpAddDecisionRequest(database: any, userId: string, args: any) {
   const project = await projectOrThrow(database, userId, args?.project_id);
+  await requireRole(userId, project.id, "edit_plan");
   const title = titleOrThrow(args?.title);
   if (args?.needed_by === undefined || args?.needed_by === null) {
     throw new McpToolError("needed_by is required: the date the decision is needed by, in YYYY-MM-DD format.");
@@ -195,6 +210,7 @@ export async function mcpAddDecisionRequest(database: any, userId: string, args:
 
 export async function mcpAddRisk(database: any, userId: string, args: any) {
   const project = await projectOrThrow(database, userId, args?.project_id);
+  await requireRole(userId, project.id, "raise_risk");
   const title = titleOrThrow(args?.title);
   if (!RISK_LEVELS.includes(args?.probability)) {
     throw new McpToolError("probability is required and must be one of low, medium, or high.");
@@ -233,6 +249,7 @@ export async function mcpAddRisk(database: any, userId: string, args: any) {
 
 export async function mcpAddStatusUpdate(database: any, userId: string, args: any) {
   const project = await projectOrThrow(database, userId, args?.project_id);
+  await requireRole(userId, project.id, "edit_plan");
   if (!HEALTH_VALUES.includes(args?.health)) {
     throw new McpToolError("health is required and must be one of on_track, at_risk, or off_track.");
   }

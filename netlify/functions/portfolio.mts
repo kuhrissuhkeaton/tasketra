@@ -1,8 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess, projectAccessCondition } from "../lib/ownership.ts";
-import { getAccessMode } from "../lib/flags.ts";
+import { getVisibility, hasProjectAccess, projectAccessCondition } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { objectiveProgress } from "../lib/okr.ts";
 import { gatherHealthInputs } from "../lib/healthInputs.ts";
@@ -84,7 +83,7 @@ export default withSentry(async (req: Request) => {
   // R6: the shared access fragment (ownership.ts) — one SQL shape for
   // "projects this user can see", parameterised by the access_mode flag
   // read once for this request. A fresh fragment per embedding.
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
 
   const [

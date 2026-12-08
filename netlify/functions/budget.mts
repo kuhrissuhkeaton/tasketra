@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { round2, computeEvmMetrics } from "../lib/evm.ts";
@@ -127,6 +128,7 @@ export default withSentry(async (req: Request) => {
       if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
         return json({ error: "Not found" }, { status: 404 });
       }
+      { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
 
       if (body.restore) {
         await database.sql`UPDATE cost_entries SET deleted_at = NULL WHERE id = ${id}`;
@@ -179,6 +181,7 @@ export default withSentry(async (req: Request) => {
     const projectId = body?.projectId;
     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
     const bac = body?.budgetAtCompletion;
     if (bac !== null && bac !== undefined && (typeof bac !== "number" || bac < 0)) {
       return json({ error: "budgetAtCompletion must be a non-negative number or null." }, { status: 400 });
@@ -227,6 +230,7 @@ export default withSentry(async (req: Request) => {
       return json({ error: "projectId, description, and a positive amount are required." }, { status: 400 });
     }
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
     const budgetLineId: string | null = body?.budgetLineId || null;
     if (budgetLineId) {
       const lineError = await validateBudgetLine(database, budgetLineId, projectId);
@@ -250,6 +254,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
     await database.sql`UPDATE cost_entries SET deleted_at = now() WHERE id = ${id}`;
     await logActivity(database, { projectId: existing.project_id, entityType: "cost_entry", entityId: id, entityTitle: existing.description, action: "deleted" });
     return json({ ok: true });

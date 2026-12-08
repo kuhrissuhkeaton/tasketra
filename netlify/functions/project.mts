@@ -2,8 +2,7 @@ import type { Config } from "@netlify/functions";
 import crypto from "node:crypto";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { isProjectManager, projectAccessCondition } from "../lib/ownership.ts";
-import { getAccessMode } from "../lib/flags.ts";
+import { getVisibility, isProjectManager, projectAccessCondition } from "../lib/ownership.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity } from "../lib/activity.ts";
@@ -26,7 +25,7 @@ export default withSentry(async (req: Request) => {
   // R6: the shared access fragment (ownership.ts) — one SQL shape for
   // "projects this user can see", parameterised by the access_mode flag
   // read once for this request. A fresh fragment per embedding.
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
 
   if (req.method === "GET") {

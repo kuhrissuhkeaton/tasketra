@@ -10,6 +10,7 @@
 //
 //   access_mode:       'legacy' | 'v2'           (Flip 1)
 //   owner_resolution:  'legacy' | 'member_first' (Flip 2)
+//   roles_mode:        'off' | 'on'              (five roles, Dec 2026)
 //
 // Flips are data steps (one UPDATE through the owner-level route), never
 // deploys; environment variables were rejected because Netlify functions
@@ -30,6 +31,14 @@ async function readFlag(database: any, key: string): Promise<string | null> {
 
 export async function getAccessMode(database: any): Promise<AccessMode> {
   return (await readFlag(database, "access_mode")) === "v2" ? "v2" : "legacy";
+}
+
+export type RolesMode = "off" | "on";
+
+/** Five roles: 'on' only when the row says exactly 'on'. Anything else,
+ *  including a missing row or table, is 'off' (today's behaviour). */
+export async function getRolesMode(database: any): Promise<RolesMode> {
+  return (await readFlag(database, "roles_mode")) === "on" ? "on" : "off";
 }
 
 export async function getOwnerResolution(database: any): Promise<OwnerResolution> {

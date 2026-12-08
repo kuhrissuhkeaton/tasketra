@@ -167,7 +167,7 @@ async function sendInviteEmail(params: {
  *  has already established the actor is a workspace Admin. */
 export async function createWorkspaceInvite(
   database: any,
-  params: { workspaceId: string; email: string; invitedBy: string }
+  params: { workspaceId: string; email: string; invitedBy: string; accessRole?: string }
 ): Promise<InviteResult> {
   const email = params.email.trim().toLowerCase();
   await purgeExpiredInvites(database, params.workspaceId);
@@ -204,6 +204,13 @@ export async function createWorkspaceInvite(
     VALUES (${params.workspaceId}, ${existingUser?.id ?? null}, ${email}, 'member', 'invited', ${hashInviteToken(rawToken)}, ${params.invitedBy}, now())
     RETURNING id, workspace_id, user_id, invited_email, role, status, invited_at
   `;
+  // Five roles: the chosen role rides on the invitation row, which becomes
+  // the membership on acceptance. The old column stays in step.
+  if (params.accessRole) {
+    const oldRole = params.accessRole === "admin" ? "admin" : "member";
+    await database.sql`UPDATE workspace_members SET role = ${oldRole}, access_role = ${params.accessRole} WHERE id = ${row.id}`;
+    row.role = oldRole;
+  }
 
   const ws = await getWorkspaceRow(database, params.workspaceId);
   const [inviter] = await database.sql`SELECT email, display_name FROM users WHERE id = ${params.invitedBy}`;

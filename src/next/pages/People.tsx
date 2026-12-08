@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, type MappingDecisionBatch, type MappingPreviewRow, type PeoplePayload, type WorkspaceSummary } from "../../lib/api";
+import { api, type AccessRole, type MappingDecisionBatch, type MappingPreviewRow, type PeoplePayload, type WorkspaceSummary } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { NEXT_BASE } from "../nav";
-import { ROLES, initialsOf, inviteWords, joinedWords, kindMessage, parseEmails, roleLabel, roleOf, sortMembers, type Member } from "../people";
+import { FIVE_ROLES, ROLES, fiveRoleLabel, initialsOf, inviteWords, joinedWords, kindMessage, parseEmails, roleLabel, roleOf, sortByFiveRoles, sortMembers, type Member } from "../people";
 
 /** People (mockup A2): your team, what each role can do, and invites. */
 export default function People() {
@@ -59,16 +59,27 @@ export default function People() {
   const isAdmin = data.myRole === "admin" && !readOnly;
   const team = data.workspace.displayName;
   const adminTeams = summary.memberships.filter((m) => m.role === "admin");
-  const members = sortMembers(data.members);
+  // Five roles: while the switch is on, the server sends each person's role.
+  const rolesOn = data.rolesOn === true;
+  const members = rolesOn ? sortByFiveRoles(data.members) : sortMembers(data.members);
 
-  async function changeRole(m: Member, role: "admin" | "member") {
-    const before = m.role;
-    const put = (r: "admin" | "member") => setData((d) => d && { ...d, members: d.members.map((x) => (x.rowId === m.rowId ? { ...x, role: r } : x)) });
+  type AnyRole = "admin" | "member" | AccessRole;
+  const currentRole = (m: Member): AnyRole => (rolesOn ? m.accessRole ?? "project_manager" : m.role);
+  const roleWords = (r: AnyRole) => (r === "member" ? "a Member" : r === "admin" ? "an Admin" : fiveRoleLabel(r as AccessRole));
+
+  async function changeRole(m: Member, role: AnyRole) {
+    const before = currentRole(m);
+    const put = (r: AnyRole) => setData((d) => d && {
+      ...d,
+      members: d.members.map((x) => (x.rowId !== m.rowId ? x : rolesOn
+        ? { ...x, accessRole: r as AccessRole, role: r === "admin" ? "admin" : "member" }
+        : { ...x, role: r as "admin" | "member" })),
+    });
     put(role);
     try {
       await api.setWorkspaceMemberRole(workspaceId!, m.rowId, role);
       toast.show({
-        title: `${m.name} is now ${role === "admin" ? "an Admin" : "a Member"}`,
+        title: `${m.name} is now ${roleWords(role)}`,
         undo: async () => {
           put(before);
           try { await api.setWorkspaceMemberRole(workspaceId!, m.rowId, before); } catch { await reload(); }
@@ -135,10 +146,13 @@ export default function People() {
                       <div className="nx-row-sub">{[m.email, joinedWords(m)].filter(Boolean).join(" · ")}</div>
                     </div>
                     {canEdit ? (
-                      <select className="nx-input nx-input-sm nx-role-select" aria-label={`Role for ${m.name}`} value={m.role} onChange={(e) => changeRole(m, e.target.value as "admin" | "member")}>
-                        <option value="admin">Admin</option>
-                        <option value="member">Member</option>
+                      <select className="nx-input nx-input-sm nx-role-select" aria-label={`Role for ${m.name}`} value={currentRole(m)} onChange={(e) => changeRole(m, e.target.value as AnyRole)}>
+                        {rolesOn
+                          ? FIVE_ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)
+                          : <><option value="admin">Admin</option><option value="member">Member</option></>}
                       </select>
+                    ) : rolesOn ? (
+                      <span className={`nx-pill ${m.isCreator || m.accessRole === "admin" ? "nx-pill-ok" : "nx-pill-neutral"}`}>{m.isCreator ? "Owner" : fiveRoleLabel(m.accessRole ?? "project_manager")}</span>
                     ) : (
                       <span className={`nx-pill ${roleOf(m) === "member" ? "nx-pill-neutral" : "nx-pill-ok"}`}>{roleLabel(m)}</span>
                     )}
@@ -176,7 +190,7 @@ export default function People() {
                     <span className="nx-avatar nx-avatar-invited" aria-hidden="true">{initialsOf(i.email)}</span>
                     <div className="nx-row-main">
                       <div className="nx-row-title">{i.email}</div>
-                      <div className="nx-row-sub nx-wrap">{inviteWords(i)}</div>
+                      <div className="nx-row-sub nx-wrap">{rolesOn && i.accessRole ? `Joins as ${fiveRoleLabel(i.accessRole)}. ` : ""}{inviteWords(i)}</div>
                     </div>
                     {isAdmin && (
                       <div className="nx-person-actions">
@@ -194,11 +208,11 @@ export default function People() {
         </div>
 
         <aside className="nx-people-side">
-          {isAdmin && <InviteCard workspaceId={workspaceId} team={team} inviter={user?.display_name || "you"} onSent={reload} />}
+          {isAdmin && <InviteCard workspaceId={workspaceId} team={team} inviter={user?.display_name || "you"} rolesOn={rolesOn} onSent={reload} />}
           <section className="nx-card nx-card-pad" aria-labelledby="nx-roles">
             <h2 className="nx-eyebrow" id="nx-roles">What each role can do</h2>
             <dl className="nx-roles">
-              {ROLES.map((r) => (
+              {(rolesOn ? FIVE_ROLES : ROLES).map((r) => (
                 <div key={r.key}>
                   <dt>{r.label}</dt>
                   <dd>{r.can}</dd>
@@ -260,9 +274,10 @@ function Invitations({ summary, readOnly, onAnswered }: { summary: WorkspaceSumm
   );
 }
 
-function InviteCard({ workspaceId, team, inviter, onSent }: { workspaceId: string; team: string; inviter: string; onSent: () => void }) {
+function InviteCard({ workspaceId, team, inviter, rolesOn, onSent }: { workspaceId: string; team: string; inviter: string; rolesOn: boolean; onSent: () => void }) {
   const toast = useToast();
   const [text, setText] = useState("");
+  const [role, setRole] = useState<AccessRole>("team_member");
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const { valid, invalid } = parseEmails(text);
@@ -274,7 +289,7 @@ function InviteCard({ workspaceId, team, inviter, onSent }: { workspaceId: strin
     const failed: string[] = [];
     let sent = 0;
     for (const email of valid) {
-      try { await api.inviteToWorkspace(workspaceId, email); sent++; }
+      try { await (rolesOn ? api.inviteToWorkspace(workspaceId, email, role) : api.inviteToWorkspace(workspaceId, email)); sent++; }
       catch (err) { failed.push(`${email}: ${kindMessage(err, "This one did not send. Try it again.")}`); }
     }
     setBusy(false);
@@ -295,8 +310,19 @@ function InviteCard({ workspaceId, team, inviter, onSent }: { workspaceId: strin
           <textarea id="nx-invite-emails" className="nx-input nx-invite-box" rows={3} placeholder="teammate@company.com" value={text} onChange={(e) => { setText(e.target.value); setProblems([]); }} aria-describedby="nx-invite-help" />
         </div>
         <p id="nx-invite-help" className="nx-muted nx-people-note">
-          One or more, separated by commas or new lines. Everyone joins as a Member, and you can make someone an Admin once they join. They will see only {team} and your name ({inviter}).
+          {rolesOn
+            ? `One or more, separated by commas or new lines. They will see only ${team} and your name (${inviter}).`
+            : `One or more, separated by commas or new lines. Everyone joins as a Member, and you can make someone an Admin once they join. They will see only ${team} and your name (${inviter}).`}
         </p>
+        {rolesOn && (
+          <div className="nx-field">
+            <label htmlFor="nx-invite-role" className="nx-field-label">Role</label>
+            <select id="nx-invite-role" className="nx-input" value={role} onChange={(e) => setRole(e.target.value as AccessRole)} aria-describedby="nx-invite-role-help">
+              {FIVE_ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+            </select>
+            <p id="nx-invite-role-help" className="nx-muted nx-people-note">{FIVE_ROLES.find((r) => r.key === role)!.can} You can change it later.</p>
+          </div>
+        )}
         {problems.length > 0 && (
           <ul className="nx-error nx-invite-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
         )}

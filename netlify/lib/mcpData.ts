@@ -8,8 +8,7 @@
 
 import { buildSnapshot } from "./snapshotData.ts";
 import { gatherHealthInputs } from "./healthInputs.ts";
-import { hasProjectAccess, projectAccessCondition } from "./ownership.ts";
-import { getAccessMode } from "./flags.ts";
+import { getVisibility, hasProjectAccess, projectAccessCondition } from "./ownership.ts";
 
 /** Date columns arrive as Date objects from the driver. Normalize to a
  *  YYYY-MM-DD key (same helper as snapshotData). */
@@ -41,7 +40,7 @@ export async function projectOrThrow(database: any, userId: string, projectId: u
 }
 
 export async function mcpListProjects(database: any, userId: string) {
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
   const projects = await database.sql`
     SELECT p.id, p.name, p.stage, p.created_at,
@@ -109,7 +108,7 @@ export async function mcpListTasks(database: any, userId: string, args: any) {
 }
 
 export async function mcpGetDecisionsWaiting(database: any, userId: string) {
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
   const rows = await database.sql`
     SELECT dr.id, dr.title, dr.context, dr.deadline, dr.created_at,
@@ -169,7 +168,7 @@ export async function mcpListRisks(database: any, userId: string, args: any) {
 }
 
 export async function mcpGetToday(database: any, userId: string) {
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
   const today = new Date().toISOString().slice(0, 10);
   const [openTasks, recentlyDone] = await Promise.all([

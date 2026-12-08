@@ -24,7 +24,7 @@ vi.mock("../lib/api", () => ({
 import People from "../next/pages/People";
 import { ToastProvider } from "../next/Toast";
 import { MAIN_NAV } from "../next/nav";
-import { initialsOf, inviteWords, kindMessage, parseEmails, roleLabel, sortMembers } from "../next/people";
+import { FIVE_ROLES, initialsOf, inviteWords, kindMessage, parseEmails, roleLabel, sortByFiveRoles, sortMembers } from "../next/people";
 
 const member = (o: any) => ({ email: null, role: "member", isCreator: false, joinedAt: "2026-11-02T10:00:00Z", ...o });
 const MEMBERS = [
@@ -219,6 +219,56 @@ describe("People page", () => {
     expect(text()).toContain("Dana invited you to join Pilot team.");
     await click(button("Join Pilot team"));
     expect(mocks.respondToWorkspaceInvite).toHaveBeenCalledWith("w9", true);
+  });
+
+  describe("with the five roles switched on", () => {
+    const FIVE = [
+      member({ rowId: "m3", userId: "u3", name: "Lee Morgan", email: "lee@example.com", accessRole: "team_member" }),
+      member({ rowId: "m1", userId: "u1", name: "Jordan Lee", email: "jordan@example.com", role: "admin", isCreator: true, accessRole: "admin" }),
+      member({ rowId: "m2", userId: "u2", name: "Maria Santos", email: "maria@example.com", accessRole: "project_manager" }),
+      member({ rowId: "m4", userId: "u4", name: "Samira Okafor", email: "samira@example.com", accessRole: "stakeholder" }),
+    ];
+    const on = () => payload({ rolesOn: true, members: FIVE, invited: [{ ...INVITED[0], accessRole: "guest" }] });
+
+    it("shows each person's role and all five roles in plain words", async () => {
+      mocks.getPeople.mockResolvedValue(on());
+      await render();
+      expect(sortByFiveRoles(FIVE as any).map((m) => m.name)).toEqual(["Jordan Lee", "Maria Santos", "Lee Morgan", "Samira Okafor"]);
+      const select = container.querySelector('select[aria-label="Role for Samira Okafor"]') as HTMLSelectElement;
+      expect(select.value).toBe("stakeholder");
+      expect([...select.options].map((o) => o.textContent)).toEqual(["Admin", "Project manager", "Team member", "Stakeholder", "Guest"]);
+      for (const r of FIVE_ROLES) expect(text()).toContain(r.can);
+      expect(text()).toContain("Joins as Guest.");
+    });
+
+    it("changes a role to any of the five, with Undo", async () => {
+      mocks.getPeople.mockResolvedValue(on());
+      await render();
+      await choose(container.querySelector('select[aria-label="Role for Lee Morgan"]') as HTMLSelectElement, "stakeholder");
+      expect(mocks.setWorkspaceMemberRole).toHaveBeenCalledWith("w1", "m3", "stakeholder");
+      expect(text()).toContain("Lee Morgan is now Stakeholder");
+      await click(button("Undo"));
+      expect(mocks.setWorkspaceMemberRole).toHaveBeenLastCalledWith("w1", "m3", "team_member");
+    });
+
+    it("invites with a chosen role, Team member unless changed, and explains it", async () => {
+      mocks.getPeople.mockResolvedValue(on());
+      await render();
+      const role = container.querySelector("#nx-invite-role") as HTMLSelectElement;
+      expect(role.value).toBe("team_member");
+      expect(role.getAttribute("aria-describedby")).toBe("nx-invite-role-help");
+      await choose(role, "guest");
+      expect(container.querySelector("#nx-invite-role-help")!.textContent).toContain("ends after 30 days");
+      await choose(container.querySelector("#nx-invite-emails") as HTMLTextAreaElement, "v@vendor.com");
+      await click(button("Send invitation"));
+      expect(mocks.inviteToWorkspace).toHaveBeenCalledWith("w1", "v@vendor.com", "guest");
+    });
+
+    it("switched off, there is no role choice when inviting", async () => {
+      await render();
+      expect(container.querySelector("#nx-invite-role")).toBeNull();
+      expect(text()).toContain("Everyone joins as a Member");
+    });
   });
 
   it("shows a kind message when it will not load", async () => {

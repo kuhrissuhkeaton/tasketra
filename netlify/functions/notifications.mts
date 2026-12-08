@@ -4,8 +4,7 @@ import { getUserIdFromRequest } from "../lib/auth.ts";
 import { isAdminEmail } from "../lib/adminGate.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
-import { getAccessMode } from "../lib/flags.ts";
-import { projectAccessCondition } from "../lib/ownership.ts";
+import { getVisibility, projectAccessCondition } from "../lib/ownership.ts";
 
 // The notification bell. Nothing here is a new record of "something happened":
 // every item is a read-only lens on data that already exists (decision
@@ -41,7 +40,7 @@ export default withSentry(async (req: Request) => {
   // R6: the shared access fragment (ownership.ts) — one SQL shape for
   // "projects this user can see", parameterised by the access_mode flag
   // read once for this request. A fresh fragment per embedding.
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
 
   if (req.method === "PATCH") {

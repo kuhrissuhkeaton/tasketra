@@ -1050,3 +1050,8 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-meet-settle-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; width: 100%; }
 .nx-decided { margin-top: 18px; padding: 0 16px; }
 .nx-decided .nx-list { margin: 0 -16px; }
+
+/* A project's Team: the guest end-date form sits under the person's row. */
+.nx-team-end .nx-field-label { display: block; margin-bottom: 8px; }
+.nx-team-end input[type="date"] { width: auto; min-height: 44px; }
+.nx-confirm.nx-team-end { background: var(--nx-lime-wash); border: 1px solid var(--nx-line); }

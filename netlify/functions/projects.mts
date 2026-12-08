@@ -9,8 +9,7 @@ import { isProjectSize, isProjectApproach } from "../lib/projectSetup.ts";
 import { applyProjectTemplate } from "../lib/applyTemplate.ts";
 import { resolveTemplate } from "../lib/templateResolve.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
-import { getAccessMode } from "../lib/flags.ts";
-import { projectAccessCondition } from "../lib/ownership.ts";
+import { getVisibility, projectAccessCondition } from "../lib/ownership.ts";
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
@@ -24,7 +23,7 @@ export default withSentry(async (req: Request) => {
   // R6: the shared access fragment (ownership.ts) — one SQL shape for
   // "projects this user can see", parameterised by the access_mode flag
   // read once for this request. A fresh fragment per embedding.
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
 
   if (req.method === "GET") {

@@ -14,6 +14,7 @@ export function ProjectTabs({ projectId }: { projectId: string }) {
       <NavLink to={`${base}/budget`} className={cls}>Budget</NavLink>
       <NavLink to={`${base}/meetings`} className={cls}>Meetings</NavLink>
       <NavLink to={`${base}/status`} className={cls}>Status</NavLink>
+      <NavLink to={`${base}/team`} className={cls}>Team</NavLink>
     </nav>
   );
 }

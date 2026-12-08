@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { refuseUnlessRole, taskChangeAction } from "../lib/roles.ts";
 import { displayNameOf, resolvePickerOwner } from "../lib/workspaces.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
@@ -93,6 +94,7 @@ export default withSentry(async (req: Request) => {
     const title = (body?.title || "").trim();
     if (!projectId || !title) return json({ error: "projectId and title are required." }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
     if (body?.status && !VALID_STATUSES.includes(body.status)) {
       return json({ error: "Invalid status." }, { status: 400 });
     }
@@ -157,6 +159,13 @@ export default withSentry(async (req: Request) => {
     const [existing] = await database.sql`SELECT * FROM tasks WHERE id = ${id}`;
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
+    }
+    // Five roles: a Team member may change the status, notes and hours of
+    // their own task; any other change needs a Project manager.
+    {
+      const action = body.restore ? "edit_plan" : taskChangeAction(userId, { owner_user_id: (existing.owner_user_id as string | null) ?? null }, Object.keys(body));
+      const refused = await refuseUnlessRole(userId, existing.project_id, action);
+      if (refused) return refused;
     }
 
     if (body.restore) {
@@ -348,6 +357,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
     // Cascade: deleting a task hides its whole sub-tree, not just the one row.
     // This recursive CTE implements the same "walk down from id" contract as
     // findDescendantIds (lib/taskTree.ts, unit tested), kept as raw SQL here

@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
@@ -75,6 +76,7 @@ export default withSentry(async (req: Request) => {
     const title = (body?.title || "").trim();
     if (!projectId || !title) return json({ error: "projectId and title are required." }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
     if (body?.status && !VALID_STATUSES.includes(body.status)) {
       return json({ error: "Invalid status." }, { status: 400 });
@@ -98,6 +100,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
 
     if (body.restore) {
       // Restoring an objective brings its key results back with it -- they
@@ -150,6 +153,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
     await database.sql`UPDATE objectives SET deleted_at = now() WHERE id = ${id}`;
     await database.sql`UPDATE key_results SET deleted_at = now() WHERE objective_id = ${id}`;
     await logActivity(database, { projectId: existing.project_id, entityType: "objective", entityId: id, entityTitle: existing.title, action: "deleted" });

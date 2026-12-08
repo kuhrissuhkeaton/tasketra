@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest, verifyPassword } from "../lib/auth.ts";
 import { hasProjectAccess, getWorkspaceRole } from "../lib/ownership.ts";
+import { isRole, rolesAreOn, type Role } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
@@ -132,6 +133,24 @@ export default withSentry(async (req: Request): Promise<Response> => {
     if (gate.role === "admin") {
       mappingPending = (await classifyWorkspaceOwnerStrings(database, workspaceId)).length;
     }
+    // Five roles: with roles on, each person's role (and each invitation's).
+    // A row with no role yet reads as today: admin stays Admin, member is
+    // Project manager (decision 1).
+    if (await rolesAreOn()) {
+      const rows = await database.sql`
+        SELECT id, role, access_role FROM workspace_members WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL
+      `;
+      const roleOf = new Map<string, Role>((rows as any[]).map((r) => [
+        r.id, isRole(r.access_role) ? r.access_role : r.role === "admin" ? "admin" : "project_manager",
+      ]));
+      return json({
+        ...payload,
+        mappingPending,
+        rolesOn: true,
+        members: payload.members.map((m: any) => ({ ...m, accessRole: roleOf.get(m.rowId) ?? "project_manager" })),
+        invited: payload.invited.map((i: any) => ({ ...i, accessRole: roleOf.get(i.rowId) ?? "team_member" })),
+      });
+    }
     return json({ ...payload, mappingPending });
   }
 
@@ -162,7 +181,14 @@ export default withSentry(async (req: Request): Promise<Response> => {
       if ("error" in gate) return gate.error;
       const allowed = await checkRateLimit(database, `ws-invite-send:${userId}:${workspaceId}`, INVITE_SENDS_PER_DAY, 24 * 60);
       if (!allowed) return json({ error: "You've sent a lot of invitations today. Try again tomorrow." }, { status: 429 });
-      const result = await createWorkspaceInvite(database, { workspaceId, email, invitedBy: userId });
+      // Five roles: with roles on, an Admin chooses the role (Team member if none).
+      let accessRole: Role | undefined;
+      if (await rolesAreOn()) {
+        const raw = body?.role ?? "team_member";
+        if (!isRole(raw)) return json({ error: "Choose a role: Admin, Project manager, Team member, Stakeholder or Guest." }, { status: 400 });
+        accessRole = raw;
+      }
+      const result = await createWorkspaceInvite(database, { workspaceId, email, invitedBy: userId, accessRole });
       if (!result.ok) return json({ error: result.error }, { status: result.status });
       return json({
         ok: true,
@@ -213,7 +239,10 @@ export default withSentry(async (req: Request): Promise<Response> => {
       const workspaceId = body?.workspaceId;
       const rowId = body?.rowId;
       const role = body?.role;
-      if (!workspaceId || !rowId || (role !== "admin" && role !== "member")) {
+      // Five roles: with roles on, any of the five; otherwise admin or member, as today.
+      const rolesOn = await rolesAreOn();
+      const validRole = rolesOn ? isRole(role) || role === "member" : role === "admin" || role === "member";
+      if (!workspaceId || !rowId || !validRole) {
         return json({ error: "workspaceId, rowId and a valid role are required." }, { status: 400 });
       }
       const gate = await requireAdmin(database, userId, workspaceId);
@@ -222,7 +251,7 @@ export default withSentry(async (req: Request): Promise<Response> => {
         SELECT * FROM workspace_members WHERE id = ${rowId} AND workspace_id = ${workspaceId} AND status = 'active' AND deleted_at IS NULL
       `;
       if (!row) return json({ error: "Not found" }, { status: 404 });
-      if (row.role === "admin" && role === "member") {
+      if (row.role === "admin" && role !== "admin") {
         // The last-Admin guard is a hard block (Class C, SR-3.5) — a
         // sole Admin cannot demote anyone, themselves included, into a
         // zero-Admin workspace. With other Admins present, a
@@ -231,7 +260,14 @@ export default withSentry(async (req: Request): Promise<Response> => {
           return json({ error: "This workspace needs at least one Admin. Promote someone else first." }, { status: 400 });
         }
       }
-      await database.sql`UPDATE workspace_members SET role = ${role} WHERE id = ${rowId}`;
+      if (rolesOn) {
+        // The old column stays in step (admin only for Admins), so every
+        // existing Admin check and the last-Admin guard keep working.
+        const accessRole = role === "member" ? "project_manager" : role;
+        await database.sql`UPDATE workspace_members SET role = ${accessRole === "admin" ? "admin" : "member"}, access_role = ${accessRole} WHERE id = ${rowId}`;
+      } else {
+        await database.sql`UPDATE workspace_members SET role = ${role} WHERE id = ${rowId}`;
+      }
       return json({ ok: true });
     }
 

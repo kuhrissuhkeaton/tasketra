@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { decisionChangeAction, refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
@@ -122,6 +123,7 @@ export default withSentry(async (req: Request) => {
         return json({ error: `Keep it to ${MAX_MEETING_DECISION} characters. Put the detail in the meeting notes.` }, { status: 400 });
       }
       if (!projectId || !(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+      { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
       if (!(await meetingInProject(database, body.meetingId, projectId))) {
         return json({ error: "That meeting was not found. It may have been deleted." }, { status: 404 });
       }
@@ -152,6 +154,7 @@ export default withSentry(async (req: Request) => {
       return json({ error: "projectId, title, and at least two options are required." }, { status: 400 });
     }
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
     // v162 (F-11): the optional accountable owner -- one stakeholder or
     // role -- must be a live stakeholder of this project, the same rule
@@ -195,6 +198,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, decisionChangeAction(body?.action)); if (refused) return refused; }
 
     // v151 (Part D, Option 1): the owner confirms the outcome. Either an
     // existing response is confirmed (recordId), or the owner records an
@@ -422,6 +426,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
 
     // Wave 2 (M2): with a recordId, this deletes ONE response, not the
     // decision -- the fix for a stray click or a duplicate response. Only

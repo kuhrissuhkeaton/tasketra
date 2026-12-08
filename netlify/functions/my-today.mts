@@ -3,8 +3,8 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
-import { getAccessMode, getOwnerResolution } from "../lib/flags.ts";
-import { projectAccessCondition } from "../lib/ownership.ts";
+import { getOwnerResolution } from "../lib/flags.ts";
+import { getVisibility, projectAccessCondition } from "../lib/ownership.ts";
 
 // Read-only. The one call the Today screen needs: the open tasks across every
 // project the signed-in user can see (owned, or an active member of -- the
@@ -40,7 +40,7 @@ export default withSentry(async (req: Request) => {
   // R6: the shared access fragment (ownership.ts) — one SQL shape for
   // "projects this user can see", parameterised by the access_mode flag
   // read once for this request. A fresh fragment per embedding.
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
 
   const [openTasks, recentlyDone] = await Promise.all([

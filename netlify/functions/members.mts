@@ -10,6 +10,7 @@ import { getSiteUrl } from "../lib/env.ts";
 import { MEMBER_LIMIT_PER_PROJECT } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
+import { asRole, parseRoleChoice, refuseInvite, rolesAreOn, rolesYouCanGive, type Role } from "../lib/roles.ts";
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
@@ -31,6 +32,18 @@ export default withSentry(async (req: Request) => {
       WHERE pm.project_id = ${projectId}
       ORDER BY pm.invited_at ASC
     `;
+    if (await rolesAreOn()) {
+      // Five roles: each person's role on this project, and a guest's end date.
+      const roles = await database.sql`SELECT id, access_role, access_expires_at FROM project_members WHERE project_id = ${projectId}`;
+      const byId = new Map(roles.map((r: any) => [r.id, r]));
+      for (const m of members as any[]) {
+        const r: any = byId.get(m.id);
+        m.access_role = r?.access_role ?? "project_manager";
+        m.access_expires_at = r?.access_expires_at ?? null;
+      }
+      // What the viewer may do here: the roles they can give (none: view only).
+      return json({ owner, members, rolesOn: true, rolesYouCanGive: await rolesYouCanGive(userId, projectId) });
+    }
     return json({ owner, members });
   }
 
@@ -39,6 +52,26 @@ export default withSentry(async (req: Request) => {
     const id = body?.id;
     const projectId = body?.projectId;
     if (!id || !projectId) return json({ error: "id and projectId required" }, { status: 400 });
+    if (("accessRole" in body || "accessExpiresAt" in body) && (await rolesAreOn())) {
+      // Five roles: change someone's role on this project, or a guest's end date.
+      const [row] = await database.sql`SELECT id, invited_email, access_role FROM project_members WHERE id = ${id} AND project_id = ${projectId}`;
+      if (!row) return json({ error: "Not found" }, { status: 404 });
+      const current: Role = row.access_role === null ? "project_manager" : asRole(row.access_role);
+      const choice = parseRoleChoice({ accessRole: body.accessRole ?? current, accessExpiresAt: body.accessExpiresAt });
+      if ("error" in choice) return json({ error: choice.error }, { status: 400 });
+      const refused = await refuseInvite(userId, projectId, choice.role, current);
+      if (refused) return refused;
+      const [member] = await database.sql`
+        UPDATE project_members SET access_role = ${choice.role}, access_expires_at = ${choice.expiresAt}
+        WHERE id = ${id} AND project_id = ${projectId}
+        RETURNING id, invited_email AS email, status, invited_at, joined_at, is_ccb_reviewer, access_role, access_expires_at
+      `;
+      await logActivity(database, {
+        projectId, entityType: "member", entityId: id, entityTitle: member.email, action: "updated",
+        summary: `${member.email} is now ${choice.role.replace("_", " ")}`,
+      });
+      return json({ member });
+    }
     if (typeof body?.isCcbReviewer !== "boolean") return json({ error: "isCcbReviewer (boolean) is required" }, { status: 400 });
     if (!(await isProjectManager(userId, projectId))) return json({ error: "Not authorized" }, { status: 403 });
 
@@ -63,7 +96,19 @@ export default withSentry(async (req: Request) => {
     if (!projectId || !email) return json({ error: "projectId and email are required." }, { status: 400 });
     const unverified = await requireVerifiedEmail(database, userId);
     if (unverified) return unverified;
-    if (!(await isProjectOwner(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    // Five roles (decision 3): with roles on, Admins and the project's
+    // Project managers invite, with a role; today only the creator invites.
+    const rolesOn = await rolesAreOn();
+    let choice: { role: Role; expiresAt: Date | null } | null = null;
+    if (rolesOn) {
+      const parsed = parseRoleChoice(body);
+      if ("error" in parsed) return json({ error: parsed.error }, { status: 400 });
+      choice = parsed;
+      const [already] = await database.sql`SELECT access_role FROM project_members WHERE project_id = ${projectId} AND invited_email = ${email}`;
+      const current: Role | null = already ? (already.access_role === null ? "project_manager" : asRole(already.access_role)) : null;
+      const refused = await refuseInvite(userId, projectId, choice.role, current);
+      if (refused) return refused;
+    } else if (!(await isProjectOwner(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const [project] = await database.sql`SELECT name, owner_id FROM projects WHERE id = ${projectId}`;
     if (project?.owner_id) {
@@ -104,6 +149,12 @@ export default withSentry(async (req: Request) => {
             status = CASE WHEN project_members.status = 'active' THEN project_members.status ELSE EXCLUDED.status END
           RETURNING id, invited_email AS email, status, invited_at, joined_at
         `)[0];
+
+    if (choice) {
+      await database.sql`UPDATE project_members SET access_role = ${choice.role}, access_expires_at = ${choice.expiresAt} WHERE id = ${member.id}`;
+      member.access_role = choice.role;
+      member.access_expires_at = choice.expiresAt;
+    }
 
     await logActivity(database, {
       projectId, entityType: "member", entityId: member.id, entityTitle: email, action: "created",

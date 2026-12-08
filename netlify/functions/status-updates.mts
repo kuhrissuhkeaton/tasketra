@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess, isProjectManager } from "../lib/ownership.ts";
+import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
@@ -38,6 +39,7 @@ export default withSentry(async (req: Request) => {
       return json({ error: "projectId and body are required." }, { status: 400 });
     }
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
     // Correction paths wave 1 (H2): the post records its author, so the
     // check-in can later be corrected by the person who wrote it (or the
@@ -76,6 +78,7 @@ export default withSentry(async (req: Request) => {
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, "edit_plan"); if (refused) return refused; }
     const isAuthor = existing.author_user_id !== null && existing.author_user_id === userId;
     if (!isAuthor && !(await isProjectManager(userId, existing.project_id))) {
       return json({ error: "Only the person who posted this check-in, or the project owner, can change it." }, { status: 403 });

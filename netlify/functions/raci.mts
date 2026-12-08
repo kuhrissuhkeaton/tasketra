@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
+import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
@@ -41,6 +42,7 @@ export default withSentry(async (req: Request) => {
     const role = body.role ?? null;
     if (role !== null && !isRaciRole(role)) return json({ error: "Invalid role." }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
     // The row and the person must both belong to this project (and be live).
     const { rows, people } = await loadRaci(database, projectId);
@@ -108,6 +110,7 @@ export default withSentry(async (req: Request) => {
     const { projectId, taskId } = body ?? {};
     if (!projectId || !taskId) return json({ error: "projectId and taskId are required." }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
     const [task] = await database.sql`SELECT id FROM tasks WHERE id = ${taskId} AND project_id = ${projectId} AND deleted_at IS NULL`;
     if (!task) return json({ error: "That task is not in this project." }, { status: 400 });
     await database.sql`
@@ -123,6 +126,7 @@ export default withSentry(async (req: Request) => {
     const taskId = url.searchParams.get("taskId");
     if (!projectId || !taskId) return json({ error: "projectId and taskId are required." }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
     await database.sql`DELETE FROM raci_assignments WHERE task_id = ${taskId} AND project_id = ${projectId}`;
     await database.sql`DELETE FROM raci_task_rows WHERE task_id = ${taskId} AND project_id = ${projectId}`;
     return json({ ok: true });

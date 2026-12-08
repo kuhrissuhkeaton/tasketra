@@ -1,6 +1,6 @@
 // People (mockup A2): your team, its roles in plain words, invites, and
 // matching typed task owners to real people. Pure helpers, tested alone.
-import type { PeoplePayload } from "../lib/api";
+import type { AccessRole, PeoplePayload } from "../lib/api";
 import { fmtDay } from "../lib/format";
 
 export type Member = PeoplePayload["members"][number];
@@ -13,6 +13,26 @@ export const ROLES: { key: RoleKey; label: string; can: string }[] = [
   { key: "admin", label: "Admin", can: "Invites and removes people, changes roles, renames the team, and matches task owners to people." },
   { key: "member", label: "Member", can: "Works in the team's projects. Cannot manage people or team settings." },
 ];
+
+/** Five roles (mockup A2), used once the roles switch is on. Kept in step
+ *  with the server's table in netlify/lib/roles.ts. */
+export const FIVE_ROLES: { key: AccessRole; label: string; can: string }[] = [
+  { key: "admin", label: "Admin", can: "Manages people, roles and team settings. Can do everything in every project." },
+  { key: "project_manager", label: "Project manager", can: "Creates and runs projects. Invites team members, stakeholders and guests to their projects. Cannot change team settings." },
+  { key: "team_member", label: "Team member", can: "Updates their own tasks, raises risks and issues, and sees the projects they belong to." },
+  { key: "stakeholder", label: "Stakeholder", can: "Sees the projects they belong to, and approves decisions and changes." },
+  { key: "guest", label: "Guest", can: "Sees only the projects shared with them. Access to each project ends after 30 days unless someone sets another date." },
+];
+
+export function fiveRoleLabel(key: AccessRole): string {
+  return FIVE_ROLES.find((r) => r.key === key)!.label;
+}
+
+/** With roles on: the team's starter first, then by role, then by name. */
+export function sortByFiveRoles(members: Member[]): Member[] {
+  const rank = (m: Member) => (m.isCreator ? -1 : FIVE_ROLES.findIndex((r) => r.key === (m.accessRole ?? "project_manager")));
+  return [...members].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
 
 export function roleOf(m: Pick<Member, "isCreator" | "role">): RoleKey {
   return m.isCreator ? "owner" : m.role;

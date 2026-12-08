@@ -44,6 +44,7 @@ describe("R6 guardrail: the workspace allowlist fence", () => {
   const ALLOWLIST: Record<string, string> = {
     "netlify/lib/rows.ts": "the typed layer: workspace row types + prose (R1/R6)",
     "netlify/lib/ownership.ts": "the V2 access layer: helpers + the shared aggregation fragment",
+    "netlify/lib/roles.ts": "five roles (Dec 2026): reads a member's role to answer what they can do in a project; part of the access layer",
     "netlify/lib/workspaces.ts": "the workspace domain: invites, membership lifecycle, People payloads",
     "netlify/lib/ownerMapping.ts": "the §1.5 owner mapping: classifier, confirm/undo, the R1 automation",
     "netlify/lib/accountRemoval.ts": "account removal: the workspaces.created_by duty + SR-5.2's three cases",

@@ -1,7 +1,7 @@
 import { db } from "./db.ts";
 import type { DatabaseConnection } from "@netlify/database";
 import type { ExistenceRow } from "./rows.ts";
-import { getAccessMode, type AccessMode } from "./flags.ts";
+import { getAccessMode, getRolesMode, type AccessMode, type RolesMode } from "./flags.ts";
 
 /**
  * The legacy access rule (Step 1's V1): the project's owner, or an active
@@ -48,6 +48,19 @@ export async function hasProjectAccessV2(userId: string, projectId: string): Pro
  * `legacy` this is exactly the pre-R6 behaviour.
  */
 export async function hasProjectAccess(userId: string, projectId: string): Promise<boolean> {
+  // Five roles (Dec 2026): with roles_mode 'on', the role rules decide, and
+  // they can only narrow today's answer (netlify/lib/roles.ts, rule 1).
+  // Loaded on demand so the 'off' path is exactly today's code.
+  if ((await getRolesMode(db())) === "on") {
+    const { projectRole } = await import("./roles.ts");
+    return (await projectRole(db(), userId, projectId)) !== null;
+  }
+  return hasProjectAccessToday(userId, projectId);
+}
+
+/** Today's access rule (the access_mode dispatcher), with no roles applied.
+ *  The roles layer starts from this so it can never widen it. */
+export async function hasProjectAccessToday(userId: string, projectId: string): Promise<boolean> {
   const mode = await getAccessMode(db());
   return mode === "v2" ? hasProjectAccessV2(userId, projectId) : hasProjectAccessLegacy(userId, projectId);
 }
@@ -93,6 +106,17 @@ export async function isWorkspaceAdmin(database: DatabaseConnection, userId: str
  * zero-diff while the flag is at legacy.
  */
 export async function isProjectManager(userId: string, projectId: string): Promise<boolean> {
+  // Five roles: with roles_mode 'on', project settings belong to a workspace
+  // Admin, the creator, or a Project manager on this one project (rule 5).
+  if ((await getRolesMode(db())) === "on") {
+    const { canManageProject } = await import("./roles.ts");
+    return canManageProject(db(), userId, projectId);
+  }
+  return isProjectManagerToday(userId, projectId);
+}
+
+/** Today's project-settings rule, with no roles applied. */
+export async function isProjectManagerToday(userId: string, projectId: string): Promise<boolean> {
   if (await isProjectOwner(userId, projectId)) return true;
   const database = db();
   if ((await getAccessMode(database)) !== "v2") return false;
@@ -111,7 +135,34 @@ export async function isProjectManager(userId: string, projectId: string): Promi
  * Callers build a FRESH fragment per embedding (fragments are single-use
  * query chunks): read the mode once per request, then call this per query.
  */
-export function projectAccessCondition(database: DatabaseConnection, mode: AccessMode, userId: string) {
+/** Both switches, read once per request, for projectAccessCondition. */
+export type Visibility = { access: AccessMode; roles: RolesMode };
+
+export async function getVisibility(database: DatabaseConnection): Promise<Visibility> {
+  return { access: await getAccessMode(database), roles: await getRolesMode(database) };
+}
+
+export function projectAccessCondition(database: DatabaseConnection, visibility: AccessMode | Visibility, userId: string) {
+  const { access: mode, roles } = typeof visibility === "string" ? { access: visibility, roles: "off" as RolesMode } : visibility;
+  if (roles === "on") {
+    // Five roles: the same answer as roles.ts projectRole() !== null, in SQL.
+    // A guest past their end date drops out; in the workspace, only Admins
+    // and Project managers see every project (empty role: Admin stays Admin,
+    // Member is a Project manager).
+    const memberRow = database.sql`
+      EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${userId} AND pm.status = 'active'
+                AND (pm.access_expires_at IS NULL OR pm.access_expires_at > now()))
+    `;
+    if (mode === "v2") {
+      return database.sql`
+        (p.owner_id = ${userId}
+          OR ${memberRow}
+          OR EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = p.workspace_id AND wm.user_id = ${userId} AND wm.status = 'active' AND wm.deleted_at IS NULL
+                       AND COALESCE(wm.access_role, CASE WHEN wm.role = 'admin' THEN 'admin' ELSE 'project_manager' END) IN ('admin', 'project_manager')))
+      `;
+    }
+    return database.sql`(p.owner_id = ${userId} OR ${memberRow})`;
+  }
   if (mode === "v2") {
     return database.sql`
       (p.owner_id = ${userId}

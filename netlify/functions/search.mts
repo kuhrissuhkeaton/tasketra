@@ -3,8 +3,7 @@ import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
 import { withSentry } from "../lib/sentry.ts";
-import { getAccessMode } from "../lib/flags.ts";
-import { projectAccessCondition } from "../lib/ownership.ts";
+import { getVisibility, projectAccessCondition } from "../lib/ownership.ts";
 
 // Global search (v159, F-18). Read-only: one call that matches a query
 // against the names/titles of everything the signed-in user can see --
@@ -34,7 +33,7 @@ export default withSentry(async (req: Request) => {
   // R6: the shared access fragment (ownership.ts) — one SQL shape for
   // "projects this user can see", parameterised by the access_mode flag
   // read once for this request. A fresh fragment per embedding.
-  const accessMode = await getAccessMode(database);
+  const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
   const [projectRows, taskRows, decisionRows, riskRows] = await Promise.all([
     database.sql`

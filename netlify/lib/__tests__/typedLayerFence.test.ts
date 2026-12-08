@@ -10,8 +10,8 @@ import { readFileSync } from "node:fs";
 // takes DatabaseConnection handles for the shared access fragment and
 // the workspace-role reads, so the generics count below follows the
 // module — three ExistenceRow access checks plus the role read.)
-const FENCED = ["ownership.ts", "adminGate.ts", "apiTokens.ts", "billing.ts"];
-const WITH_HANDLE = ["adminGate.ts", "apiTokens.ts", "billing.ts"];
+const FENCED = ["ownership.ts", "adminGate.ts", "apiTokens.ts", "billing.ts", "roles.ts"];
+const WITH_HANDLE = ["adminGate.ts", "apiTokens.ts", "billing.ts", "roles.ts"];
 
 function source(name: string): string {
   return readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
