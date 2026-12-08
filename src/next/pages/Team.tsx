@@ -66,7 +66,8 @@ export default function Team() {
       toast.show({
         title: role === before.role ? `${m.email}'s access date changed` : `${m.email} is now ${fiveRoleLabel(role)} here`,
         detail: role === "guest" && before.role !== "guest" ? "Their access ends in 30 days. You can change the date." : undefined,
-        undo: async () => {
+        // Someone added before roles had no chosen role to go back to, so no Undo there.
+        undo: m.access_role_set === false ? undefined : async () => {
           try { await api.setMemberAccess(id, m.id, before.role, before.role === "guest" ? before.expiresAt : null); } finally { await reload(); }
         },
       });
@@ -118,7 +119,9 @@ export default function Team() {
                 const role = m.access_role ?? "project_manager";
                 const ended = hasEnded(m);
                 const access = accessWords(m);
-                const canChange = rolesOn && canManage && canGive.includes(role);
+                // Added before roles: full rights as today until someone gives them a role.
+                const notChosen = m.access_role_set === false;
+                const canChange = rolesOn && canManage && (canGive.includes(role) || notChosen);
                 const selectId = `nx-team-role-${m.id}`;
                 return (
                   <li key={m.id} className="nx-row nx-person">
@@ -126,13 +129,14 @@ export default function Team() {
                     <div className="nx-row-main">
                       <div className="nx-row-title nx-person-name">{m.email}{me(m) && <span className="nx-muted"> (you)</span>}</div>
                       <div className="nx-row-sub nx-wrap">
-                        {[memberSub(m), access].filter(Boolean).join(" · ")}
+                        {[memberSub(m), access, rolesOn && notChosen ? "Added before roles. Choose a role when you are ready" : null].filter(Boolean).join(" · ")}
                       </div>
                     </div>
                     {canChange ? (
                       <>
                         <label htmlFor={selectId} className="nx-sr-only">Role for {m.email} on this project</label>
                         <select id={selectId} className="nx-input nx-input-sm nx-role-select" value={role} onChange={(e) => changeAccess(m, e.target.value as AccessRole)}>
+                          {!canGive.includes(role) && <option value={role} disabled>{fiveRoleLabel(role)} (from before roles)</option>}
                           {FIVE_ROLES.filter((r) => canGive.includes(r.key)).map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
                         </select>
                       </>

@@ -39,6 +39,7 @@ export default withSentry(async (req: Request) => {
       for (const m of members as any[]) {
         const r: any = byId.get(m.id);
         m.access_role = r?.access_role ?? "project_manager";
+        m.access_role_set = r?.access_role != null; // false: added before roles, not chosen yet
         m.access_expires_at = r?.access_expires_at ?? null;
       }
       // What the viewer may do here: the roles they can give (none: view only).
@@ -56,8 +57,11 @@ export default withSentry(async (req: Request) => {
       // Five roles: change someone's role on this project, or a guest's end date.
       const [row] = await database.sql`SELECT id, invited_email, access_role FROM project_members WHERE id = ${id} AND project_id = ${projectId}`;
       if (!row) return json({ error: "Not found" }, { status: 404 });
-      const current: Role = row.access_role === null ? "project_manager" : asRole(row.access_role);
-      const choice = parseRoleChoice({ accessRole: body.accessRole ?? current, accessExpiresAt: body.accessExpiresAt });
+      // A row from before roles (no role chosen yet) keeps today's full rights
+      // until someone who can invite here gives it a role, so null counts as
+      // "not chosen", not as a Project manager the inviter could not change.
+      const current: Role | null = row.access_role === null ? null : asRole(row.access_role);
+      const choice = parseRoleChoice({ accessRole: body.accessRole ?? current ?? "project_manager", accessExpiresAt: body.accessExpiresAt });
       if ("error" in choice) return json({ error: choice.error }, { status: 400 });
       const refused = await refuseInvite(userId, projectId, choice.role, current);
       if (refused) return refused;
@@ -105,7 +109,7 @@ export default withSentry(async (req: Request) => {
       if ("error" in parsed) return json({ error: parsed.error }, { status: 400 });
       choice = parsed;
       const [already] = await database.sql`SELECT access_role FROM project_members WHERE project_id = ${projectId} AND invited_email = ${email}`;
-      const current: Role | null = already ? (already.access_role === null ? "project_manager" : asRole(already.access_role)) : null;
+      const current: Role | null = already?.access_role ? asRole(already.access_role) : null;
       const refused = await refuseInvite(userId, projectId, choice.role, current);
       if (refused) return refused;
     } else if (!(await isProjectOwner(userId, projectId))) return json({ error: "Not found" }, { status: 404 });

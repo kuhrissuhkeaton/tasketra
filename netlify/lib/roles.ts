@@ -271,7 +271,8 @@ export function parseRoleChoice(body: { accessRole?: unknown; accessExpiresAt?: 
 /**
  * Decision 3: Admins invite anyone anywhere; a Project manager invites to
  * projects they created or were made Project manager on, as Team member,
- * Stakeholder or Guest only. `current` is the person's role there now, if
+ * Stakeholder or Guest only. `current` is the person's chosen role there now
+ * (null for someone new, or added before roles and not given one yet), if
  * they are already on the project (a Project manager cannot change an
  * Admin's or another Project manager's role either).
  */

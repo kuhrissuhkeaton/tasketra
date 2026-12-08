@@ -114,6 +114,20 @@ describe("Team page", () => {
     expect(mocks.setMemberAccess).toHaveBeenLastCalledWith("p1", "a", "team_member", null);
   });
 
+  it("someone added before roles can be given a role, and says so", async () => {
+    mocks.listMembers.mockResolvedValue({ ...on(), members: [member({ id: "z", email: "before@example.com", access_role: "project_manager", access_expires_at: null, access_role_set: false })] });
+    await render();
+    const select = q<HTMLSelectElement>("#nx-team-role-z");
+    expect(select.value).toBe("project_manager");
+    expect([...select.options].map((o) => [o.textContent, o.disabled])).toEqual([
+      ["Project manager (from before roles)", true], ["Team member", false], ["Stakeholder", false], ["Guest", false],
+    ]);
+    expect(text()).toContain("Added before roles. Choose a role when you are ready");
+    await choose(select, "team_member");
+    expect(mocks.setMemberAccess).toHaveBeenCalledWith("p1", "z", "team_member", null);
+    expect(button("Undo")).toBeUndefined();
+  });
+
   it("making someone a Guest says their access ends in 30 days", async () => {
     await render();
     await choose(q<HTMLSelectElement>("#nx-team-role-b"), "guest");

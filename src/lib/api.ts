@@ -281,6 +281,8 @@ export type ProjectMember = {
   /** Five roles: present only while the roles switch is on. */
   access_role?: AccessRole;
   access_expires_at?: string | null;
+  /** False for someone added before roles, whose role is not chosen yet. */
+  access_role_set?: boolean;
 };
 
 // R6 workspace surface types (mirror netlify/functions/workspace.mts).

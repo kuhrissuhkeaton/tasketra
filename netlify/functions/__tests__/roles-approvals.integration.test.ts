@@ -166,6 +166,24 @@ describe("five roles: approvals and invitations", () => {
       expect(refused).toEqual({ status: 403, body: { error: INVITE_LIMIT_REFUSAL } });
     });
 
+    it("Someone added before roles keeps full rights until the creator gives them a role", async () => {
+      const w = await world();
+      const old = await createTestUser("before@example.com");
+      const [row] = await db().sql`
+        INSERT INTO project_members (project_id, user_id, invited_email, status, joined_at)
+        VALUES (${w.project.id}, ${old.id}, ${old.email}, 'active', now()) RETURNING id
+      `;
+      const list = await call(membersHandler, w.creator, "GET", `/members?projectId=${w.project.id}`);
+      const shown = list.body.members.find((m: any) => m.id === row.id);
+      expect(shown).toMatchObject({ access_role: "project_manager", access_role_set: false });
+      // A Team member cannot set it; the creator can.
+      expect((await call(membersHandler, w.team, "PATCH", "/members", { id: row.id, projectId: w.project.id, accessRole: "stakeholder" })).status).toBe(403);
+      const set = await call(membersHandler, w.creator, "PATCH", "/members", { id: row.id, projectId: w.project.id, accessRole: "team_member" });
+      expect(set.status).toBe(200);
+      const again = await call(membersHandler, w.creator, "GET", `/members?projectId=${w.project.id}`);
+      expect(again.body.members.find((m: any) => m.id === row.id)).toMatchObject({ access_role: "team_member", access_role_set: true });
+    });
+
     it("The member list says which roles the viewer can give here", async () => {
       const w = await world();
       const give = async (u: U) => (await call(membersHandler, u, "GET", `/members?projectId=${w.project.id}`)).body.rolesYouCanGive;
