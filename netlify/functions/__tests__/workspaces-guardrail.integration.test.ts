@@ -53,6 +53,7 @@ describe("R6 guardrail: the workspace allowlist fence", () => {
     "netlify/functions/auth-register.mts": "signup provisioning: workspace + creator membership in the signup statement",
     "netlify/functions/projects.mts": "project creation stamps the creator's workspace_id (the provisioning invariant)",
     "netlify/functions/tasks.mts": "the task owner picker: imports the layer's picker-owner validation + display-name helper; names no workspace table in its own SQL",
+    "netlify/functions/programs.mts": "Programs (redesign, R28): imports the layer's listMyWorkspaces + role helper for its scope; names no workspace table in its own SQL",
     "src/components/DeleteAccountCard.tsx": "SR-5.2 copy: the package-mandated deletion text mentions workspaces in prose; the component reads no workspace table",
   };
 

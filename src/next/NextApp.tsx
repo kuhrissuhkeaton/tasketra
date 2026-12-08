@@ -23,6 +23,7 @@ import Meetings from "./pages/Meetings";
 import Settings from "./pages/Settings";
 import Help from "./pages/Help";
 import Me from "./pages/Me";
+import Programs from "./pages/Programs";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
 import "./next.css";
@@ -77,6 +78,8 @@ function Pages() {
         <Route path="budget" element={<ProjectPicker title="Budget" area="budget" />} />
         <Route path="risks" element={<ProjectPicker title="Risks and decisions" area="risks" />} />
         <Route path="meetings" element={<ProjectPicker title="Meetings" area="meetings" />} />
+        <Route path="programs" element={<Programs />} />
+        <Route path="programs/:programId" element={<Programs />} />
         <Route path="timeline" element={<TimelinePicker />} />
         {ALL_NAV.filter((n) => n.path && !n.ready).map((n) => (
           <Route key={n.path} path={`${n.path}/*`} element={<Coming />} />

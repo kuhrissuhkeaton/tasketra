@@ -18,7 +18,7 @@ export const MAIN_NAV: NavItem[] = [
 ];
 
 export const MORE_NAV: NavItem[] = [
-  { label: "Programs", path: "programs", icon: "programs", ready: false },
+  { label: "Programs", path: "programs", icon: "programs", ready: true },
   { label: "Meetings", path: "meetings", icon: "meetings", ready: true },
   { label: "Workload", path: "workload", icon: "workload", ready: true },
   { label: "Budget", path: "budget", icon: "budget", ready: true },

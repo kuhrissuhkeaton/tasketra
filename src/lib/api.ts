@@ -1384,6 +1384,23 @@ export type WorkloadData = {
   timeOff?: TimeOff[];
 };
 
+/** Redesign (Programs, mockup R28; draft): a named group of projects shared
+ *  with a whole workspace. `projects` holds only the ones the viewer can open. */
+export type Program = {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  name: string;
+  description: string | null;
+  leadUserId: string | null;
+  leadName: string | null;
+  /** Workspace Admins create, rename and fill programs. */
+  canManage: boolean;
+  projects: { id: string; name: string; stage: ProjectStage | null; closedAt: string | null }[];
+};
+export type ProgramsData = { programs: Program[]; teams: { id: string; name: string; canManage: boolean }[] };
+export type ProgramPatch = { name?: string; description?: string | null; leadUserId?: string | null; addProjectIds?: string[]; removeProjectIds?: string[]; restore?: boolean };
+
 export type NotificationItem = {
   id: string;
   type: "decision_response" | "feedback_update" | "feedback_inbox" | "project_activity";
@@ -2209,6 +2226,13 @@ export const api = {
   /** Read-only: global search across projects, tasks, decisions and risks (v159). */
   search: (q: string) => request<SearchResults>(`/search?q=${encodeURIComponent(q)}`),
   getWorkload: () => request<WorkloadData>("/workload"),
+
+  listPrograms: () => request<ProgramsData>("/programs"),
+  createProgram: (workspaceId: string, name: string, description?: string | null, leadUserId?: string | null) =>
+    request<{ program: Program }>("/programs", { method: "POST", body: JSON.stringify({ workspaceId, name, description, leadUserId }) }),
+  updateProgram: (id: string, patch: ProgramPatch) =>
+    request<{ program: Program }>(`/programs?id=${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteProgram: (id: string) => request<{ ok: true }>(`/programs?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   getPortfolio: (projectId?: string, stage?: ProjectStage) => {
     const qs = new URLSearchParams();

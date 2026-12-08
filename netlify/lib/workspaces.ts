@@ -55,6 +55,23 @@ export function workspaceDisplayName(ws: { name: string | null; creator_display_
   return `${displayNameOf({ display_name: ws.creator_display_name, email: ws.creator_email })}'s team`;
 }
 
+/** The workspaces a person is an active member of, with their role and
+ *  the name every surface shows. Programs (redesign, mockup R28) reads
+ *  its workspace scope from here so its own SQL names no workspace table. */
+export async function listMyWorkspaces(database: any, userId: string): Promise<{ id: string; name: string; role: "admin" | "member" }[]> {
+  const rows = await database.sql`
+    SELECT w.id, w.name, wm.role, u.display_name AS creator_display_name, u.email AS creator_email
+    FROM workspace_members wm
+    JOIN workspaces w ON w.id = wm.workspace_id
+    JOIN users u ON u.id = w.created_by
+    WHERE wm.user_id = ${userId} AND wm.status = 'active' AND wm.deleted_at IS NULL
+    ORDER BY w.created_at
+  `;
+  return (rows as any[])
+    .filter((r) => r.role === "admin" || r.role === "member")
+    .map((r) => ({ id: r.id, name: workspaceDisplayName(r), role: r.role }));
+}
+
 /** Seats the cap counts: active members + live (unexpired) invitations.
  *  Pending invites count toward the cap so it cannot be outrun by
  *  invitations (§2.9). Removed rows never count. */
