@@ -4,7 +4,7 @@ import { createTestUser, createTestProject, createTestDocument, asUser } from ".
 import {
   canCreateProject,
   getUserPlan,
-  FREE_PROJECT_LIMIT,
+  START_TRIAL_TO_CREATE_MESSAGE,
   canUploadBytes,
   storageUsedBytes,
   storageCapBytes,
@@ -73,36 +73,22 @@ describe("billing plan limits", () => {
   });
 
   describe("canCreateProject", () => {
-    it(`allows a free-tier user up to exactly ${FREE_PROJECT_LIMIT} active projects, blocks the next`, async () => {
-      const user = await createTestUser("freelimit@example.com");
-      const database = db();
-      for (let i = 0; i < FREE_PROJECT_LIMIT; i++) {
-        expect(await canCreateProject(database, user.id)).toBe(true);
-        await createTestProject(user.id, `Project ${i}`);
-      }
-      expect(await canCreateProject(database, user.id)).toBe(false);
+    it("an account with no trial or plan cannot create a project (no free tier since the Dec 6-7 offer)", async () => {
+      const user = await createTestUser("notrial@example.com");
+      expect(await canCreateProject(db(), user.id)).toBe(false);
     });
 
-    it("does not count soft-deleted projects against the free limit", async () => {
-      const user = await createTestUser("deletedslot@example.com");
-      const database = db();
-      for (let i = 0; i < FREE_PROJECT_LIMIT; i++) {
-        await createTestProject(user.id, `Project ${i}`);
-      }
-      expect(await canCreateProject(database, user.id)).toBe(false);
-
-      // Soft-delete one -- a slot should free up.
-      const [{ id: firstProjectId }] = await database.sql<{ id: string }>`
-        SELECT id FROM projects WHERE owner_id = ${user.id} LIMIT 1
-      `;
-      await database.sql`UPDATE projects SET archived = true, deleted_at = now() WHERE id = ${firstProjectId}`;
-      expect(await canCreateProject(database, user.id)).toBe(true);
+    it("a trialing account creates projects freely", async () => {
+      const user = await createTestUser("trialing@example.com");
+      await giveActiveSubscription(user.id, "trialing");
+      for (let i = 0; i < 5; i++) await createTestProject(user.id, `Project ${i}`);
+      expect(await canCreateProject(db(), user.id)).toBe(true);
     });
 
     it("is unlimited for a founding member", async () => {
       const user = await createTestUser("foundingunlimited@example.com", { foundingMember: true });
       const database = db();
-      for (let i = 0; i < FREE_PROJECT_LIMIT + 3; i++) {
+      for (let i = 0; i < 6; i++) {
         await createTestProject(user.id, `Project ${i}`);
       }
       expect(await canCreateProject(database, user.id)).toBe(true);
@@ -112,7 +98,7 @@ describe("billing plan limits", () => {
       const user = await createTestUser("paidunlimited@example.com");
       await giveActiveSubscription(user.id, "active");
       const database = db();
-      for (let i = 0; i < FREE_PROJECT_LIMIT + 3; i++) {
+      for (let i = 0; i < 6; i++) {
         await createTestProject(user.id, `Project ${i}`);
       }
       expect(await canCreateProject(database, user.id)).toBe(true);
@@ -125,38 +111,29 @@ describe("billing plan limits", () => {
       expect(await canCreateProject(database, user.id)).toBe(false);
     });
 
-    it("counts each user's projects independently -- one user's projects don't count against another's limit", async () => {
-      const userA = await createTestUser("independent-a@example.com");
-      const userB = await createTestUser("independent-b@example.com");
-      const database = db();
-      for (let i = 0; i < FREE_PROJECT_LIMIT; i++) {
-        await createTestProject(userA.id, `A Project ${i}`);
-      }
-      expect(await canCreateProject(database, userA.id)).toBe(false);
-      expect(await canCreateProject(database, userB.id)).toBe(true);
+    it("depends only on the account's own plan, not on anyone else's", async () => {
+      const paid = await createTestUser("independent-a@example.com");
+      const fresh = await createTestUser("independent-b@example.com");
+      await giveActiveSubscription(paid.id, "active");
+      expect(await canCreateProject(db(), paid.id)).toBe(true);
+      expect(await canCreateProject(db(), fresh.id)).toBe(false);
     });
   });
 
   describe("POST /api/projects (handler level)", () => {
-    it("returns 402 with upgradeRequired when a free user hits the cap", async () => {
+    it("returns 402 with upgradeRequired and a plain next step for an account with no trial", async () => {
       const user = await createTestUser("handler-cap@example.com");
-      for (let i = 0; i < FREE_PROJECT_LIMIT; i++) {
-        const res = await projectsHandler(
-          asUser(user, { method: "POST", url: "https://tasketra.com/api/projects", body: { name: `Project ${i}` } })
-        );
-        expect(res.status).toBe(201);
-      }
       const blocked = await projectsHandler(
-        asUser(user, { method: "POST", url: "https://tasketra.com/api/projects", body: { name: "One too many" } })
+        asUser(user, { method: "POST", url: "https://tasketra.com/api/projects", body: { name: "My own project" } })
       );
       expect(blocked.status).toBe(402);
-      const body = await jsonBody<{ upgradeRequired: boolean }>(blocked);
-      expect(body.upgradeRequired).toBe(true);
+      const body = await jsonBody<{ upgradeRequired: boolean; error: string }>(blocked);
+      expect(body).toEqual({ error: START_TRIAL_TO_CREATE_MESSAGE, upgradeRequired: true });
     });
 
     it("never blocks a founding member from creating projects through the real endpoint", async () => {
       const user = await createTestUser("handler-founding@example.com", { foundingMember: true });
-      for (let i = 0; i < FREE_PROJECT_LIMIT + 2; i++) {
+      for (let i = 0; i < 5; i++) {
         const res = await projectsHandler(
           asUser(user, { method: "POST", url: "https://tasketra.com/api/projects", body: { name: `Project ${i}` } })
         );

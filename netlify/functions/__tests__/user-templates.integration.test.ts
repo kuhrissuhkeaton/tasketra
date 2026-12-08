@@ -1,3 +1,5 @@
+// Owners here are founding members: since the Dec 6-7 offer only an account
+// with a plan (founding, trial or paid) creates projects.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
 import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
@@ -12,7 +14,7 @@ const list = async (u: any) => (await jsonBody<any>(await userTemplates(asUser(u
 const del = (u: any, id: string) => userTemplates(asUser(u, { method: "DELETE", url: `${U}?id=${encodeURIComponent(id)}` }));
 
 async function seedProject(email: string) {
-  const owner = await createTestUser(email);
+  const owner = await createTestUser(email, { foundingMember: true });
   const project = await createTestProject(owner.id, "Office move");
   const sql = db().sql;
   const [phase] = await sql`INSERT INTO roadmap_items (project_id, type, title, start_date, end_date) VALUES (${project.id}, 'phase', 'Pack', '2026-05-01', '2026-05-15') RETURNING id`;
@@ -72,7 +74,7 @@ describe("custom templates", () => {
   it("is private: another person cannot list, use or delete it", async () => {
     const { owner, project } = await seedProject("ut-private@example.com");
     const { template } = await jsonBody<any>(await post(owner, { projectId: project.id, name: "Mine" }));
-    const other = await createTestUser("ut-other@example.com");
+    const other = await createTestUser("ut-other@example.com", { foundingMember: true });
     expect(await list(other)).toEqual([]);
     expect((await del(other, template.id)).status).toBe(404);
     const otherProject = await createTestProject(other.id, "Theirs");

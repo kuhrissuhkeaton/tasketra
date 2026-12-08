@@ -1,3 +1,5 @@
+// Owners here are founding members: since the Dec 6-7 offer only an account
+// with a plan (founding, trial or paid) creates projects.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
 import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
@@ -40,7 +42,7 @@ describe("example-data -- clear example data (v161)", () => {
   });
 
   it("reports the full seed on a freshly seeded project", async () => {
-    const owner = await createTestUser("ex-owner@example.com");
+    const owner = await createTestUser("ex-owner@example.com", { foundingMember: true });
     const projectId = await createSeededProject(owner);
 
     const res = await handler(asUser(owner, { method: "GET", url: `${URL}?projectId=${projectId}` }));
@@ -51,7 +53,7 @@ describe("example-data -- clear example data (v161)", () => {
   });
 
   it("reports nothing on a project that never had example data", async () => {
-    const owner = await createTestUser("ex-plain@example.com");
+    const owner = await createTestUser("ex-plain@example.com", { foundingMember: true });
     const project = await createTestProject(owner.id);
 
     const res = await handler(asUser(owner, { method: "GET", url: `${URL}?projectId=${project.id}` }));
@@ -62,7 +64,7 @@ describe("example-data -- clear example data (v161)", () => {
   });
 
   it("hides the project from users without access", async () => {
-    const owner = await createTestUser("ex-hidden-owner@example.com");
+    const owner = await createTestUser("ex-hidden-owner@example.com", { foundingMember: true });
     const stranger = await createTestUser("ex-stranger@example.com");
     const projectId = await createSeededProject(owner);
 
@@ -71,7 +73,7 @@ describe("example-data -- clear example data (v161)", () => {
   });
 
   it("only the owner can clear", async () => {
-    const owner = await createTestUser("ex-guard-owner@example.com");
+    const owner = await createTestUser("ex-guard-owner@example.com", { foundingMember: true });
     const stranger = await createTestUser("ex-guard-stranger@example.com");
     const projectId = await createSeededProject(owner);
 
@@ -84,7 +86,7 @@ describe("example-data -- clear example data (v161)", () => {
   });
 
   it("clears the seed as soft deletes and leaves the project otherwise intact", async () => {
-    const owner = await createTestUser("ex-clear@example.com");
+    const owner = await createTestUser("ex-clear@example.com", { foundingMember: true });
     const projectId = await createSeededProject(owner);
     const database = db();
 
@@ -119,7 +121,7 @@ describe("example-data -- clear example data (v161)", () => {
   });
 
   it("a renamed example item is the user's now and survives the clear", async () => {
-    const owner = await createTestUser("ex-rename@example.com");
+    const owner = await createTestUser("ex-rename@example.com", { foundingMember: true });
     const projectId = await createSeededProject(owner);
     const database = db();
     await database.sql`
@@ -138,7 +140,7 @@ describe("example-data -- clear example data (v161)", () => {
   });
 
   it("matches only inside the creation window", async () => {
-    const owner = await createTestUser("ex-window@example.com");
+    const owner = await createTestUser("ex-window@example.com", { foundingMember: true });
     const project = await createTestProject(owner.id);
     const database = db();
     const [row] = await database.sql<{ created_at: string }>`

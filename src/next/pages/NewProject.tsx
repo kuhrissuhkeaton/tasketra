@@ -27,6 +27,9 @@ export default function NewProject() {
 
   const selected = options.find((o) => o.id === selectedId) ?? options[0];
   const paused = user?.plan === "paused";
+  // No free tier (Dec 6-7 offer): an account with no trial or plan starts the
+  // trial to create its own projects; invited projects keep working.
+  const needsTrial = user?.plan === "free";
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -56,7 +59,15 @@ export default function NewProject() {
         <p className="nx-card nx-card-pad" role="status">Your account is paused, so new projects cannot be added until you subscribe.</p>
       )}
 
-      {!paused && (
+      {needsTrial && (
+        <section className="nx-card nx-card-pad" role="status" aria-labelledby="nx-needs-trial">
+          <h2 className="nx-card-head-title" id="nx-needs-trial">Start your free trial to create projects</h2>
+          <p style={{ margin: "6px 0 16px" }}>14 days free, then $29 a month or $290 a year. You can keep working in the projects you were invited to.</p>
+          <a className="nx-btn nx-btn-primary" href="/app/billing">Start your 14-day free trial</a>
+        </section>
+      )}
+
+      {!paused && !needsTrial && (
         <div className="nx-split">
           <fieldset className="nx-choices">
             <legend className="nx-sr-only">Starting point</legend>

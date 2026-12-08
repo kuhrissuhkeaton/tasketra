@@ -8,13 +8,15 @@ import { track } from "../lib/analytics";
 
 // v175: the one invitation this page makes, held in a single constant so
 // the wording can change in exactly one place. Variant A, picked from the
-// decision-link spec. The destination is a free account (never a plan
-// pitch); the src marker rides along so a signup that began on a decision
-// page is attributable in the signup events (see Login.tsx).
+// decision-link spec. v238: there is no free tier for new accounts since the
+// Dec 6-7 alignment, so the small line states the one offer (the same words
+// Login.tsx uses) instead of promising free projects. The src marker rides
+// along so a signup that began on a decision page is attributable in the
+// signup events (see Login.tsx).
 const DECISION_LINK_CTA = {
   headline: "Decisions like this one are kept on record with Tasketra.",
-  smallLine: "Free for up to 3 projects. No card to start.",
-  button: "Start free",
+  smallLine: "14 days free, then $29 a month or $290 a year. A card is needed to start the trial.",
+  button: "Start your free trial",
   href: "/login?mode=register&src=decision-link",
 } as const;
 

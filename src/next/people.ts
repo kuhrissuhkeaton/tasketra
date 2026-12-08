@@ -20,8 +20,8 @@ export const FIVE_ROLES: { key: AccessRole; label: string; can: string }[] = [
   { key: "admin", label: "Admin", can: "Manages people, roles and team settings. Can do everything in every project." },
   { key: "project_manager", label: "Project manager", can: "Creates and runs projects. Invites team members, stakeholders and guests to their projects. Cannot change team settings." },
   { key: "team_member", label: "Team member", can: "Updates their own tasks, raises risks and issues, and sees the projects they belong to." },
-  { key: "stakeholder", label: "Stakeholder", can: "Sees the projects they belong to, and approves decisions and changes." },
-  { key: "guest", label: "Guest", can: "Sees only the projects shared with them. Access to each project ends after 30 days unless someone sets another date." },
+  { key: "stakeholder", label: "Stakeholder", can: "Sees the projects they belong to, and approves decisions and changes. Free: does not use a member spot." },
+  { key: "guest", label: "Guest", can: "Sees only the projects shared with them. Access to each project ends after 30 days unless someone sets another date. Free: does not use a member spot." },
 ];
 
 export function fiveRoleLabel(key: AccessRole): string {

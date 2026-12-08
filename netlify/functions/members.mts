@@ -7,10 +7,34 @@ import { logActivity } from "../lib/activity.ts";
 import { sendEmail } from "../lib/notify.ts";
 import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { getSiteUrl } from "../lib/env.ts";
-import { MEMBER_LIMIT_PER_PROJECT } from "../lib/billing.ts";
+import { FREE_VIEWER_LIMIT, MEMBER_LIMIT_PER_PROJECT } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
 import { asRole, parseRoleChoice, refuseInvite, rolesAreOn, rolesYouCanGive, type Role } from "../lib/roles.ts";
+
+const isFreeRole = (r: string | null) => r === "stakeholder" || r === "guest";
+
+/**
+ * Room on this project for one more person in this role (null when there
+ * is). Five roles, Karissa's Dec 8 decision: with roles on, Stakeholders and
+ * Guests are free and do not use one of the 25 member spots; they have their
+ * own ceiling. With roles off (role null here), everyone counts, as before.
+ * The person's own row never counts against them (re-invites, role changes).
+ */
+async function projectRoomFor(database: any, projectId: string, role: string | null, email: string): Promise<string | null> {
+  const rolesOn = role !== null;
+  const free = rolesOn && isFreeRole(role);
+  const [{ count }] = await database.sql`
+    SELECT count(*)::int AS count FROM project_members
+    WHERE project_id = ${projectId} AND invited_email != ${email}
+      AND (${!rolesOn} OR (COALESCE(access_role, '') IN ('stakeholder', 'guest')) = ${free})
+  `;
+  if (free) return count >= FREE_VIEWER_LIMIT ? `This project can have up to ${FREE_VIEWER_LIMIT} stakeholders and guests. Contact us if you need more.` : null;
+  if (count < MEMBER_LIMIT_PER_PROJECT) return null;
+  return rolesOn
+    ? `This project is at the ${MEMBER_LIMIT_PER_PROJECT}-member limit. Stakeholders and guests do not count. Contact us for larger teams.`
+    : `This project is at the ${MEMBER_LIMIT_PER_PROJECT}-member limit. Contact us for larger teams.`;
+}
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
@@ -65,6 +89,10 @@ export default withSentry(async (req: Request) => {
       if ("error" in choice) return json({ error: choice.error }, { status: 400 });
       const refused = await refuseInvite(userId, projectId, choice.role, current);
       if (refused) return refused;
+      if (isFreeRole(current ?? "project_manager") !== isFreeRole(choice.role)) {
+        const noRoom = await projectRoomFor(database, projectId, choice.role, row.invited_email);
+        if (noRoom) return json({ error: noRoom }, { status: 402 });
+      }
       const [member] = await database.sql`
         UPDATE project_members SET access_role = ${choice.role}, access_expires_at = ${choice.expiresAt}
         WHERE id = ${id} AND project_id = ${projectId}
@@ -126,15 +154,8 @@ export default withSentry(async (req: Request) => {
     // protects against the "one flat-rate account, hundreds of active
     // members" cost scenario. Doesn't count against an email already on the
     // project (re-inviting/updating an existing row shouldn't be blocked).
-    const [{ count: memberCount }] = await database.sql`
-      SELECT count(*)::int AS count FROM project_members WHERE project_id = ${projectId} AND invited_email != ${email}
-    `;
-    if (memberCount >= MEMBER_LIMIT_PER_PROJECT) {
-      return json(
-        { error: `This project is at the ${MEMBER_LIMIT_PER_PROJECT}-member limit. Contact us for larger teams.` },
-        { status: 402 }
-      );
-    }
+    const noRoom = await projectRoomFor(database, projectId, rolesOn ? choice!.role : null, email);
+    if (noRoom) return json({ error: noRoom }, { status: 402 });
 
     const [existingUser] = await database.sql`SELECT id FROM users WHERE email = ${email}`;
 

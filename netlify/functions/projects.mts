@@ -2,7 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { json } from "../lib/http.ts";
-import { canCreateProject, FREE_PROJECT_LIMIT, canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
+import { canCreateProject, canWrite, READ_ONLY_PAUSED_MESSAGE, START_TRIAL_TO_CREATE_MESSAGE } from "../lib/billing.ts";
 import { seedExampleData } from "../lib/exampleData.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { isProjectSize, isProjectApproach } from "../lib/projectSetup.ts";
@@ -67,7 +67,7 @@ export default withSentry(async (req: Request) => {
     if (unverified) return unverified;
     if (!(await canCreateProject(database, userId))) {
       return json(
-        { error: `Free plan is limited to ${FREE_PROJECT_LIMIT} active projects. Upgrade to create more.`, upgradeRequired: true },
+        { error: START_TRIAL_TO_CREATE_MESSAGE, upgradeRequired: true },
         { status: 402 }
       );
     }

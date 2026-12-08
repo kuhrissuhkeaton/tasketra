@@ -142,10 +142,12 @@ describe("the public decision page (v175)", () => {
     // Condition 2: the form says who will see the responder's name and choice.
     expect(text).toContain("your name and choice will be visible to anyone with this link once the owner confirms the decision");
     expect(text).not.toContain("Your response is recorded for the project team. The owner confirms the final decision.");
-    // The single CTA, free-tier only, carrying the source marker.
+    // The single CTA: the trial offer (no free tier since v238), carrying the source marker.
     expect(text).toContain("Decisions like this one are kept on record with Tasketra.");
-    expect(text).toContain("Free for up to 3 projects. No card to start.");
-    const cta = [...host.querySelectorAll("a")].find((a) => a.textContent === "Start free");
+    expect(text).toContain("14 days free, then $29 a month or $290 a year. A card is needed to start the trial.");
+    expect(text).not.toContain("Free for up to 3 projects");
+    expect(text).not.toContain("No card to start");
+    const cta = [...host.querySelectorAll("a")].find((a) => a.textContent === "Start your free trial");
     expect(cta).toBeTruthy();
     expect(cta!.getAttribute("href")).toBe("/login?mode=register&src=decision-link");
     // The decision title stays out of the browser tab (useDocumentTitle
@@ -195,7 +197,7 @@ describe("the public decision page (v175)", () => {
     await settle(() => (host.textContent || "").includes("not valid"));
 
     expect(host.textContent).toContain("This decision link is not valid.");
-    expect(host.textContent).not.toContain("Start free");
+    expect(host.textContent).not.toContain("Start your free trial");
     expect(errors).toEqual([]);
   });
 

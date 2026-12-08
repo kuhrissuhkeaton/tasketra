@@ -42,7 +42,7 @@ export type ExistenceRow = {
   "?column?": number;
 };
 
-/** billing.canCreateProject: SELECT count(*)::int AS count FROM projects */
+/** A project count row (billing.canCreateProject used it until the Dec 6-7 offer retired the free tier). */
 export type ProjectCountRow = {
   count: number;
 };

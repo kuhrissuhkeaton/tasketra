@@ -119,7 +119,12 @@ export default function People() {
 
   return (
     <>
-      <Head title={team} lede={`${data.workspace.seatsUsed} of ${data.workspace.cap} member spots used. Each role is described below in plain words.`} />
+      <Head
+        title={team}
+        lede={rolesOn
+          ? `${data.workspace.seatsUsed} of ${data.workspace.cap} member spots used. Stakeholders and guests are free and do not use a spot${data.freeUsed ? ` (${data.freeUsed} on the team)` : ""}. Each role is described below in plain words.`
+          : `${data.workspace.seatsUsed} of ${data.workspace.cap} member spots used. Each role is described below in plain words.`}
+      />
       {adminTeams.length > 1 && (
         <div className="nx-field nx-people-switch">
           <label htmlFor="nx-team" className="nx-field-label">Team</label>

@@ -17,7 +17,8 @@ import { brandedEmailHtml } from "./emailTemplate.ts";
 import { getSiteUrl } from "./env.ts";
 import { logActivity } from "./activity.ts";
 import { getWorkspaceRole } from "./ownership.ts";
-import { MEMBER_LIMIT_PER_WORKSPACE } from "./billing.ts";
+import { FREE_VIEWER_LIMIT, MEMBER_LIMIT_PER_WORKSPACE } from "./billing.ts";
+import { getRolesMode } from "./flags.ts";
 import { fmtDay } from "./format.ts";
 
 export const INVITE_EXPIRY_DAYS = 7;
@@ -75,13 +76,31 @@ export async function listMyWorkspaces(database: any, userId: string): Promise<{
 /** Seats the cap counts: active members + live (unexpired) invitations.
  *  Pending invites count toward the cap so it cannot be outrun by
  *  invitations (§2.9). Removed rows never count. */
-export async function countWorkspaceSeats(database: any, workspaceId: string): Promise<number> {
+export async function countWorkspaceSeats(database: any, workspaceId: string, kind: "member" | "free" = "member"): Promise<number> {
+  // Five roles: with roles on, Stakeholders and Guests are free and counted
+  // apart ("free"); everyone else, including rows with no role chosen yet,
+  // uses a member spot. With roles off, everyone is a member, as before.
+  const rolesOn = (await getRolesMode(database)) === "on";
+  if (!rolesOn && kind === "free") return 0;
   const [{ count }] = await database.sql`
     SELECT count(*)::int AS count FROM workspace_members
     WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL
       AND (status = 'active' OR (status = 'invited' AND invited_at > now() - (${INVITE_EXPIRY_DAYS} || ' days')::interval))
+      AND (${!rolesOn} OR (COALESCE(access_role, '') IN ('stakeholder', 'guest')) = ${kind === "free"})
   `;
   return count;
+}
+
+export const FREE_VIEWER_LIMIT_MESSAGE =
+  `Your team can have up to ${FREE_VIEWER_LIMIT} stakeholders and guests. Contact us if you need more.`;
+
+/** Room for one more person in this role? Null when there is; a plain refusal when not. */
+export async function workspaceRoomFor(database: any, workspaceId: string, role: string | null | undefined): Promise<string | null> {
+  const free = (await getRolesMode(database)) === "on" && (role === "stakeholder" || role === "guest");
+  if (free) return (await countWorkspaceSeats(database, workspaceId, "free")) >= FREE_VIEWER_LIMIT ? FREE_VIEWER_LIMIT_MESSAGE : null;
+  return (await countWorkspaceSeats(database, workspaceId)) >= MEMBER_LIMIT_PER_WORKSPACE
+    ? `Your workspace is at its ${MEMBER_LIMIT_PER_WORKSPACE}-member limit. Remove someone, or contact us for larger teams.`
+    : null;
 }
 
 /** Expiry is lazy (no sweeper in R6, stated plainly in the package):
@@ -189,14 +208,8 @@ export async function createWorkspaceInvite(
   `;
   if (pending) return { ok: false, status: 400, error: `${email} already has a pending invitation. Resend it from People instead.` };
 
-  const seats = await countWorkspaceSeats(database, params.workspaceId);
-  if (seats >= MEMBER_LIMIT_PER_WORKSPACE) {
-    return {
-      ok: false,
-      status: 402,
-      error: `Your workspace is at its ${MEMBER_LIMIT_PER_WORKSPACE}-member limit. Remove someone, or contact us for larger teams.`,
-    };
-  }
+  const noRoom = await workspaceRoomFor(database, params.workspaceId, params.accessRole);
+  if (noRoom) return { ok: false, status: 402, error: noRoom };
 
   const rawToken = crypto.randomBytes(32).toString("base64url");
   const [row] = await database.sql`

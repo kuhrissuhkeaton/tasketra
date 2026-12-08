@@ -1,5 +1,5 @@
 import type { DatabaseConnection } from "@netlify/database";
-import type { ProjectCountRow, StorageTotalRow, SubscriptionStatusRow, UserFoundingMemberRow } from "./rows.ts";
+import type { StorageTotalRow, SubscriptionStatusRow, UserFoundingMemberRow } from "./rows.ts";
 
 // Central plan/limit logic. A user is on the paid plan if they're a founding
 // member (free forever, first 100 signups) OR have a subscription row in
@@ -9,21 +9,28 @@ import type { ProjectCountRow, StorageTotalRow, SubscriptionStatusRow, UserFound
 // different state from free (see planForSubscription).
 //
 // Limits:
-//  - Project count: free tier capped at FREE_PROJECT_LIMIT; paid/founding
-//    is unlimited.
+//  - Project count: paid/founding is unlimited. Since the Dec 6-7 offer
+//    (v218-v223) there is no free tier: every account from before it is a
+//    founding member, so an account with no subscription is a new one that
+//    has not started its trial. It works in projects it is invited to (as
+//    its role allows) and starts the trial to create its own.
 //  - Members per project: a single universal cap (MEMBER_LIMIT_PER_PROJECT)
 //    applies regardless of plan -- this is the self-serve ceiling that
 //    protects against the "200 people on one flat-rate account" runaway-cost
 //    scenario. Teams that need more talk to us; there's no code path to
 //    self-serve past it.
 
-export const FREE_PROJECT_LIMIT = 3;
 export const MEMBER_LIMIT_PER_PROJECT = 25;
 // R6 (§4.7): the cap's unit moves to the workspace — copy and enforcement
 // move together in this release. The level stays 25; the legacy
 // per-project cap above stays exactly as it is for the legacy
 // per-project invite path, which survives Step 1.
 export const MEMBER_LIMIT_PER_WORKSPACE = 25;
+// Five roles (Karissa, Dec 8, 2026): Stakeholders and Guests are free. They
+// see only the projects they are added to and do not use a member spot. A
+// generous ceiling of their own still guards against runaway cost, on each
+// project and on each team.
+export const FREE_VIEWER_LIMIT = 100;
 
 // "past_due" = a renewal payment failed. Pro access continues for a grace
 // period while Stripe retries the card and the customer is asked to fix it;
@@ -76,6 +83,10 @@ export function isPaidPlan(plan: PlanStatus): boolean {
 export const READ_ONLY_PAUSED_MESSAGE =
   "This workspace is read-only because the trial ended without a subscription. Subscribe to keep editing.";
 
+/** The refusal when an account with no trial or plan tries to create a project. */
+export const START_TRIAL_TO_CREATE_MESSAGE =
+  "Start your 14-day free trial to create your own projects. You can keep working in the projects you were invited to.";
+
 /** v219 write gate: everyone can write except a paused (read-only) user.
  *  Reads never call this -- a paused workspace stays fully viewable and
  *  exportable; only creates/edits/deletes are refused. */
@@ -88,16 +99,14 @@ export async function canCreateProject(database: DatabaseConnection, userId: str
   // A paused user can't create at all -- they must not fall through to the
   // free-tier limit below as if they were a fresh free user.
   if (plan === "paused") return false;
-  if (isPaidPlan(plan)) return true;
-  const [{ count }] = await database.sql<ProjectCountRow>`
-    SELECT count(*)::int AS count FROM projects WHERE owner_id = ${userId} AND deleted_at IS NULL AND closed_at IS NULL
-  `;
-  return count < FREE_PROJECT_LIMIT;
+  // No free tier (Dec 6-7 offer): a "free" account here is a new one that
+  // has not started its 14-day trial.
+  return isPaidPlan(plan);
 }
 
 // Aggregate document storage, scoped to the project *owner's* account (the
 // paying party) rather than per-project or per-uploader -- consistent with
-// how FREE_PROJECT_LIMIT and MEMBER_LIMIT_PER_PROJECT work. A team member
+// how MEMBER_LIMIT_PER_PROJECT works. A team member
 // uploading into someone else's project draws against that owner's cap.
 //
 // Deliberately generous relative to competitors (Trello: 10MB/attachment on

@@ -138,6 +138,16 @@ describe("Pick a starting point", () => {
     expect(text()).toContain("OPENED");
   });
 
+  it("asks an account with no trial to start one, instead of a form it cannot use", async () => {
+    currentUser = { ...currentUser, plan: "free" };
+    mocks.listUserTemplates.mockResolvedValue({ templates: [] });
+    await render(<Route path="/next/projects/new" element={<NewProject />} />, "/next/projects/new");
+    expect(text()).toContain("Start your free trial to create projects");
+    expect(text()).toContain("You can keep working in the projects you were invited to.");
+    expect(container.querySelector('a[href="/app/billing"]')?.textContent).toBe("Start your 14-day free trial");
+    expect(container.querySelector("#nx-project-name")).toBeNull();
+  });
+
   it("creates a blank project without a template", async () => {
     mocks.listUserTemplates.mockResolvedValue({ templates: [] });
     await render(<Route path="/next/projects/new" element={<NewProject />} />, "/next/projects/new");

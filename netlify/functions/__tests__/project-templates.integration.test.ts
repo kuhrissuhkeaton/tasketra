@@ -1,3 +1,5 @@
+// Owners here are founding members: since the Dec 6-7 offer only an account
+// with a plan (founding, trial or paid) creates projects.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
 import { createTestUser, asUser, jsonBody } from "./fixtures.ts";
@@ -22,7 +24,7 @@ describe("creating a project from a template", () => {
 
   for (const t of PROJECT_TEMPLATES) {
     it(`seeds the ${t.id} skeleton`, async () => {
-      const owner = await createTestUser(`tpl-${t.id}@example.com`);
+      const owner = await createTestUser(`tpl-${t.id}@example.com`, { foundingMember: true });
       const res = await create(owner, { name: "From template", template: t.id });
       expect(res.status).toBe(201);
       const body = await jsonBody<{ project: any; templateApplied: boolean }>(res);
@@ -51,7 +53,7 @@ describe("creating a project from a template", () => {
 
   it("links each task to the phase its template assigns", async () => {
     const t = PROJECT_TEMPLATES[0];
-    const owner = await createTestUser("tpl-link@example.com");
+    const owner = await createTestUser("tpl-link@example.com", { foundingMember: true });
     const { project } = await jsonBody<{ project: any }>(await create(owner, { name: "Linked", template: t.id }));
     const rows = await db().sql`
       SELECT tk.title, r.title AS phase FROM tasks tk JOIN roadmap_items r ON r.id = tk.roadmap_item_id WHERE tk.project_id = ${project.id}
@@ -62,7 +64,7 @@ describe("creating a project from a template", () => {
 
   it("dates phases and tasks from today", async () => {
     const t = PROJECT_TEMPLATES[1];
-    const owner = await createTestUser("tpl-dates@example.com");
+    const owner = await createTestUser("tpl-dates@example.com", { foundingMember: true });
     const { project } = await jsonBody<{ project: any }>(await create(owner, { name: "Dates", template: t.id }));
     const planned = planPhases(t);
     const addDays = (n: number) => {
@@ -78,7 +80,7 @@ describe("creating a project from a template", () => {
   });
 
   it("fills in the stakeholder contact fields as placeholders", async () => {
-    const owner = await createTestUser("tpl-stake@example.com");
+    const owner = await createTestUser("tpl-stake@example.com", { foundingMember: true });
     const { project } = await jsonBody<{ project: any }>(await create(owner, { name: "Stakes", template: "software-launch" }));
     const rows = await db().sql`SELECT name, power_level, interest_level, notes, email FROM stakeholders WHERE project_id = ${project.id}`;
     expect(rows.length).toBeGreaterThan(0);
@@ -86,13 +88,13 @@ describe("creating a project from a template", () => {
   });
 
   it("rejects an unknown template and creates nothing", async () => {
-    const owner = await createTestUser("tpl-bad@example.com");
+    const owner = await createTestUser("tpl-bad@example.com", { foundingMember: true });
     expect((await create(owner, { name: "X", template: "spaceship" })).status).toBe(400);
     expect(await db().sql`SELECT id FROM projects WHERE owner_id = ${owner.id}`).toHaveLength(0);
   });
 
   it("lets a template win over example data instead of doubling up", async () => {
-    const owner = await createTestUser("tpl-both@example.com");
+    const owner = await createTestUser("tpl-both@example.com", { foundingMember: true });
     const t = PROJECT_TEMPLATES[2];
     const { project } = await jsonBody<{ project: any }>(await create(owner, { name: "Both", template: t.id, seedExample: true }));
     const tasks = await db().sql`SELECT id FROM tasks WHERE project_id = ${project.id}`;
@@ -100,14 +102,14 @@ describe("creating a project from a template", () => {
   });
 
   it("is unchanged when no template is sent", async () => {
-    const owner = await createTestUser("tpl-none@example.com");
+    const owner = await createTestUser("tpl-none@example.com", { foundingMember: true });
     const body = await jsonBody<any>(await create(owner, { name: "Blank" }));
     expect(body.templateApplied).toBeUndefined();
     expect(await db().sql`SELECT id FROM tasks WHERE project_id = ${body.project.id}`).toHaveLength(0);
   });
 
   it("only seeds the new project, not the owner's other projects", async () => {
-    const owner = await createTestUser("tpl-iso@example.com");
+    const owner = await createTestUser("tpl-iso@example.com", { foundingMember: true });
     const other = await jsonBody<any>(await create(owner, { name: "Other" }));
     await create(owner, { name: "Templated", template: "construction" });
     expect(await db().sql`SELECT id FROM tasks WHERE project_id = ${other.project.id}`).toHaveLength(0);

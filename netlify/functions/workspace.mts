@@ -4,6 +4,7 @@ import { getUserIdFromRequest, verifyPassword } from "../lib/auth.ts";
 import { hasProjectAccess, getWorkspaceRole } from "../lib/ownership.ts";
 import { isRole, rolesAreOn, type Role } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
+import { FREE_VIEWER_LIMIT } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
 import { checkRateLimit } from "../lib/rate-limit.ts";
@@ -23,6 +24,8 @@ import {
   workspaceDisplayName,
   acceptWorkspaceInvite,
   logWorkspaceEvent,
+  workspaceRoomFor,
+  countWorkspaceSeats,
 } from "../lib/workspaces.ts";
 import { classifyWorkspaceOwnerStrings, confirmMapping, listMappingDecisions, undoMapping } from "../lib/ownerMapping.ts";
 
@@ -147,6 +150,9 @@ export default withSentry(async (req: Request): Promise<Response> => {
         ...payload,
         mappingPending,
         rolesOn: true,
+        // Stakeholders and Guests are free: counted apart from member spots.
+        freeUsed: await countWorkspaceSeats(database, workspaceId, "free"),
+        freeCap: FREE_VIEWER_LIMIT,
         members: payload.members.map((m: any) => ({ ...m, accessRole: roleOf.get(m.rowId) ?? "project_manager" })),
         invited: payload.invited.map((i: any) => ({ ...i, accessRole: roleOf.get(i.rowId) ?? "team_member" })),
       });
@@ -261,6 +267,14 @@ export default withSentry(async (req: Request): Promise<Response> => {
         }
       }
       if (rolesOn) {
+        // Moving between free (Stakeholder, Guest) and member roles needs
+        // room in the group they are moving into.
+        const target = role === "member" ? "project_manager" : role;
+        const isFree = (r: string | null) => r === "stakeholder" || r === "guest";
+        if (isFree(row.access_role) !== isFree(target)) {
+          const noRoom = await workspaceRoomFor(database, workspaceId, target);
+          if (noRoom) return json({ error: noRoom }, { status: 402 });
+        }
         // The old column stays in step (admin only for Admins), so every
         // existing Admin check and the last-Admin guard keep working.
         const accessRole = role === "member" ? "project_manager" : role;

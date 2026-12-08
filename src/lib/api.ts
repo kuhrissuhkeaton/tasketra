@@ -347,6 +347,9 @@ export type PeoplePayload = {
   mappingPending?: number;
   /** True while the five-roles switch is on. */
   rolesOn?: boolean;
+  /** With roles on: Stakeholders and Guests, who are free and use no member spot. */
+  freeUsed?: number;
+  freeCap?: number;
 };
 
 export type AccessRole = "admin" | "project_manager" | "team_member" | "stakeholder" | "guest";

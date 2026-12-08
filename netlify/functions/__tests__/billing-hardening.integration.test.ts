@@ -200,13 +200,12 @@ describe("billing hardening", () => {
   });
 
   describe("limits and billing status", () => {
-    it("closed projects don't count toward the free project limit", async () => {
+    it("an account with no trial cannot create projects, however few it has (no free tier)", async () => {
       const user = await createTestUser("closed@example.com");
+      expect(await canCreateProject(db(), user.id)).toBe(false);
       for (let i = 0; i < 3; i++) {
         await db().sql`INSERT INTO projects (name, owner_id, closed_at) VALUES (${"P" + i}, ${user.id}, now())`;
       }
-      expect(await canCreateProject(db(), user.id)).toBe(true);
-      for (let i = 0; i < 3; i++) await db().sql`INSERT INTO projects (name, owner_id) VALUES (${"Open" + i}, ${user.id})`;
       expect(await canCreateProject(db(), user.id)).toBe(false);
     });
 
