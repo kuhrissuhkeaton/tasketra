@@ -20,7 +20,17 @@ const TASK_FIELDS = [
   { key: "due_date", label: "due" },
   { key: "description", label: "description" },
   { key: "priority", label: "priority" },
+  { key: "effort_hours", label: "effort", format: (v: any) => (v === null || v === undefined ? "not set" : `${Number(v)}h`) },
 ];
+
+/** Effort in hours: null clears it; otherwise a number from 0 to 1000 (the column's CHECK). */
+function effortError(v: unknown): string | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) {
+    return "effortHours must be a number of hours from 0 to 1000, or null.";
+  }
+  return null;
+}
 
 // A task's optional phase must be a live roadmap item of type 'phase' in the
 // same project. Returns an error message, or null when the link is valid.
@@ -66,7 +76,7 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const tasks = await database.sql`
-      SELECT id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at,
+      SELECT id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, effort_hours::float8 AS effort_hours, created_at, updated_at,
         (SELECT count(*)::int FROM task_task_links WHERE task_id = tasks.id) AS depends_on_count,
         (SELECT count(*)::int FROM task_task_links WHERE depends_on_task_id = tasks.id) AS blocks_count
       FROM tasks WHERE project_id = ${projectId} AND deleted_at IS NULL
@@ -90,6 +100,9 @@ export default withSentry(async (req: Request) => {
     if (body?.priority && !VALID_PRIORITIES.includes(body.priority)) {
       return json({ error: "Invalid priority." }, { status: 400 });
     }
+    const effortHours = body?.effortHours ?? null;
+    const postEffortError = effortError(effortHours);
+    if (postEffortError) return json({ error: postEffortError }, { status: 400 });
 
     const parentTaskId = body?.parentTaskId || null;
     if (parentTaskId) {
@@ -129,9 +142,9 @@ export default withSentry(async (req: Request) => {
     }
 
     const [task] = await database.sql`
-      INSERT INTO tasks (project_id, title, description, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, status, priority)
-      VALUES (${projectId}, ${title}, ${body?.description || null}, ${ownerName}, ${ownerUserId}, ${body?.startDate || null}, ${body?.dueDate || null}, ${stakeholderId}, ${parentTaskId}, ${phaseId}, ${status}, ${body?.priority || null})
-      RETURNING id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at
+      INSERT INTO tasks (project_id, title, description, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, status, priority, effort_hours)
+      VALUES (${projectId}, ${title}, ${body?.description || null}, ${ownerName}, ${ownerUserId}, ${body?.startDate || null}, ${body?.dueDate || null}, ${stakeholderId}, ${parentTaskId}, ${phaseId}, ${status}, ${body?.priority || null}, ${effortHours})
+      RETURNING id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, effort_hours::float8 AS effort_hours, created_at, updated_at
     `;
     await logActivity(database, { projectId, entityType: "task", entityId: task.id, entityTitle: task.title, action: "created" });
     return json({ task }, { status: 201 });
@@ -185,6 +198,14 @@ export default withSentry(async (req: Request) => {
     if (hasPriority && nextPriority && !VALID_PRIORITIES.includes(nextPriority)) {
       return json({ error: "Invalid priority." }, { status: 400 });
     }
+
+    // effortHours (redesign) is set-or-clear like priority: a number of
+    // hours sets it, an explicit null clears it ("not estimated"), and
+    // leaving the key out changes nothing. 0 is a real estimate, not a clear.
+    const hasEffort = "effortHours" in body;
+    const nextEffort: number | null = hasEffort ? (body.effortHours ?? null) : null;
+    const patchEffortError = hasEffort ? effortError(nextEffort) : null;
+    if (patchEffortError) return json({ error: patchEffortError }, { status: 400 });
 
     // Wave 2 (M5): start_date, due_date, owner_name, description and
     // parent_task_id join phase/stakeholder/priority in the set-or-clear
@@ -283,9 +304,10 @@ export default withSentry(async (req: Request) => {
         roadmap_item_id = CASE WHEN ${hasPhase} THEN ${nextPhaseId}::uuid ELSE roadmap_item_id END,
         stakeholder_id = CASE WHEN ${hasStakeholder} THEN ${nextStakeholderId}::uuid ELSE stakeholder_id END,
         priority = CASE WHEN ${hasPriority} THEN ${nextPriority}::text ELSE priority END,
+        effort_hours = CASE WHEN ${hasEffort} THEN ${nextEffort}::numeric ELSE effort_hours END,
         updated_at = now()
       WHERE id = ${id}
-      RETURNING id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, created_at, updated_at
+      RETURNING id, title, description, status, owner_name, owner_user_id, start_date, due_date, stakeholder_id, parent_task_id, roadmap_item_id, priority, effort_hours::float8 AS effort_hours, created_at, updated_at
     `;
 
     const summary = diffSummary(existing, {
@@ -295,6 +317,7 @@ export default withSentry(async (req: Request) => {
       due_date: hasDueDate ? nextDueDate : undefined,
       description: hasDescription ? nextDescription : undefined,
       priority: hasPriority ? nextPriority : undefined,
+      effort_hours: hasEffort ? nextEffort : undefined,
     }, TASK_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "task", entityId: id, entityTitle: task.title, action: "updated", summary });
 

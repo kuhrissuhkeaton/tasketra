@@ -49,7 +49,8 @@ export default withSentry(async (req: Request) => {
              to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
              to_char(t.start_date, 'YYYY-MM-DD') AS start_date,
              t.project_id,
-             p.name AS project_name, p.stage AS project_stage
+             p.name AS project_name, p.stage AS project_stage,
+             t.effort_hours::float8 AS effort_hours
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
       WHERE t.deleted_at IS NULL
@@ -98,6 +99,9 @@ export default withSentry(async (req: Request) => {
       project_id: t.project_id,
       project_name: t.project_name,
       project_stage: t.project_stage,
+      // Hours of work, when someone estimated it (redesign-04). My work
+      // spreads it across the week the same way Workload does.
+      effort_hours: t.effort_hours === null || t.effort_hours === undefined ? null : Number(t.effort_hours),
     })),
     recentlyDone: (recentlyDone as any[]).map((t) => ({ id: t.id, updated_at: t.updated_at })),
     truncated: (openTasks as any[]).length >= OPEN_LIMIT,

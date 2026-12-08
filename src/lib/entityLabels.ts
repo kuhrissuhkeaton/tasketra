@@ -28,6 +28,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   charter: "Charter",
   status_update: "Check-in",
   cost_entry: "Logged cost",
+  budget_line: "Budget line",
 };
 
 /** Label for an entity type. Unknown types are humanized (underscores to

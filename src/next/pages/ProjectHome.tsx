@@ -1,0 +1,226 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api, type PortfolioProjectSummary, type Project, type StageData, type Task, type TodayData } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
+import { useDocumentTitle } from "../../lib/documentTitle";
+import { GUIDE_STAGES } from "../../lib/hubGuide";
+import { computeNextStep, type NextStep } from "../../lib/nextStep";
+import { fmtDay, todayKeyInZone } from "../../lib/format";
+import { NEXT_BASE } from "../nav";
+import { CHECK_STATE_LABEL, RAIL_STATE_LABEL, STAGE_LABEL, healthWords, nextStage, projectHref, stageRail, taskHref } from "../project";
+import { dueState } from "../today";
+import { ProjectTabs } from "../ProjectTabs";
+import { LoadError, Loading } from "../states";
+
+type Loaded = {
+  project: Project;
+  stage: StageData;
+  today: TodayData;
+  tasks: Task[];
+  summary: PortfolioProjectSummary | null;
+};
+
+/**
+ * Project home, guided path (mockup Option A): the five stages, what this
+ * stage should produce, the one next step, a coach tip and what is due
+ * this week.
+ */
+export default function ProjectHome() {
+  const { id = "" } = useParams();
+  const { user } = useAuth();
+  const [data, setData] = useState<Loaded | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  useDocumentTitle(data?.project.name ?? "Project");
+
+  async function load() {
+    setFailed(false);
+    try {
+      const [{ project }, stage, today, { tasks }, portfolio] = await Promise.all([
+        api.getProject(id),
+        api.getStage(id),
+        api.getToday(id),
+        api.listTasks(id),
+        api.getPortfolio(id).catch(() => null),
+      ]);
+      setData({ project, stage, today, tasks, summary: portfolio?.projects.find((p) => p.id === id) ?? null });
+    } catch {
+      setFailed(true);
+    }
+  }
+  useEffect(() => { setData(null); load(); }, [id]);
+
+  async function moveTo(next: NonNullable<ReturnType<typeof nextStage>>) {
+    setMoving(true);
+    setMoveError(null);
+    try {
+      await api.updateProject(id, { stage: next });
+      await load();
+    } catch {
+      setMoveError("We could not move the project. Nothing changed. Try again in a moment.");
+    } finally {
+      setMoving(false);
+    }
+  }
+
+  if (failed) return <LoadError what="this project" onRetry={load} />;
+  if (!data) return <Loading label="Loading the project" />;
+
+  const { project, stage, today, tasks, summary } = data;
+  const current = project.stage ?? stage.stage;
+  const closed = !!project.closed_at;
+  const health = closed ? null : healthWords(summary?.health);
+  const guide = GUIDE_STAGES.find((g) => g.id === current);
+  const step = nextStepFor(today);
+  const following = nextStage(current);
+  const paused = user?.plan === "paused";
+  const allDone = stage.checklist.total > 0 && stage.checklist.done === stage.checklist.total;
+
+  return (
+    <>
+      <div className="nx-page-head">
+        <div style={{ minWidth: 0 }}>
+          <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects`}>Projects</Link> / {project.name}</p>
+          <div className="nx-title-row">
+            <h1 className="nx-h1 nx-ellipsis" title={project.name}>{project.name}</h1>
+            {closed ? <span className="nx-pill nx-pill-ok">Closed</span> : health && <span className={`nx-pill nx-pill-${health.kind}`}>{health.label}</span>}
+          </div>
+        </div>
+        <Link to={projectHref(id, "report")} className="nx-btn nx-btn-outline">Share status</Link>
+      </div>
+      <ProjectTabs projectId={id} />
+
+      <ol className="nx-rail" aria-label="Project stages">
+        {stageRail(current, closed).map((s, i) => (
+          <li key={s.key} className={`nx-rail-step nx-rail-${s.state}`} aria-current={s.state === "current" ? "step" : undefined}>
+            <span className="nx-rail-num" aria-hidden="true">{i + 1}</span>
+            <span className="nx-rail-text">
+              <span className="nx-rail-label">{s.label}</span>
+              <span className="nx-rail-state">{RAIL_STATE_LABEL[s.state]}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <div className="nx-grid">
+        <section className="nx-card" style={{ flex: "1 1 520px", minWidth: 0, overflow: "hidden" }} aria-labelledby="nx-produce-title">
+          <div className="nx-card-head">
+            <h2 className="nx-card-head-title" id="nx-produce-title">What you will have when {STAGE_LABEL[current]} is done</h2>
+            <span className="nx-muted">{stage.checklist.done} of {stage.checklist.total} done</span>
+          </div>
+          <ul className="nx-list">
+            {stage.checklist.items.map((item) => (
+              <li key={item.id} className="nx-row">
+                <span className={`nx-tick nx-tick-${item.status}`} aria-hidden="true" />
+                <div className="nx-row-main">
+                  <Link className="nx-row-title" to={projectHref(id, item.tab)}>{item.title}</Link>
+                  <div className="nx-row-sub">{item.meta}</div>
+                </div>
+                <span className={`nx-pill nx-pill-${item.status === "done" ? "ok" : item.status === "partial" ? "soon" : "neutral"}`}>{CHECK_STATE_LABEL[item.status]}</span>
+              </li>
+            ))}
+          </ul>
+          {stage.checklist.optionalNote && <p className="nx-card-foot nx-muted">{stage.checklist.optionalNote}</p>}
+          {following && !closed && !paused && (
+            <div className="nx-card-foot">
+              <p className="nx-muted" style={{ marginBottom: 10 }}>
+                {allDone ? `Everything here is done. Ready for ${STAGE_LABEL[following]}?` : `You can move on before every item is done. Nothing is locked.`}
+              </p>
+              {moveError && <p className="nx-error" role="alert">{moveError}</p>}
+              <button type="button" className={`nx-btn ${allDone ? "nx-btn-primary" : "nx-btn-outline"}`} disabled={moving} onClick={() => moveTo(following)}>
+                {moving ? "Moving..." : `Move to ${STAGE_LABEL[following]}`}
+              </button>
+            </div>
+          )}
+        </section>
+
+        <div className="nx-stack nx-stack-first" style={{ flex: "1 1 300px", maxWidth: 380, minWidth: 0 }}>
+          <NextStepCard step={step} projectId={id} />
+          {guide && (
+            <section className="nx-card nx-card-pad nx-coach" aria-labelledby="nx-coach-title">
+              <h2 className="nx-eyebrow" id="nx-coach-title">Coach tip</h2>
+              <p>{guide.goal}</p>
+            </section>
+          )}
+          <DueThisWeek tasks={tasks} projectId={id} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function nextStepFor(t: TodayData): NextStep {
+  const daysSinceCheckIn = t.lastCheckInAt ? Math.max(0, Math.floor((Date.now() - new Date(t.lastCheckInAt).getTime()) / 86_400_000)) : null;
+  return computeNextStep({
+    blockedTasks: t.blockedTasks,
+    overdueTasks: t.overdueTasks ?? [],
+    awaitingDecisions: t.awaitingDecisions,
+    urgentIssues: t.urgentIssues,
+    urgentRisks: t.urgentRisks,
+    staleTasks: t.staleTasks,
+    totalTaskCount: t.totalTaskCount,
+    datedTaskCount: t.datedTaskCount ?? 0,
+    stakeholderCount: t.stakeholderCount ?? 0,
+    openTasks: t.openTasks ?? [],
+    openTaskCount: t.openTaskCount ?? 0,
+    daysSinceCheckIn,
+  });
+}
+
+/** The one next step, in words, with one button. */
+function NextStepCard({ step, projectId }: { step: NextStep; projectId: string }) {
+  const href = !step.action ? null
+    : step.action.type === "checkin" ? `/app/projects/${projectId}?tab=home`
+    : projectHref(projectId, step.action.tab);
+  return (
+    <section className="nx-card nx-card-pad nx-next" aria-labelledby="nx-next-title">
+      <h2 className="nx-eyebrow" id="nx-next-title">Your next step</h2>
+      <p className="nx-next-title">{step.title}</p>
+      <p className="nx-muted" style={{ marginTop: 4 }}>{step.meta}</p>
+      {href && step.action && (
+        <Link to={href} className="nx-btn nx-btn-primary" style={{ marginTop: 14 }}>{step.action.button}</Link>
+      )}
+    </section>
+  );
+}
+
+/** Open tasks due in the next 7 days, plus anything late, soonest first. */
+export function dueThisWeek(tasks: Task[], todayISO: string): Task[] {
+  const limit = new Date(`${todayISO}T00:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + 7);
+  const end = limit.toISOString().slice(0, 10);
+  return tasks
+    .filter((t) => t.status !== "done" && t.due_date && t.due_date.slice(0, 10) <= end)
+    .sort((a, b) => a.due_date!.localeCompare(b.due_date!))
+    .slice(0, 6);
+}
+
+function DueThisWeek({ tasks, projectId }: { tasks: Task[]; projectId: string }) {
+  const todayISO = todayKeyInZone();
+  const list = dueThisWeek(tasks, todayISO);
+  return (
+    <section className="nx-card" style={{ overflow: "hidden" }} aria-labelledby="nx-due-title">
+      <h2 className="nx-card-title" id="nx-due-title">Due this week</h2>
+      {list.length === 0 ? (
+        <p className="nx-row nx-muted">Nothing is due this week.</p>
+      ) : (
+        <ul className="nx-list">
+          {list.map((t) => {
+            const due = dueState(t.due_date, todayISO)!;
+            return (
+              <li key={t.id} className="nx-row">
+                <span className="nx-avatar" aria-hidden="true">{(t.owner_name || "?").trim().charAt(0).toUpperCase()}</span>
+                <div className="nx-row-main">
+                  <Link className="nx-row-title" to={taskHref(projectId, t.id)} title={t.title}>{t.title}</Link>
+                  <div className="nx-row-sub">{t.owner_name || "No owner yet"} · {fmtDay(t.due_date, { year: false })}</div>
+                </div>
+                {due.kind !== "soon" && <span className={`nx-pill nx-pill-${due.kind}`}>{due.label}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

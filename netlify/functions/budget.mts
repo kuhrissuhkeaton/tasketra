@@ -30,6 +30,13 @@ import { projectOwnerTodayKey, fmtDay } from "../lib/format.ts";
 // tested in lib/__tests__/evm.test.ts -- kept here as pure arithmetic so it
 // can be tested without a database.
 
+// A spending entry's budget line must be a live line on the same project.
+async function validateBudgetLine(database: ReturnType<typeof db>, lineId: string, projectId: string): Promise<string | null> {
+  const [line] = await database.sql`SELECT project_id FROM budget_lines WHERE id = ${lineId} AND deleted_at IS NULL`;
+  if (!line || line.project_id !== projectId) return "That budget line isn't part of this project.";
+  return null;
+}
+
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
@@ -50,10 +57,10 @@ export default withSentry(async (req: Request) => {
     // (their stored timezone), not the database's own UTC day.
     const ownerToday = await projectOwnerTodayKey(database, projectId);
 
-    const [[project], costEntries, [taskStats]] = await Promise.all([
-      database.sql`SELECT budget_at_completion, contingency_reserve FROM projects WHERE id = ${projectId}`,
+    const [[project], costEntries, [taskStats], lineRows] = await Promise.all([
+      database.sql`SELECT budget_at_completion, contingency_reserve, fiscal_year_start_month FROM projects WHERE id = ${projectId}`,
       database.sql`
-        SELECT id, description, amount, incurred_date, created_at FROM cost_entries
+        SELECT id, description, amount, incurred_date, created_at, budget_line_id FROM cost_entries
         WHERE project_id = ${projectId} AND deleted_at IS NULL ORDER BY incurred_date DESC, created_at DESC
       `,
       database.sql`
@@ -64,6 +71,15 @@ export default withSentry(async (req: Request) => {
         FROM tasks
         WHERE project_id = ${projectId} AND deleted_at IS NULL
           AND id NOT IN (SELECT DISTINCT parent_task_id FROM tasks WHERE parent_task_id IS NOT NULL AND deleted_at IS NULL)
+      `,
+      // Redesign (additive): the budget split into categories. `spent` is
+      // the live spending entries sorted into each line.
+      database.sql`
+        SELECT bl.id, bl.category, bl.planned::float8 AS planned, bl.committed::float8 AS committed, bl.sort_order,
+          COALESCE((SELECT sum(ce.amount) FROM cost_entries ce WHERE ce.budget_line_id = bl.id AND ce.deleted_at IS NULL), 0)::float8 AS spent
+        FROM budget_lines bl
+        WHERE bl.project_id = ${projectId} AND bl.deleted_at IS NULL
+        ORDER BY bl.sort_order, bl.created_at
       `,
     ]);
 
@@ -78,9 +94,20 @@ export default withSentry(async (req: Request) => {
 
     const metrics = computeEvmMetrics({ bac, ac, totalTasks, doneTasks, dueTasks });
 
+    const budgetLines = (lineRows as any[]).map((l) => ({
+      id: l.id as string,
+      category: l.category as string,
+      planned: Number(l.planned),
+      committed: Number(l.committed),
+      spent: round2(Number(l.spent)),
+      sortOrder: l.sort_order as number,
+    }));
+
     return json({
       budgetAtCompletion: bac,
       contingencyReserve,
+      fiscalYearStartMonth: project?.fiscal_year_start_month ?? null,
+      budgetLines,
       costEntries,
       taskStats: { totalTasks, doneTasks, dueTasks },
       metrics,
@@ -119,13 +146,24 @@ export default withSentry(async (req: Request) => {
         return json({ error: "incurredDate must be a date (YYYY-MM-DD)." }, { status: 400 });
       }
 
+      // Redesign: budgetLineId is set-or-clear -- a line id sorts the entry
+      // into that line (it must be a live line on the same project), null
+      // takes it out of any line, and leaving the key out changes nothing.
+      const hasLine = "budgetLineId" in body;
+      const nextLineId: string | null = hasLine ? (body.budgetLineId || null) : null;
+      if (nextLineId) {
+        const lineError = await validateBudgetLine(database, nextLineId, existing.project_id);
+        if (lineError) return json({ error: lineError }, { status: 400 });
+      }
+
       const [costEntry] = await database.sql`
         UPDATE cost_entries SET
           description = COALESCE(${description ?? null}, description),
           amount = COALESCE(${body.amount ?? null}, amount),
-          incurred_date = COALESCE(${incurredDate ?? null}, incurred_date)
+          incurred_date = COALESCE(${incurredDate ?? null}, incurred_date),
+          budget_line_id = CASE WHEN ${hasLine} THEN ${nextLineId}::uuid ELSE budget_line_id END
         WHERE id = ${id}
-        RETURNING id, description, amount, incurred_date, created_at
+        RETURNING id, description, amount, incurred_date, created_at, budget_line_id
       `;
       const summaryText = diffSummary(existing, {
         description, amount: body.amount, incurred_date: incurredDate,
@@ -149,13 +187,22 @@ export default withSentry(async (req: Request) => {
     if (reserve !== null && reserve !== undefined && (typeof reserve !== "number" || reserve < 0)) {
       return json({ error: "contingencyReserve must be a non-negative number or null." }, { status: 400 });
     }
+    // Redesign: fiscalYearStartMonth (1-12, or null for calendar years) is
+    // set-or-clear and only written when the key is sent, so the existing
+    // Budget tab, which never sends it, leaves it alone.
+    const hasFiscal = "fiscalYearStartMonth" in body;
+    const fiscal = hasFiscal ? (body.fiscalYearStartMonth ?? null) : null;
+    if (hasFiscal && fiscal !== null && (!Number.isInteger(fiscal) || fiscal < 1 || fiscal > 12)) {
+      return json({ error: "fiscalYearStartMonth must be a month number from 1 to 12, or null." }, { status: 400 });
+    }
     // Both fields are always sent together by the client (the Budget tab's
     // one baseline form edits BAC and the reserve side by side), so this
     // stays a plain overwrite -- same shape as the original BAC-only PATCH,
     // just widened to two columns instead of partial-update semantics.
     const [before] = await database.sql`SELECT name, budget_at_completion, contingency_reserve FROM projects WHERE id = ${projectId}`;
     await database.sql`
-      UPDATE projects SET budget_at_completion = ${bac ?? null}, contingency_reserve = ${reserve ?? null}
+      UPDATE projects SET budget_at_completion = ${bac ?? null}, contingency_reserve = ${reserve ?? null},
+        fiscal_year_start_month = CASE WHEN ${hasFiscal} THEN ${fiscal}::smallint ELSE fiscal_year_start_month END
       WHERE id = ${projectId}
     `;
     // Editing the budget after the baseline is locked is allowed, but leaves a
@@ -180,11 +227,16 @@ export default withSentry(async (req: Request) => {
       return json({ error: "projectId, description, and a positive amount are required." }, { status: 400 });
     }
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
+    const budgetLineId: string | null = body?.budgetLineId || null;
+    if (budgetLineId) {
+      const lineError = await validateBudgetLine(database, budgetLineId, projectId);
+      if (lineError) return json({ error: lineError }, { status: 400 });
+    }
 
     const [costEntry] = await database.sql`
-      INSERT INTO cost_entries (project_id, description, amount, incurred_date)
-      VALUES (${projectId}, ${description}, ${amount}, ${body?.incurredDate || new Date().toISOString().slice(0, 10)})
-      RETURNING id, description, amount, incurred_date, created_at
+      INSERT INTO cost_entries (project_id, description, amount, incurred_date, budget_line_id)
+      VALUES (${projectId}, ${description}, ${amount}, ${body?.incurredDate || new Date().toISOString().slice(0, 10)}, ${budgetLineId})
+      RETURNING id, description, amount, incurred_date, created_at, budget_line_id
     `;
     return json({ costEntry }, { status: 201 });
   }

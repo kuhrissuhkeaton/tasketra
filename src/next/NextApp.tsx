@@ -1,0 +1,89 @@
+import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { useAuth } from "../lib/auth-context";
+import { VerifyEmailGate } from "../components/VerifyEmailGate";
+import { Shell } from "./Shell";
+import { ALL_NAV, NEXT_BASE } from "./nav";
+import Home from "./pages/Home";
+import SignIn from "./pages/SignIn";
+import Coming from "./pages/Coming";
+import Projects from "./pages/Projects";
+import NewProject from "./pages/NewProject";
+import ProjectHome from "./pages/ProjectHome";
+import Tasks from "./pages/Tasks";
+import Timeline, { TimelinePicker } from "./pages/Timeline";
+import Report from "./pages/Report";
+import Risks from "./pages/Risks";
+import Inbox from "./pages/Inbox";
+import MyWork from "./pages/MyWork";
+import Reports from "./pages/Reports";
+import People from "./pages/People";
+import Workload from "./pages/Workload";
+import Budget from "./pages/Budget";
+import { ProjectPicker } from "./ProjectPicker";
+import { ToastProvider } from "./Toast";
+import "./next.css";
+
+/**
+ * The new Tasketra, built from the approved mockups. It lives under /next
+ * while it is being built, beside the current app, and reads and writes
+ * through the same server functions. At switch-over it moves to /app.
+ */
+export default function NextApp() {
+  return (
+    <Routes>
+      <Route path="login" element={<SignIn />} />
+      <Route path="*" element={<Protected><Pages /></Protected>} />
+    </Routes>
+  );
+}
+
+function Protected({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="nx"><p className="nx-sr-only" role="status">Loading</p></div>;
+  if (!user) return <Navigate to={`${NEXT_BASE}/login`} replace />;
+  if (user.emailVerified === false) return <VerifyEmailGate />;
+  return <>{children}</>;
+}
+
+function Pages() {
+  return (
+    <Shell>
+      <ToastProvider>
+      <Routes>
+        <Route index element={<Home />} />
+        <Route path="projects" element={<Projects />} />
+        <Route path="projects/new" element={<NewProject />} />
+        <Route path="projects/:id" element={<ProjectHome />} />
+        <Route path="projects/:id/tasks" element={<Tasks />} />
+        <Route path="projects/:id/tasks/:taskId" element={<Tasks />} />
+        <Route path="projects/:id/timeline" element={<Timeline />} />
+        <Route path="projects/:id/status" element={<Report />} />
+        <Route path="projects/:id/risks" element={<Risks />} />
+        <Route path="my-work" element={<MyWork />} />
+        <Route path="reports" element={<Reports />} />
+        <Route path="people" element={<People />} />
+        <Route path="inbox" element={<Inbox />} />
+        <Route path="workload" element={<Workload />} />
+        <Route path="projects/:id/budget" element={<Budget />} />
+        <Route path="budget" element={<ProjectPicker title="Budget" area="budget" />} />
+        <Route path="risks" element={<ProjectPicker title="Risks and decisions" area="risks" />} />
+        <Route path="timeline" element={<TimelinePicker />} />
+        {ALL_NAV.filter((n) => n.path && !n.ready).map((n) => (
+          <Route key={n.path} path={`${n.path}/*`} element={<Coming />} />
+        ))}
+        <Route path="*" element={<NotFoundHere />} />
+      </Routes>
+      </ToastProvider>
+    </Shell>
+  );
+}
+
+function NotFoundHere() {
+  return (
+    <section className="nx-card nx-empty">
+      <h1 className="nx-empty-title">We could not find that page</h1>
+      <p>The link may be old or mistyped.</p>
+      <Link className="nx-btn nx-btn-outline" to={NEXT_BASE}>Back to Home</Link>
+    </section>
+  );
+}

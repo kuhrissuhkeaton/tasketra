@@ -1,0 +1,311 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api, type Project, type RoadmapItem, type Task, type TaskTaskLink } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
+import { useDocumentTitle } from "../../lib/documentTitle";
+import { fmtDay, todayKeyInZone } from "../../lib/format";
+import { NEXT_BASE } from "../nav";
+import { addDays, criticalPath, dateWindow, daysFrom, slipPreview, span, type Move } from "../schedule";
+import { groupByPhase } from "../tasks";
+import { LoadError, Loading } from "../states";
+import { useToast } from "../Toast";
+import { ProjectTabs } from "../ProjectTabs";
+import { ProjectPicker } from "../ProjectPicker";
+
+type Data = { project: Project; tasks: Task[]; items: RoadmapItem[]; links: TaskTaskLink[] };
+type Scale = "weeks" | "months";
+const PX_PER_DAY: Record<Scale, number> = { weeks: 16, months: 5 };
+const SLIPS = [
+  { days: 7, label: "one week" },
+  { days: 14, label: "two weeks" },
+  { days: 30, label: "a month" },
+];
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** /next/timeline: pick which project's timeline to open. */
+export function TimelinePicker() {
+  return <ProjectPicker title="Timeline" area="timeline" />;
+}
+
+/** One project's timeline (mockup U5): bars, milestones, today, the critical path and a what-if preview. */
+export default function Timeline() {
+  const { id = "" } = useParams();
+  const { user } = useAuth();
+  const toast = useToast();
+  const [data, setData] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Phones open on Months, where more of the plan fits on screen.
+  const [scale, setScale] = useState<Scale>(() => (typeof window !== "undefined" && window.matchMedia?.("(max-width: 560px)").matches ? "months" : "weeks"));
+  const [showCritical, setShowCritical] = useState(true);
+  const [whatIfTask, setWhatIfTask] = useState("");
+  const [whatIfDays, setWhatIfDays] = useState(14);
+  const [applying, setApplying] = useState(false);
+  const readOnly = user?.plan === "paused";
+  useDocumentTitle(data ? `Timeline · ${data.project.name}` : "Timeline");
+
+  async function load() {
+    setFailed(false);
+    try {
+      const [{ project }, { tasks }, { items }, { links }] = await Promise.all([
+        api.getProject(id),
+        api.listTasks(id),
+        api.listRoadmapItems(id).catch(() => ({ items: [] as RoadmapItem[] })),
+        api.listTaskDependencies(id).catch(() => ({ links: [] as TaskTaskLink[] })),
+      ]);
+      setData({ project, tasks, items, links });
+    } catch {
+      setFailed(true);
+    }
+  }
+  useEffect(() => { setData(null); load(); }, [id]);
+
+  const todayISO = todayKeyInZone();
+  const milestones = useMemo(
+    () => (data?.items ?? []).filter((i) => (i.type === "milestone" || i.type === "release") && (i.end_date || i.start_date)),
+    [data],
+  );
+  const cp = useMemo(() => (data ? criticalPath(data.tasks, data.links) : null), [data]);
+  const moves: Move[] = useMemo(
+    () => (data && whatIfTask ? slipPreview(data.tasks, data.links, whatIfTask, whatIfDays) : []),
+    [data, whatIfTask, whatIfDays],
+  );
+
+  async function applyMoves() {
+    if (!data || moves.length === 0) return;
+    setApplying(true);
+    const saved: Move[] = [];
+    try {
+      for (const m of moves) {
+        await api.updateTask(m.id, { start_date: m.toStart, due_date: m.toEnd });
+        saved.push(m);
+      }
+      const count = moves.length;
+      setWhatIfTask("");
+      await load();
+      toast.show({
+        title: `${count} ${count === 1 ? "date" : "dates"} moved`,
+        detail: "The timeline now shows the new plan.",
+        undo: async () => {
+          for (const m of saved) await api.updateTask(m.id, { start_date: m.fromStart, due_date: m.fromEnd });
+          await load();
+        },
+      });
+    } catch {
+      // Put back whatever already moved, so the plan is never half-changed.
+      for (const m of saved) { try { await api.updateTask(m.id, { start_date: m.fromStart, due_date: m.fromEnd }); } catch { /* reload shows the truth */ } }
+      await load();
+      toast.show({ title: "The change did not save", detail: "Nothing moved. Try again in a moment." });
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  if (failed) return <LoadError what="the timeline" onRetry={load} />;
+  if (!data || !cp) return <Loading label="Loading the timeline" />;
+
+  const base = `${NEXT_BASE}/projects/${id}`;
+  const groups = groupByPhase(data.tasks, data.items);
+  const undated = data.tasks.filter((t) => !t.parent_task_id && !t.due_date).length;
+  const extra = [todayISO, ...milestones.map((m) => (m.end_date || m.start_date)!), ...moves.map((m) => m.toEnd)];
+  const win = dateWindow(data.tasks, extra);
+  const dated = data.tasks.filter((t) => !t.parent_task_id && t.due_date && t.status !== "done");
+  const whatIf = data.tasks.find((t) => t.id === whatIfTask);
+  const slipLabel = SLIPS.find((s) => s.days === whatIfDays)?.label ?? `${whatIfDays} days`;
+  const lastNow = win ? dateWindow(data.tasks)?.end : null;
+  const movedById = new Map(moves.map((m) => [m.id, m]));
+  const lastAfter = moves.length ? [lastNow ?? "", ...moves.map((m) => m.toEnd)].sort().at(-1) : null;
+
+  return (
+    <>
+      <div className="nx-page-head">
+        <div style={{ minWidth: 0 }}>
+          <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects`}>Projects</Link> / <Link to={base}>{data.project.name}</Link> / Timeline</p>
+          <h1 className="nx-h1">Timeline</h1>
+        </div>
+        <div className="nx-toolbar">
+          <div className="nx-seg" role="radiogroup" aria-label="Scale">
+            {(["weeks", "months"] as Scale[]).map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={scale === s} className="nx-seg-btn" onClick={() => setScale(s)}>{s === "weeks" ? "Weeks" : "Months"}</button>
+            ))}
+          </div>
+          <label className="nx-check-row">
+            <input type="checkbox" checked={showCritical} onChange={(e) => setShowCritical(e.target.checked)} />
+            Show critical path
+          </label>
+        </div>
+      </div>
+      <ProjectTabs projectId={id} />
+
+      {!win || dated.length === 0 ? (
+        <section className="nx-card nx-empty">
+          <p className="nx-empty-title">Add dates to see your timeline</p>
+          <p>{undated > 0 ? `${undated} ${undated === 1 ? "task has" : "tasks have"} no dates yet.` : "There are no open tasks with dates yet."} Give each task one date and it appears here.</p>
+          <Link to={`${base}/tasks`} className="nx-btn nx-btn-primary">Add dates</Link>
+        </section>
+      ) : (
+        <>
+          {!readOnly && (
+            <section className="nx-card nx-card-pad nx-whatif" aria-labelledby="nx-whatif-title">
+              <h2 className="nx-eyebrow" id="nx-whatif-title">What if something slips?</h2>
+              <div className="nx-whatif-controls">
+                <label className="nx-field" style={{ margin: 0, flex: "1 1 260px" }}>
+                  <span className="nx-field-label">Task</span>
+                  <select className="nx-input" value={whatIfTask} onChange={(e) => setWhatIfTask(e.target.value)}>
+                    <option value="">Choose a task</option>
+                    {dated.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+                  </select>
+                </label>
+                <label className="nx-field" style={{ margin: 0, flex: "0 1 180px" }}>
+                  <span className="nx-field-label">Slips by</span>
+                  <select className="nx-input" value={whatIfDays} onChange={(e) => setWhatIfDays(Number(e.target.value))}>
+                    {SLIPS.map((s) => <option key={s.days} value={s.days}>{s.label}</option>)}
+                  </select>
+                </label>
+              </div>
+              {whatIf && (
+                <div className="nx-whatif-result" role="status">
+                  <p><strong>What if "{whatIf.title}" slips {slipLabel}?</strong></p>
+                  <p>
+                    {moves.length <= 1
+                      ? "Nothing else moves. No other task waits on it."
+                      : `${moves.length - 1} other ${moves.length - 1 === 1 ? "task moves" : "tasks move"}.`}
+                    {lastNow && lastAfter && lastAfter > lastNow ? ` The last date moves from ${fmtDay(lastNow)} to ${fmtDay(lastAfter)}.` : " The last date does not move."}
+                  </p>
+                  <div className="nx-detail-actions">
+                    <button type="button" className="nx-btn nx-btn-primary" disabled={applying} onClick={applyMoves}>{applying ? "Applying..." : "Apply change"}</button>
+                    <button type="button" className="nx-btn nx-btn-outline" onClick={() => setWhatIfTask("")}>Cancel</button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          <Gantt
+            win={win}
+            scale={scale}
+            todayISO={todayISO}
+            groups={groups}
+            milestones={milestones}
+            critical={showCritical ? cp.critical : new Set()}
+            slack={cp.slack}
+            moved={movedById}
+            base={base}
+          />
+
+          <ul className="nx-legend" aria-label="Legend">
+            <li><span className="nx-key nx-key-critical" aria-hidden="true" /> On the critical path</li>
+            <li><span className="nx-key nx-key-slack" aria-hidden="true" /> Has slack</li>
+            <li><span className="nx-key nx-key-gate" aria-hidden="true" /> Gate or milestone</li>
+            <li><span className="nx-key nx-key-ghost" aria-hidden="true" /> What-if preview</li>
+          </ul>
+          {undated > 0 && <p className="nx-hint">{undated} {undated === 1 ? "task has" : "tasks have"} no date and {undated === 1 ? "is" : "are"} not shown. <Link to={`${base}/tasks`}>Add dates</Link></p>}
+        </>
+      )}
+    </>
+  );
+}
+
+function Gantt({ win, scale, todayISO, groups, milestones, critical, slack, moved, base }: {
+  win: { start: string; end: string };
+  scale: Scale;
+  todayISO: string;
+  groups: ReturnType<typeof groupByPhase>;
+  milestones: RoadmapItem[];
+  critical: Set<string>;
+  slack: Map<string, number>;
+  moved: Map<string, Move>;
+  base: string;
+}) {
+  // Pad to whole months so the header reads cleanly.
+  const start = `${win.start.slice(0, 7)}-01`;
+  const endMonth = new Date(`${win.end.slice(0, 7)}-01T00:00:00Z`);
+  endMonth.setUTCMonth(endMonth.getUTCMonth() + 1);
+  const end = endMonth.toISOString().slice(0, 10);
+  const px = PX_PER_DAY[scale];
+  const width = daysFrom(start, end) * px;
+  const x = (key: string) => daysFrom(start, key) * px;
+
+  const months: { key: string; label: string; left: number; width: number }[] = [];
+  for (let m = start; m < end; ) {
+    const d = new Date(`${m}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + 1);
+    const next = d.toISOString().slice(0, 10);
+    const dm = new Date(`${m}T00:00:00Z`);
+    months.push({ key: m, label: `${MONTH[dm.getUTCMonth()]}${dm.getUTCMonth() === 0 ? ` ${dm.getUTCFullYear()}` : ""}`, left: x(m), width: x(next) - x(m) });
+    m = next;
+  }
+
+  const rows = groups.flatMap((g) => g.tasks.filter((t) => t.due_date).map((t) => ({ group: g.title, t })));
+
+  // Open on what is happening now: today near the left, up to two weeks of lead.
+  const scroller = useRef<HTMLDivElement>(null);
+  const todayX = x(todayISO);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const label = el.querySelector<HTMLElement>(".nx-gantt-label")?.offsetWidth ?? 260;
+    const lead = Math.min(14 * px, Math.max(0, el.clientWidth - label) / 3);
+    el.scrollLeft = Math.max(0, todayX - lead);
+  }, [todayX, px]);
+
+  return (
+    <div ref={scroller} className="nx-card nx-gantt" role="region" aria-label="Project timeline" tabIndex={0}>
+      <div className="nx-gantt-inner" style={{ width: `calc(var(--nx-gantt-label) + ${width}px)` }}>
+        <div className="nx-gantt-head">
+          <div className="nx-gantt-label nx-gantt-corner">Task</div>
+          <div className="nx-gantt-scale" style={{ width }}>
+            {months.map((m) => <div key={m.key} className="nx-gantt-month" style={{ left: m.left, width: m.width }}>{m.label}</div>)}
+          </div>
+        </div>
+
+        <div className="nx-gantt-body">
+          <div className="nx-gantt-today" style={{ left: `calc(var(--nx-gantt-label) + ${x(todayISO)}px)` }} aria-hidden="true"><span>Today</span></div>
+
+          {milestones.length > 0 && (
+            <div className="nx-gantt-row">
+              <div className="nx-gantt-label"><span className="nx-row-title">Gates and milestones</span></div>
+              <div className="nx-gantt-track" style={{ width }}>
+                {milestones.map((m) => {
+                  const day = (m.end_date || m.start_date)!.slice(0, 10);
+                  return (
+                    <span key={m.id} className="nx-gantt-gate" style={{ left: x(day) - 7 }} title={`${m.title}, ${fmtDay(day)}`}>
+                      <span className="nx-sr-only">{m.title}, {fmtDay(day)}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {rows.map(({ t }) => {
+            const s = span(t)!;
+            const isCritical = critical.has(t.id);
+            const days = slack.get(t.id);
+            const ghost = moved.get(t.id);
+            const words = `${fmtDay(s.start, { year: false })} to ${fmtDay(s.end, { year: false })}${t.status === "done" ? ", done" : isCritical ? ", on the critical path" : days ? `, ${days} ${days === 1 ? "day" : "days"} of slack` : ""}`;
+            return (
+              <div key={t.id} className="nx-gantt-row">
+                <div className="nx-gantt-label">
+                  <Link className="nx-row-title" to={`${base}/tasks/${t.id}`} title={t.title}>{t.title}</Link>
+                  <span className="nx-sr-only">{words}</span>
+                  {isCritical && <span className="nx-tag" aria-hidden="true">Critical</span>}
+                </div>
+                <div className="nx-gantt-track" style={{ width }}>
+                  <span
+                    className={`nx-gantt-bar ${t.status === "done" ? "nx-bar-done" : isCritical ? "nx-bar-critical" : "nx-bar-slack"}`}
+                    style={{ left: x(s.start), width: Math.max(px, x(addDays(s.end, 1)) - x(s.start)) }}
+                    title={`${t.title}: ${words}`}
+                    aria-hidden="true"
+                  />
+                  {ghost && (
+                    <span className="nx-gantt-bar nx-bar-ghost" style={{ left: x(ghost.toStart), width: Math.max(px, x(addDays(ghost.toEnd, 1)) - x(ghost.toStart)) }} aria-hidden="true" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

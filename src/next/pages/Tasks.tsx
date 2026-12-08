@@ -1,0 +1,376 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, type ProjectPeoplePayload, type Project, type RoadmapItem, type Task, type TaskTaskLink } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
+import { useDocumentTitle } from "../../lib/documentTitle";
+import { todayKeyInZone } from "../../lib/format";
+import { NEXT_BASE } from "../nav";
+import { dueState } from "../today";
+import { STATUS_LABEL, STATUS_ORDER, STATUS_PILL, groupByPhase, longDay, stepsOf } from "../tasks";
+import { LoadError, Loading } from "../states";
+import { useToast } from "../Toast";
+import { ProjectTabs } from "../ProjectTabs";
+
+type Data = { project: Project; tasks: Task[]; items: RoadmapItem[]; links: TaskTaskLink[]; people: ProjectPeoplePayload["people"] };
+
+/**
+ * Tasks with the task detail beside them (mockup U4): one owner, one date,
+ * what "done" means, the steps, and what it waits on.
+ */
+export default function Tasks() {
+  const { id = "", taskId } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const toast = useToast();
+  const [data, setData] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const readOnly = user?.plan === "paused";
+  useDocumentTitle(data ? `Tasks · ${data.project.name}` : "Tasks");
+
+  async function load() {
+    setFailed(false);
+    try {
+      const [{ project }, { tasks }, { items }, { links }, people] = await Promise.all([
+        api.getProject(id),
+        api.listTasks(id),
+        api.listRoadmapItems(id).catch(() => ({ items: [] as RoadmapItem[] })),
+        api.listTaskDependencies(id).catch(() => ({ links: [] as TaskTaskLink[] })),
+        api.getProjectPeople(id).catch(() => null),
+      ]);
+      setData({ project, tasks, items, links, people: people?.people ?? [] });
+    } catch {
+      setFailed(true);
+    }
+  }
+  useEffect(() => { setData(null); load(); }, [id]);
+
+  const groups = useMemo(() => (data ? groupByPhase(data.tasks, data.items) : []), [data]);
+  const selected = data?.tasks.find((t) => t.id === taskId) ?? null;
+
+  /** Save a change, show it at once, and offer Undo. */
+  async function change(task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) {
+    if (!data) return;
+    const before: Partial<Task> = {};
+    for (const k of Object.keys(patch) as (keyof Task)[]) (before as any)[k] = task[k];
+    const apply = (p: Partial<Task>) => setData((d) => d && { ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, ...p } : t)) });
+    apply(patch);
+    try {
+      await api.updateTask(task.id, patch as any);
+      toast.show({
+        ...words,
+        undo: async () => {
+          apply(before);
+          try { await api.updateTask(task.id, before as any); } catch { await load(); }
+        },
+      });
+    } catch {
+      apply(before);
+      toast.show({ title: "That change did not save", detail: "Nothing was lost. Try again in a moment." });
+    }
+  }
+
+  async function addTask(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newTitle.trim()) { setAddError("Name the task first."); return; }
+    setAddError(null);
+    try {
+      const { task } = await api.createTask(id, newTitle.trim());
+      setNewTitle("");
+      setData((d) => d && { ...d, tasks: [...d.tasks, task] });
+      navigate(`${NEXT_BASE}/projects/${id}/tasks/${task.id}`);
+      toast.show({ title: "Task added", detail: "Give it one owner and one date." });
+    } catch {
+      setAddError("We could not add the task. Try again in a moment.");
+    }
+  }
+
+  if (failed) return <LoadError what="the tasks" onRetry={load} />;
+  if (!data) return <Loading label="Loading the tasks" />;
+
+  const todayISO = todayKeyInZone();
+  const base = `${NEXT_BASE}/projects/${id}`;
+
+  return (
+    <>
+      <div className="nx-page-head">
+        <div style={{ minWidth: 0 }}>
+          <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects`}>Projects</Link> / <Link to={base}>{data.project.name}</Link> / Tasks</p>
+          <h1 className="nx-h1">Tasks</h1>
+        </div>
+        <Link to={`${base}/timeline`} className="nx-btn nx-btn-outline">See the timeline</Link>
+      </div>
+      <ProjectTabs projectId={id} />
+
+      <div className={`nx-master${selected ? " nx-master-open" : ""}`}>
+        <div className="nx-master-list">
+          {!readOnly && (
+            <form className="nx-card nx-quickadd" onSubmit={addTask} noValidate>
+              <label className="nx-sr-only" htmlFor="nx-new-task">New task</label>
+              <input id="nx-new-task" className="nx-input" placeholder="Add a task" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} maxLength={300} />
+              <button type="submit" className="nx-btn nx-btn-primary">Add</button>
+              {addError && <p className="nx-error" role="alert" style={{ flexBasis: "100%", margin: 0 }}>{addError}</p>}
+            </form>
+          )}
+          {groups.length === 0 && (
+            <section className="nx-card nx-empty">
+              <p className="nx-empty-title">No tasks yet</p>
+              <p>A rough list is enough to start. Add the first one above.</p>
+            </section>
+          )}
+          {groups.map((g) => (
+            <section key={g.id} className="nx-card" style={{ overflow: "hidden" }} aria-labelledby={`nx-g-${g.id}`}>
+              <h2 className="nx-card-title" id={`nx-g-${g.id}`}>{g.title}</h2>
+              <ul className="nx-list">
+                {g.tasks.map((t) => {
+                  const due = t.status === "done" ? null : dueState(t.due_date, todayISO);
+                  return (
+                    <li key={t.id} className={`nx-row${t.id === taskId ? " nx-row-on" : ""}`}>
+                      <div className="nx-row-main">
+                        <Link className="nx-row-title" to={`${base}/tasks/${t.id}`} aria-current={t.id === taskId ? "true" : undefined} title={t.title}>{t.title}</Link>
+                        <div className="nx-row-sub">{t.owner_name || "No owner yet"}{due && due.kind !== "soon" ? ` · ${due.label}` : ""}</div>
+                      </div>
+                      <span className={`nx-pill nx-pill-${STATUS_PILL[t.status]}`}>{STATUS_LABEL[t.status]}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+
+        {selected && (
+          <TaskDetail
+            key={selected.id}
+            task={selected}
+            data={data}
+            readOnly={readOnly}
+            base={base}
+            onChange={change}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
+function TaskDetail({ task, data, readOnly, base, onChange }: {
+  task: Task;
+  data: Data;
+  readOnly: boolean;
+  base: string;
+  onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<void>;
+}) {
+  const [doneMeans, setDoneMeans] = useState(task.description ?? "");
+  // A typed-in owner who is not a member ("Someone else").
+  const [otherMode, setOtherMode] = useState(!task.owner_user_id && !!task.owner_name);
+  const [otherName, setOtherName] = useState(!task.owner_user_id ? task.owner_name ?? "" : "");
+  const [showMore, setShowMore] = useState(false);
+  const phase = data.items.find((i) => i.id === task.roadmap_item_id);
+  const steps = stepsOf(data.tasks, task.id);
+  const waitsOn = data.links.filter((l) => l.task_id === task.id);
+  const taskById = new Map(data.tasks.map((t) => [t.id, t]));
+  const people = data.people.filter((p) => p.userId);
+  const ownerValue = otherMode ? "other" : task.owner_user_id ? `u:${task.owner_user_id}` : "";
+
+  function pickOwner(value: string) {
+    if (value === "other") { setOtherMode(true); return; }
+    setOtherMode(false);
+    if (value === "") return onChange(task, { owner_user_id: null, owner_name: null }, { title: "Owner removed" });
+    const person = people.find((p) => `u:${p.userId}` === value);
+    if (person) return onChange(task, { owner_user_id: person.userId, owner_name: person.name }, { title: `Task moved to ${person.name}` });
+  }
+
+  return (
+    <article className="nx-card nx-card-pad nx-detail" aria-labelledby="nx-task-title">
+      <div className="nx-detail-top">
+        <p className="nx-crumb">{phase ? `${phase.title} / ` : ""}Task</p>
+        <Link to={`${base}/tasks`} className="nx-link-muted">Close</Link>
+      </div>
+      <h2 className="nx-detail-title" id="nx-task-title">{task.title}</h2>
+
+      <div className="nx-seg" role="radiogroup" aria-label="Status">
+        {STATUS_ORDER.map((s) => (
+          <button
+            key={s}
+            type="button"
+            role="radio"
+            aria-checked={task.status === s}
+            className="nx-seg-btn"
+            disabled={readOnly}
+            onClick={() => task.status !== s && onChange(task, { status: s }, { title: s === "done" ? "Marked done" : `Status set to ${STATUS_LABEL[s]}` })}
+          >
+            {STATUS_LABEL[s]}
+          </button>
+        ))}
+      </div>
+
+      <div className="nx-field">
+        <label className="nx-field-label" htmlFor="nx-owner">Who is doing it</label>
+        <select id="nx-owner" className="nx-input" value={ownerValue} disabled={readOnly} onChange={(e) => pickOwner(e.target.value)}>
+          <option value="">No one yet</option>
+          {people.map((p) => <option key={p.key} value={`u:${p.userId}`}>{p.name}</option>)}
+          <option value="other">Someone else...</option>
+        </select>
+        {otherMode && !readOnly && (
+          <form
+            className="nx-inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = otherName.trim();
+              if (name && name !== task.owner_name) onChange(task, { owner_user_id: null, owner_name: name }, { title: `Task moved to ${name}` });
+            }}
+          >
+            <label className="nx-sr-only" htmlFor="nx-owner-name">Owner's name</label>
+            <input id="nx-owner-name" className="nx-input" placeholder="Their name" value={otherName} onChange={(e) => setOtherName(e.target.value)} maxLength={200} />
+            <button type="submit" className="nx-btn nx-btn-outline">Save</button>
+          </form>
+        )}
+        {!task.owner_name && <p className="nx-hint">Every task needs one owner.</p>}
+      </div>
+
+      <div className="nx-field">
+        <label className="nx-field-label" htmlFor="nx-due">Due</label>
+        <input
+          id="nx-due"
+          type="date"
+          className="nx-input"
+          value={task.due_date?.slice(0, 10) ?? ""}
+          disabled={readOnly}
+          onChange={(e) => onChange(task, { due_date: e.target.value || null }, { title: e.target.value ? `Due ${longDay(e.target.value)}` : "Due date removed" })}
+        />
+        {task.due_date ? <p className="nx-hint">{longDay(task.due_date)}</p> : <p className="nx-hint">Every task needs one date.</p>}
+      </div>
+
+      <EffortField task={task} readOnly={readOnly} onChange={onChange} />
+
+      {waitsOn.length > 0 && (
+        <div className="nx-field">
+          <p className="nx-field-label">Depends on</p>
+          <ul className="nx-list nx-mini-list">
+            {waitsOn.map((l) => {
+              const dep = taskById.get(l.depends_on_task_id);
+              return (
+                <li key={l.id}>
+                  <Link to={`${base}/tasks/${l.depends_on_task_id}`}>{l.depends_on_title}</Link>
+                  {dep && <span className={`nx-pill nx-pill-${STATUS_PILL[dep.status]}`}>{STATUS_LABEL[dep.status]}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className="nx-field">
+        <label className="nx-field-label" htmlFor="nx-done-means">Done means</label>
+        <textarea
+          id="nx-done-means"
+          className="nx-input"
+          rows={3}
+          value={doneMeans}
+          disabled={readOnly}
+          placeholder="What will be true when this is finished?"
+          onChange={(e) => setDoneMeans(e.target.value)}
+          onBlur={() => { if ((doneMeans || null) !== (task.description || null)) onChange(task, { description: doneMeans || null }, { title: "Saved", detail: "Your changes are in." }); }}
+        />
+      </div>
+
+      {steps.length > 0 && (
+        <div className="nx-field">
+          <p className="nx-field-label">Steps</p>
+          <ul className="nx-list nx-mini-list">
+            {steps.map((s) => (
+              <li key={s.id}>
+                <label className="nx-check-row">
+                  <input
+                    type="checkbox"
+                    checked={s.status === "done"}
+                    disabled={readOnly}
+                    onChange={() => onChange(s, { status: s.status === "done" ? "not_started" : "done" }, { title: s.status === "done" ? "Step reopened" : "Step done" })}
+                  />
+                  {s.title}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <button type="button" className="nx-more" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
+        {showMore ? "Fewer fields" : "More fields: priority and start date"}
+      </button>
+      {showMore && (
+        <div className="nx-more-body">
+          <div className="nx-field">
+            <label className="nx-field-label" htmlFor="nx-priority">Priority</label>
+            <select id="nx-priority" className="nx-input" value={task.priority ?? ""} disabled={readOnly}
+              onChange={(e) => onChange(task, { priority: (e.target.value || null) as Task["priority"] }, { title: "Priority saved" })}>
+              <option value="">Not set</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+          <div className="nx-field">
+            <label className="nx-field-label" htmlFor="nx-start">Start</label>
+            <input id="nx-start" type="date" className="nx-input" value={task.start_date?.slice(0, 10) ?? ""} disabled={readOnly}
+              onChange={(e) => onChange(task, { start_date: e.target.value || null }, { title: "Start date saved" })} />
+          </div>
+        </div>
+      )}
+
+      {!readOnly && task.status !== "done" && (
+        <div className="nx-detail-actions">
+          <button type="button" className="nx-btn nx-btn-primary" onClick={() => onChange(task, { status: "done" }, { title: "Marked done" })}>Mark done</button>
+          <Link to={`/app/projects/${data.project.id}?tab=tasks`} className="nx-link-muted">Comments and files: open in the current app</Link>
+        </div>
+      )}
+      {readOnly && <p className="nx-hint">Your account is paused, so this task is view only.</p>}
+    </article>
+  );
+}
+
+/** Hours of work: a best guess, saved when you leave the field. Empty means not estimated (never zero). */
+function EffortField({ task, readOnly, onChange }: {
+  task: Task;
+  readOnly: boolean;
+  onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<void>;
+}) {
+  const stored = task.effort_hours ?? null;
+  const [value, setValue] = useState(stored === null ? "" : String(stored));
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setValue(stored === null ? "" : String(stored)); setError(null); }, [task.id, stored]);
+
+  function commit() {
+    const text = value.trim();
+    const next = text === "" ? null : Number(text);
+    if (next !== null && (!Number.isFinite(next) || next < 0 || next > 1000)) {
+      setError("Enter hours as a number from 0 to 1000, or leave it empty.");
+      return;
+    }
+    setError(null);
+    if (next === stored) return;
+    onChange(task, { effort_hours: next }, { title: next === null ? "Hours removed" : `${next} ${next === 1 ? "hour" : "hours"} of work saved` });
+  }
+
+  return (
+    <div className="nx-field">
+      <label className="nx-field-label" htmlFor="nx-effort">Hours of work</label>
+      <input
+        id="nx-effort"
+        className="nx-input nx-input-hours"
+        inputMode="decimal"
+        value={value}
+        disabled={readOnly}
+        placeholder="Not estimated"
+        aria-invalid={!!error}
+        aria-describedby="nx-effort-hint"
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+      />
+      {error ? <p className="nx-error" role="alert" id="nx-effort-hint">{error}</p> : <p className="nx-hint" id="nx-effort-hint">Your best guess. Workload adds these up for each person, week by week.</p>}
+    </div>
+  );
+}

@@ -434,6 +434,8 @@ export type Task = {
   roadmap_item_id: string | null;
   // Optional. null = not set.
   priority?: "low" | "medium" | "high" | null;
+  // Redesign (draft): estimated hours. null = not estimated (never zero).
+  effort_hours?: number | null;
   // Dependency links (from the tasks list): how many tasks this one waits
   // on, and how many wait on it. Absent on older payloads.
   depends_on_count?: number;
@@ -1017,11 +1019,28 @@ export type CostEntry = {
   amount: number;
   incurred_date: string;
   created_at: string;
+  /** Redesign (draft): the budget line this entry is sorted into, if any. */
+  budget_line_id?: string | null;
+};
+
+/** Redesign (draft): one category of a project's budget. */
+export type BudgetLine = {
+  id: string;
+  category: string;
+  planned: number;
+  /** Promised (e.g. a signed order) but not yet spent. */
+  committed: number;
+  /** Live spending entries sorted into this line. Absent on a line the server just wrote. */
+  spent?: number;
+  sortOrder: number;
 };
 
 export type BudgetData = {
   budgetAtCompletion: number | null;
   contingencyReserve: number | null;
+  /** Redesign (draft): 1-12, the month the fiscal year starts; null = calendar years. */
+  fiscalYearStartMonth?: number | null;
+  budgetLines?: BudgetLine[];
   costEntries: CostEntry[];
   taskStats: { totalTasks: number; doneTasks: number; dueTasks: number };
   metrics: {
@@ -1181,6 +1200,8 @@ export type MyTodayData = {
     project_id: string;
     project_name: string;
     project_stage: string;
+    /** Hours of work, when estimated. Absent before redesign-04's migration. */
+    effort_hours?: number | null;
   }[];
   recentlyDone: { id: string; updated_at: string }[];
   truncated: boolean;
@@ -1328,7 +1349,19 @@ export type WorkloadTask = {
   projectName: string;
   /** The project's computed health, identical to the portfolio's verdict. */
   projectHealth: "on_track" | "at_risk" | "off_track";
+  /** Redesign (draft): estimated hours; null = not estimated. */
+  effortHours?: number | null;
+  /** Redesign: the task itself, and its start date (YYYY-MM-DD) when set. */
+  id?: string;
+  title?: string;
+  startDate?: string | null;
 };
+
+/** Redesign (draft): days off for one person, or for everyone (person null: a holiday). Dates are YYYY-MM-DD, inclusive. */
+export type TimeOff = { id: string; person: string | null; startDate: string; endDate: string; note: string | null };
+
+/** Redesign (draft): the weekly hours this account has set for one person. */
+export type WorkloadCapacity = { person: string; hoursPerWeek: number };
 
 /** One roadmap milestone inside the Workload grid's four-week window. */
 export type WorkloadMilestone = {
@@ -1345,6 +1378,10 @@ export type WorkloadData = {
   milestones: WorkloadMilestone[];
   /** YYYY-MM-DD: the Sunday the grid's four weeks start from (server-anchored). */
   windowStart: string;
+  /** Redesign (draft): weekly hours per person, as this account set them. */
+  capacity?: WorkloadCapacity[];
+  /** Redesign (draft): days off and holidays touching the four-week window. */
+  timeOff?: TimeOff[];
 };
 
 export type NotificationItem = {
@@ -1484,7 +1521,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ projectId, title, ownerName, dueDate, parentTaskId, startDate, status, description, phaseId, stakeholderId, ...(ownerUserId !== undefined ? { ownerUserId } : {}) }),
     }),
-  updateTask: (id: string, patch: Partial<Pick<Task, "status" | "title" | "owner_name" | "owner_user_id" | "due_date" | "parent_task_id" | "start_date" | "description" | "roadmap_item_id" | "priority" | "stakeholder_id">>) =>
+  updateTask: (id: string, patch: Partial<Pick<Task, "status" | "title" | "owner_name" | "owner_user_id" | "due_date" | "parent_task_id" | "start_date" | "description" | "roadmap_item_id" | "priority" | "stakeholder_id" | "effort_hours">>) =>
     request<{ task: Task }>("/tasks", {
       method: "PATCH",
       body: JSON.stringify({
@@ -1498,6 +1535,8 @@ export const api = {
         ...("roadmap_item_id" in patch ? { phaseId: patch.roadmap_item_id } : {}),
         // Same for priority: an explicit null clears it.
         ...("priority" in patch ? { priority: patch.priority } : {}),
+        // Redesign (draft): an explicit null clears the estimate.
+        ...("effort_hours" in patch ? { effortHours: patch.effort_hours } : {}),
         // Same for the stakeholder owner (v162): an explicit null unassigns it.
         ...("stakeholder_id" in patch ? { stakeholderId: patch.stakeholder_id } : {}),
       }),
@@ -1968,19 +2007,36 @@ export const api = {
   getWeeklyReport: (projectId: string) => request<WeeklyReport>(`/weekly-report?projectId=${projectId}`),
 
   getBudget: (projectId: string) => request<BudgetData>(`/budget?projectId=${projectId}`),
-  setBudget: (projectId: string, budgetAtCompletion: number | null, contingencyReserve: number | null) =>
-    request<{ ok: true }>("/budget", { method: "PATCH", body: JSON.stringify({ projectId, budgetAtCompletion, contingencyReserve }) }),
-  addCostEntry: (projectId: string, description: string, amount: number, incurredDate?: string) =>
+  // Redesign (draft): fiscalYearStartMonth is only sent when given (null
+  // goes back to calendar years); leaving it out keeps what is stored.
+  setBudget: (projectId: string, budgetAtCompletion: number | null, contingencyReserve: number | null, fiscalYearStartMonth?: number | null) =>
+    request<{ ok: true }>("/budget", { method: "PATCH", body: JSON.stringify({ projectId, budgetAtCompletion, contingencyReserve, ...(fiscalYearStartMonth !== undefined ? { fiscalYearStartMonth } : {}) }) }),
+  addCostEntry: (projectId: string, description: string, amount: number, incurredDate?: string, budgetLineId?: string | null) =>
     request<{ costEntry: CostEntry }>("/budget", {
       method: "POST",
-      body: JSON.stringify({ projectId, description, amount, incurredDate }),
+      body: JSON.stringify({ projectId, description, amount, incurredDate, ...(budgetLineId ? { budgetLineId } : {}) }),
     }),
-  updateCostEntry: (id: string, patch: { description?: string; amount?: number; incurredDate?: string }) =>
+  updateCostEntry: (id: string, patch: { description?: string; amount?: number; incurredDate?: string; budgetLineId?: string | null }) =>
     request<{ costEntry: CostEntry }>("/budget", {
       method: "PATCH",
       body: JSON.stringify({ id, ...patch }),
     }),
   deleteCostEntry: (id: string) => request<{ ok: true }>(`/budget?id=${id}`, { method: "DELETE" }),
+  // Redesign (draft): budget lines, the fiscal year, and weekly capacity.
+  addBudgetLine: (projectId: string, category: string, planned?: number, committed?: number) =>
+    request<{ budgetLine: BudgetLine }>("/budget-lines", { method: "POST", body: JSON.stringify({ projectId, category, planned, committed }) }),
+  updateBudgetLine: (id: string, patch: { category?: string; planned?: number; committed?: number; sortOrder?: number }) =>
+    request<{ budgetLine: BudgetLine }>("/budget-lines", { method: "PATCH", body: JSON.stringify({ id, ...patch }) }),
+  deleteBudgetLine: (id: string) => request<{ ok: true }>(`/budget-lines?id=${id}`, { method: "DELETE" }),
+  restoreBudgetLine: (id: string) =>
+    request<{ ok: true }>("/budget-lines", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
+  addTimeOff: (personName: string | null, startDate: string, endDate: string, note?: string) =>
+    request<{ timeOff: TimeOff }>("/time-off", { method: "POST", body: JSON.stringify({ personName, startDate, endDate, note }) }),
+  deleteTimeOff: (id: string) => request<{ ok: true }>(`/time-off?id=${id}`, { method: "DELETE" }),
+  /** Read-only: this account's days off and holidays that end on or after `from`. */
+  listTimeOff: (from: string) => request<{ timeOff: TimeOff[] }>(`/time-off?from=${encodeURIComponent(from)}`),
+  setCapacity: (personName: string, hoursPerWeek: number | null) =>
+    request<{ capacity: { person: string; hoursPerWeek: number | null } }>("/workload-capacity", { method: "PUT", body: JSON.stringify({ personName, hoursPerWeek }) }),
 
   downloadTemplate: async (projectId: string, type: "charter" | "risk-register" | "raci", filename: string) => {
     const res = await fetch(`${BASE}/templates?projectId=${projectId}&type=${type}`, { credentials: "include" });

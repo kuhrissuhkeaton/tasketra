@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../lib/auth-context";
+import { Icon } from "./icons";
+import { Logo } from "./Logo";
+import { MAIN_NAV, MORE_NAV, NEXT_BASE, PHONE_TABS, activeNav, navHref, type NavItem } from "./nav";
+import { clearBillingCache } from "./useBilling";
+
+/**
+ * The new app's frame: the sidebar from the mockups on the left, the page
+ * on the right. On tablets the sidebar opens from a Menu button instead; on
+ * phones a tab bar at the bottom holds Today, Projects, Inbox and More.
+ * The paused notice rides at the top of every page while the account is
+ * read-only (R11).
+ */
+export function Shell({ children }: { children: ReactNode }) {
+  const { user, logout } = useAuth();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  // Whichever button opened the menu (top bar or tab bar) gets focus back.
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const openMenu = (btn: HTMLButtonElement) => { opener.current = btn; setMenuOpen(true); };
+  const closeMenu = () => { setMenuOpen(false); (opener.current ?? menuBtn.current)?.focus(); };
+  const current = activeNav(pathname);
+
+  // Going somewhere closes the phone menu.
+  useEffect(() => { setMenuOpen(false); }, [pathname]);
+
+  // Escape closes the phone menu and returns focus to the Menu button.
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") closeMenu();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
+  async function signOut() {
+    clearBillingCache();
+    await logout();
+    navigate(`${NEXT_BASE}/login`, { replace: true });
+  }
+
+  const link = (item: NavItem) => (
+    <Link
+      key={item.label}
+      to={navHref(item)}
+      className="nx-nav-link"
+      aria-current={current === item ? "page" : undefined}
+    >
+      <Icon name={item.icon} />
+      {item.label}
+    </Link>
+  );
+
+  return (
+    <div className="nx">
+      <a className="nx-skip" href="#nx-main">Skip to content</a>
+      <div className="nx-layout">
+        <header className="nx-topbar">
+          <Logo to={NEXT_BASE} />
+          <button
+            ref={menuBtn}
+            type="button"
+            className="nx-menu-btn"
+            aria-expanded={menuOpen}
+            aria-controls="nx-side"
+            onClick={(e) => openMenu(e.currentTarget)}
+          >
+            <Icon name="menu" /> Menu
+          </button>
+        </header>
+
+        <nav id="nx-side" aria-label="Main" className={`nx-side${menuOpen ? " nx-side-open" : ""}`}>
+          <div className="nx-side-head">
+            <Logo to={NEXT_BASE} />
+            <button
+              type="button"
+              className="nx-menu-btn nx-side-close"
+              aria-label="Close menu"
+              onClick={closeMenu}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+          {MAIN_NAV.map(link)}
+          <div className="nx-side-group" id="nx-more-label">More</div>
+          <div role="group" aria-labelledby="nx-more-label">{MORE_NAV.map(link)}</div>
+          <div className="nx-side-foot">
+            {user && <div className="nx-side-user" title={user.email}>{user.display_name || user.email}</div>}
+            <button type="button" className="nx-side-signout" onClick={signOut}>Sign out</button>
+          </div>
+        </nav>
+
+        <main id="nx-main" className="nx-main" tabIndex={-1}>
+          {user?.plan === "paused" && <PausedNotice />}
+          {children}
+        </main>
+
+        <nav aria-label="Tabs" className="nx-tabs">
+          {PHONE_TABS.map((t) => (
+            <Link key={t.path} to={`${NEXT_BASE}/${t.path}`} className="nx-tab" aria-current={current?.path === t.path ? "page" : undefined}>
+              <Icon name={t.icon} size={22} />
+              <span>{t.label}</span>
+            </Link>
+          ))}
+          <button
+            type="button"
+            className="nx-tab"
+            aria-expanded={menuOpen}
+            aria-controls="nx-side"
+            aria-current={current && !PHONE_TABS.some((t) => t.path === current.path) ? "page" : undefined}
+            onClick={(e) => openMenu(e.currentTarget)}
+          >
+            <Icon name="menu" size={22} />
+            <span>More</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+/** R11: view-only until they subscribe. Says what happened, that work is safe, and the one way back. */
+export function PausedNotice() {
+  return (
+    <section className="nx-paused" role="status" aria-labelledby="nx-paused-title">
+      <div className="nx-paused-text">
+        <p className="nx-paused-title" id="nx-paused-title">Your account is paused</p>
+        <p>You can still view everything. To add or change things, subscribe. Your work is safe.</p>
+      </div>
+      <Link to="/app/billing" className="nx-btn nx-btn-primary">Subscribe now</Link>
+    </section>
+  );
+}

@@ -1,0 +1,447 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { api, type Assumption, type Decision, type Issue, type Project, type ProjectPeoplePayload, type Risk } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
+import { useDocumentTitle } from "../../lib/documentTitle";
+import { fmtDay } from "../../lib/format";
+import { NEXT_BASE } from "../nav";
+import { ProjectTabs } from "../ProjectTabs";
+import { LoadError, Loading } from "../states";
+import { useToast } from "../Toast";
+import {
+  ASSUMPTION_STATUS_LABEL, ISSUE_STATUS_LABEL, LEVELS, LEVEL_LABEL, RISK_STATUS_LABEL, SEVERITY_LABEL,
+  activeAssumptions, activeIssues, activeRisks, openDecisions, riskMap, riskSentence, waitingOn, type Level,
+} from "../risks";
+
+type Data = { project: Project; risks: Risk[]; issues: Issue[]; assumptions: Assumption[]; decisions: Decision[]; people: string[] };
+type Show = "risks" | "issues" | "assumptions" | "decisions";
+const SHOWS: Show[] = ["risks", "issues", "assumptions", "decisions"];
+const SHOW_LABEL: Record<Show, string> = { risks: "Risks", issues: "Issues", assumptions: "Assumptions", decisions: "Decisions" };
+type Words = { title: string; detail?: string };
+
+/** Risks and decisions (mockup R3): everything that could go wrong or needs an answer, with one owner each. */
+export default function Risks() {
+  const { id = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const show: Show = SHOWS.includes(params.get("show") as Show) ? (params.get("show") as Show) : "risks";
+  const { user } = useAuth();
+  const toast = useToast();
+  const [data, setData] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const causeRef = useRef<HTMLInputElement>(null);
+  const readOnly = user?.plan === "paused";
+  useDocumentTitle(data ? `Risks and decisions · ${data.project.name}` : "Risks and decisions");
+
+  async function load() {
+    setFailed(false);
+    try {
+      const [{ project }, { risks }, { issues }, { assumptions }, { decisions }, people] = await Promise.all([
+        api.getProject(id),
+        api.listRisks(id),
+        api.listIssues(id),
+        api.listAssumptions(id).catch(() => ({ assumptions: [] as Assumption[] })),
+        api.listDecisions(id).catch(() => ({ decisions: [] as Decision[] })),
+        api.getProjectPeople(id).catch(() => null as ProjectPeoplePayload | null),
+      ]);
+      setData({ project, risks, issues, assumptions, decisions, people: [...new Set((people?.people ?? []).map((p) => p.name).filter(Boolean))] });
+    } catch {
+      setFailed(true);
+    }
+  }
+  useEffect(() => { setData(null); load(); }, [id]);
+
+  /** Save a change at once, offer Undo, and put it back if it fails. */
+  async function save<K extends "risks" | "issues" | "assumptions", T extends Data[K][number]>(
+    kind: K, item: T, patch: Partial<T>, words: Words,
+  ) {
+    const before: Partial<T> = {};
+    for (const k of Object.keys(patch) as (keyof T)[]) before[k] = item[k];
+    const apply = (p: Partial<T>) => setData((d) => d && { ...d, [kind]: (d[kind] as T[]).map((x) => (x.id === item.id ? { ...x, ...p } : x)) });
+    const send = (p: Partial<T>) =>
+      kind === "risks" ? api.updateRisk(item.id, p as Partial<Risk>)
+        : kind === "issues" ? api.updateIssue(item.id, p as Partial<Issue>)
+          : api.updateAssumption(item.id, p as Partial<Assumption>);
+    apply(patch);
+    try {
+      await send(patch);
+      toast.show({ ...words, undo: async () => { apply(before); try { await send(before); } catch { await load(); } } });
+    } catch {
+      apply(before);
+      toast.show({ title: "That change did not save", detail: "Nothing was lost. Try again in a moment." });
+    }
+  }
+
+  if (failed) return <LoadError what="the risks and decisions" onRetry={load} />;
+  if (!data) return <Loading label="Loading risks and decisions" />;
+
+  const base = `${NEXT_BASE}/projects/${id}`;
+  const risks = activeRisks(data.risks);
+  const issues = activeIssues(data.issues);
+  const assumptions = activeAssumptions(data.assumptions);
+  const decisions = openDecisions(data.decisions);
+  const counts: Record<Show, number> = { risks: risks.length, issues: issues.length, assumptions: assumptions.length, decisions: decisions.length };
+  const pick = (s: Show) => { setOpenId(null); setParams(s === "risks" ? {} : { show: s }, { replace: true }); };
+  const added = <T,>(kind: "risks" | "issues" | "assumptions", item: T, title: string) => {
+    setData((d) => d && { ...d, [kind]: [...(d[kind] as T[]), item] });
+    setOpenId((item as { id: string }).id);
+    toast.show({ title, detail: "Give it one owner and a next step." });
+  };
+
+  return (
+    <>
+      <div className="nx-page-head">
+        <div style={{ minWidth: 0 }}>
+          <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects`}>Projects</Link> / <Link to={base}>{data.project.name}</Link> / Risks and decisions</p>
+          <h1 className="nx-h1">Risks and decisions</h1>
+          <p className="nx-lede">Everything that could go wrong or needs an answer, with one owner each.</p>
+        </div>
+        {!readOnly && (
+          <button type="button" className="nx-btn nx-btn-primary" onClick={() => { pick("risks"); setTimeout(() => causeRef.current?.focus(), 0); }}>Add a risk</button>
+        )}
+      </div>
+      <ProjectTabs projectId={id} />
+
+      <div className="nx-split">
+        <section className="nx-card" aria-label="Log">
+          <div className="nx-tabs nx-tabs-log" role="tablist" aria-label="Show">
+            {SHOWS.map((s) => (
+              <button key={s} type="button" role="tab" id={`nx-tab-${s}`} aria-controls="nx-log-panel" aria-selected={show === s} className="nx-tab" onClick={() => pick(s)}>
+                {SHOW_LABEL[s]} ({counts[s]})
+              </button>
+            ))}
+          </div>
+          <div id="nx-log-panel" role="tabpanel" aria-labelledby={`nx-tab-${show}`}>
+            {show === "risks" && (
+              <RiskList risks={risks} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(r, p, w) => save("risks", r, p, w)} />
+            )}
+            {show === "issues" && (
+              <>
+                {!readOnly && <QuickAdd label="New issue" placeholder="Something that is already going wrong" onAdd={async (title) => { const { issue } = await api.createIssue(id, title); added("issues", issue, "Issue added"); }} />}
+                <IssueList issues={issues} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(i, p, w) => save("issues", i, p, w)} />
+              </>
+            )}
+            {show === "assumptions" && (
+              <>
+                {!readOnly && <QuickAdd label="New assumption" placeholder="Something you are counting on being true" onAdd={async (text) => { const { assumption } = await api.createAssumption(id, text); added("assumptions", assumption, "Assumption added"); }} />}
+                <AssumptionList items={assumptions} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(a, p, w) => save("assumptions", a, p, w)} />
+              </>
+            )}
+            {show === "decisions" && <DecisionList decisions={decisions} projectId={id} />}
+          </div>
+        </section>
+
+        <div className="nx-stack">
+          {!readOnly && (
+            <AddRisk causeRef={causeRef} onAdd={async (title, likelihood, impact) => {
+              const { risk } = await api.createRisk(id, title, undefined, likelihood, impact);
+              pick("risks");
+              added("risks", risk, "Risk added");
+            }} />
+          )}
+          <RiskMap risks={data.risks} />
+          <section className="nx-card nx-card-pad" aria-labelledby="nx-waiting-title">
+            <h2 className="nx-report-h" id="nx-waiting-title">Decisions waiting on others</h2>
+            {decisions.length === 0 ? (
+              <p className="nx-hint">Nothing is waiting on anyone.</p>
+            ) : (
+              <ul className="nx-plain-list">
+                {decisions.slice(0, 4).map((d) => (
+                  <li key={d.id}>
+                    <strong>{d.title}</strong>
+                    <span className="nx-muted">{waitingOn(d)}{d.deadline ? `, due ${fmtDay(d.deadline, { year: false })}` : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+
+type ListProps<T> = {
+  people: string[];
+  readOnly: boolean;
+  openId: string | null;
+  setOpenId: (id: string | null) => void;
+  save: (item: T, patch: Partial<T>, words: Words) => void;
+};
+
+function RiskList({ risks, ...p }: ListProps<Risk> & { risks: Risk[] }) {
+  if (risks.length === 0) return <Empty title="No open risks" text="Write one down as soon as you think of it. A risk is anything that might go wrong." />;
+  return (
+    <ul className="nx-list">
+      {risks.map((r, i) => (
+        <Item key={r.id} id={r.id} {...p}
+          title={r.title}
+          tag={`R${i + 1}`}
+          facts={[`Likelihood: ${LEVEL_LABEL[r.probability]}`, `Impact: ${LEVEL_LABEL[r.impact]}`, `Owner: ${r.owner_name || "No one yet"}`, ...(r.status === "monitoring" ? ["Watching"] : [])]}
+          next={r.mitigation ? `Next step: ${r.mitigation}` : "No next step yet"}
+          warn={!r.owner_name || !r.mitigation}
+        >
+          <div className="nx-edit-grid">
+            <LevelSelect label="Likelihood" value={r.probability} disabled={p.readOnly} onChange={(v) => p.save(r, { probability: v }, { title: `Likelihood set to ${LEVEL_LABEL[v]}` })} />
+            <LevelSelect label="Impact" value={r.impact} disabled={p.readOnly} onChange={(v) => p.save(r, { impact: v }, { title: `Impact set to ${LEVEL_LABEL[v]}` })} />
+            <OwnerField value={r.owner_name} people={p.people} disabled={p.readOnly} onSave={(v) => p.save(r, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
+            <label className="nx-field">
+              <span className="nx-field-label">Status</span>
+              <select className="nx-input" value={r.status} disabled={p.readOnly} onChange={(e) => p.save(r, { status: e.target.value as Risk["status"] }, { title: `Marked ${RISK_STATUS_LABEL[e.target.value as Risk["status"]].toLowerCase()}` })}>
+                {(Object.keys(RISK_STATUS_LABEL) as Risk["status"][]).map((s) => <option key={s} value={s}>{RISK_STATUS_LABEL[s]}</option>)}
+              </select>
+            </label>
+          </div>
+          <TextField label="Next step" value={r.mitigation} placeholder="What will you do to make it less likely or less harmful?" disabled={p.readOnly}
+            onSave={(v) => p.save(r, { mitigation: v }, { title: "Next step saved" })} />
+        </Item>
+      ))}
+    </ul>
+  );
+}
+
+function IssueList({ issues, ...p }: ListProps<Issue> & { issues: Issue[] }) {
+  if (issues.length === 0) return <Empty title="No open issues" text="An issue is a risk that has already happened. None right now." />;
+  return (
+    <ul className="nx-list">
+      {issues.map((x, i) => (
+        <Item key={x.id} id={x.id} {...p}
+          title={x.title}
+          tag={`I${i + 1}`}
+          facts={[`Severity: ${SEVERITY_LABEL[x.severity]}`, `Owner: ${x.owner_name || "No one yet"}`, ISSUE_STATUS_LABEL[x.status]]}
+          warn={!x.owner_name}
+        >
+          <div className="nx-edit-grid">
+            <label className="nx-field">
+              <span className="nx-field-label">Severity</span>
+              <select className="nx-input" value={x.severity} disabled={p.readOnly} onChange={(e) => p.save(x, { severity: e.target.value as Issue["severity"] }, { title: `Severity set to ${SEVERITY_LABEL[e.target.value as Issue["severity"]]}` })}>
+                {(Object.keys(SEVERITY_LABEL) as Issue["severity"][]).map((s) => <option key={s} value={s}>{SEVERITY_LABEL[s]}</option>)}
+              </select>
+            </label>
+            <label className="nx-field">
+              <span className="nx-field-label">Status</span>
+              <select className="nx-input" value={x.status} disabled={p.readOnly} onChange={(e) => p.save(x, { status: e.target.value as Issue["status"] }, { title: `Marked ${ISSUE_STATUS_LABEL[e.target.value as Issue["status"]].toLowerCase()}` })}>
+                {(Object.keys(ISSUE_STATUS_LABEL) as Issue["status"][]).map((s) => <option key={s} value={s}>{ISSUE_STATUS_LABEL[s]}</option>)}
+              </select>
+            </label>
+            <OwnerField value={x.owner_name} people={p.people} disabled={p.readOnly} onSave={(v) => p.save(x, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
+          </div>
+        </Item>
+      ))}
+    </ul>
+  );
+}
+
+function AssumptionList({ items, ...p }: ListProps<Assumption> & { items: Assumption[] }) {
+  if (items.length === 0) return <Empty title="Nothing left to check" text="An assumption is something you are counting on. Write it down so someone checks it." />;
+  return (
+    <ul className="nx-list">
+      {items.map((a, i) => (
+        <Item key={a.id} id={a.id} {...p}
+          title={a.statement}
+          tag={`A${i + 1}`}
+          facts={[ASSUMPTION_STATUS_LABEL[a.status], `Owner: ${a.owner_name || "No one yet"}`, a.check_by ? `Check by ${fmtDay(a.check_by, { year: false })}` : "No check date"]}
+          warn={a.status === "invalidated" || !a.owner_name}
+        >
+          <div className="nx-edit-grid">
+            <label className="nx-field">
+              <span className="nx-field-label">Status</span>
+              <select className="nx-input" value={a.status} disabled={p.readOnly} onChange={(e) => p.save(a, { status: e.target.value as Assumption["status"] }, { title: `Marked ${ASSUMPTION_STATUS_LABEL[e.target.value as Assumption["status"]].toLowerCase()}` })}>
+                {(Object.keys(ASSUMPTION_STATUS_LABEL) as Assumption["status"][]).map((s) => <option key={s} value={s}>{ASSUMPTION_STATUS_LABEL[s]}</option>)}
+              </select>
+            </label>
+            <label className="nx-field">
+              <span className="nx-field-label">Check by</span>
+              <input type="date" className="nx-input" value={a.check_by?.slice(0, 10) ?? ""} disabled={p.readOnly}
+                onChange={(e) => p.save(a, { check_by: e.target.value || null }, { title: e.target.value ? `Check by ${fmtDay(e.target.value, { year: false })}` : "Check date removed" })} />
+            </label>
+            <OwnerField value={a.owner_name} people={p.people} disabled={p.readOnly} onSave={(v) => p.save(a, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
+          </div>
+        </Item>
+      ))}
+    </ul>
+  );
+}
+
+function DecisionList({ decisions, projectId }: { decisions: Decision[]; projectId: string }) {
+  const oldApp = `/app/projects/${projectId}?tab=decisions`;
+  return (
+    <>
+      {decisions.length === 0 ? (
+        <Empty title="No decisions waiting" text="When you need an answer from someone, ask for it so it has a name and a date." />
+      ) : (
+        <ul className="nx-list">
+          {decisions.map((d, i) => (
+            <li key={d.id} className="nx-row nx-log-row">
+              <div className="nx-row-main">
+                <p className="nx-row-title"><span className="nx-tag nx-tag-soft">D{i + 1}</span> {d.title}</p>
+                <p className="nx-row-sub">Waiting on {waitingOn(d)}{d.deadline ? `, due ${fmtDay(d.deadline, { year: false })}` : ", no due date"}{d.records.length ? `. ${d.records.length} ${d.records.length === 1 ? "answer" : "answers"} so far` : ""}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="nx-hint nx-log-foot">To ask for a decision or confirm an answer, <Link to={oldApp}>open Decisions in the current app</Link>.</p>
+    </>
+  );
+}
+
+/** One row of the log: a summary, and the editor when opened. */
+function Item({ id, title, tag, facts, next, warn, openId, setOpenId, readOnly, children }: {
+  id: string; title: string; tag: string; facts: string[]; next?: string; warn: boolean;
+  openId: string | null; setOpenId: (id: string | null) => void; readOnly: boolean; children: React.ReactNode;
+}) {
+  const open = openId === id;
+  return (
+    <li className={`nx-row nx-log-row${open ? " nx-row-on" : ""}`}>
+      <div className="nx-row-main">
+        <p className="nx-row-title"><span className="nx-tag nx-tag-soft">{tag}</span> {title}</p>
+        <p className="nx-row-sub">{facts.join(" · ")}</p>
+        {next && <p className={`nx-row-sub${warn ? " nx-warn" : ""}`}>{next}</p>}
+        {!next && warn && <p className="nx-row-sub nx-warn">Needs an owner</p>}
+        {open && <div className="nx-log-edit">{children}</div>}
+      </div>
+      <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" aria-expanded={open} aria-label={`${open ? "Close" : readOnly ? "View" : "Edit"}: ${title}`} onClick={() => setOpenId(open ? null : id)}>
+        {open ? "Close" : readOnly ? "View" : "Edit"}
+      </button>
+    </li>
+  );
+}
+
+function LevelSelect({ label, value, disabled, onChange }: { label: string; value: Level; disabled: boolean; onChange: (v: Level) => void }) {
+  return (
+    <label className="nx-field">
+      <span className="nx-field-label">{label}</span>
+      <select className="nx-input" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as Level)}>
+        {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABEL[l]}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function OwnerField({ value, people, disabled, onSave }: { value: string | null; people: string[]; disabled: boolean; onSave: (v: string | null) => void }) {
+  const [text, setText] = useState(value ?? "");
+  useEffect(() => setText(value ?? ""), [value]);
+  const listId = useRef(`nx-people-${Math.random().toString(36).slice(2)}`).current;
+  const commit = () => { const v = text.trim() || null; if (v !== (value || null)) onSave(v); };
+  return (
+    <label className="nx-field">
+      <span className="nx-field-label">Owner</span>
+      <input className="nx-input" list={listId} value={text} disabled={disabled} placeholder="One person" maxLength={200}
+        onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
+      <datalist id={listId}>{people.map((n) => <option key={n} value={n} />)}</datalist>
+    </label>
+  );
+}
+
+function TextField({ label, value, placeholder, disabled, onSave }: { label: string; value: string | null; placeholder: string; disabled: boolean; onSave: (v: string | null) => void }) {
+  const [text, setText] = useState(value ?? "");
+  useEffect(() => setText(value ?? ""), [value]);
+  return (
+    <label className="nx-field">
+      <span className="nx-field-label">{label}</span>
+      <textarea className="nx-input nx-report-text" rows={2} value={text} disabled={disabled} placeholder={placeholder}
+        onChange={(e) => setText(e.target.value)} onBlur={() => { const v = text.trim() || null; if (v !== (value || null)) onSave(v); }} />
+    </label>
+  );
+}
+
+function QuickAdd({ label, placeholder, onAdd }: { label: string; placeholder: string; onAdd: (text: string) => Promise<void> }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inputId = `nx-qa-${label.replace(/\s+/g, "-").toLowerCase()}`;
+  return (
+    <form className="nx-quickadd nx-quickadd-flat" noValidate onSubmit={async (e) => {
+      e.preventDefault();
+      if (!text.trim()) { setError("Write it down first."); return; }
+      setError(null); setBusy(true);
+      try { await onAdd(text.trim()); setText(""); } catch { setError("We could not add it. Try again in a moment."); } finally { setBusy(false); }
+    }}>
+      <label className="nx-sr-only" htmlFor={inputId}>{label}</label>
+      <input id={inputId} className="nx-input" placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} />
+      <button type="submit" className="nx-btn nx-btn-primary" disabled={busy}>Add</button>
+      {error && <p className="nx-error" role="alert" style={{ flexBasis: "100%", margin: 0 }}>{error}</p>}
+    </form>
+  );
+}
+
+/** "If ___, then ___": a risk in the PM's own words. */
+function AddRisk({ causeRef, onAdd }: { causeRef: React.RefObject<HTMLInputElement | null>; onAdd: (title: string, likelihood: Level, impact: Level) => Promise<void> }) {
+  const [cause, setCause] = useState("");
+  const [effect, setEffect] = useState("");
+  const [likelihood, setLikelihood] = useState<Level>("medium");
+  const [impact, setImpact] = useState<Level>("medium");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const sentence = riskSentence(cause, effect);
+  return (
+    <form className="nx-card nx-card-pad nx-addrisk" noValidate aria-labelledby="nx-addrisk-title" onSubmit={async (e) => {
+      e.preventDefault();
+      if (!sentence) { setError("Finish both halves of the sentence."); return; }
+      setError(null); setBusy(true);
+      try { await onAdd(sentence, likelihood, impact); setCause(""); setEffect(""); } catch { setError("We could not add the risk. Try again in a moment."); } finally { setBusy(false); }
+    }}>
+      <h2 className="nx-report-h" id="nx-addrisk-title">Adding a risk? Finish this sentence.</h2>
+      <label className="nx-sentence">
+        <span>If</span>
+        <input ref={causeRef} className="nx-input" value={cause} onChange={(e) => setCause(e.target.value)} placeholder="the contract award is protested" aria-label="If" maxLength={240} />
+      </label>
+      <label className="nx-sentence">
+        <span>then</span>
+        <input className="nx-input" value={effect} onChange={(e) => setEffect(e.target.value)} placeholder="Gate 1 slips by up to six weeks" aria-label="then" maxLength={240} />
+      </label>
+      <div className="nx-edit-grid">
+        <LevelSelect label="How likely?" value={likelihood} disabled={false} onChange={setLikelihood} />
+        <LevelSelect label="How bad?" value={impact} disabled={false} onChange={setImpact} />
+      </div>
+      {error && <p className="nx-error" role="alert" style={{ margin: 0 }}>{error}</p>}
+      <button type="submit" className="nx-btn nx-btn-primary" disabled={busy}>Add the risk</button>
+      <p className="nx-hint">We turn your sentence into a risk. Then give it one owner and a next step.</p>
+    </form>
+  );
+}
+
+/** Likelihood by impact, as a real table so the counts are read out. */
+function RiskMap({ risks }: { risks: Risk[] }) {
+  const map = riskMap(risks);
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-map-title">
+      <h2 className="nx-report-h" id="nx-map-title">Risk map</h2>
+      <table className="nx-riskmap">
+        <caption className="nx-sr-only">Open risks by likelihood and impact</caption>
+        <thead>
+          <tr>
+            <td />
+            {LEVELS.map((l) => <th key={l} scope="col">{LEVEL_LABEL[l]}<span className="nx-sr-only"> likelihood</span></th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {map.map((row) => (
+            <tr key={row.impact}>
+              <th scope="row">{LEVEL_LABEL[row.impact]}<span className="nx-sr-only"> impact</span></th>
+              {row.cells.map((c) => (
+                <td key={c.likelihood} className={`nx-heat nx-heat-${heat(c.likelihood, row.impact)}${c.count ? "" : " nx-heat-zero"}`}>{c.count || <span aria-label="none">·</span>}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="nx-hint">Across: how likely. Down: how bad. Top right needs attention first.</p>
+    </section>
+  );
+}
+
+function heat(likelihood: Level, impact: Level): "low" | "mid" | "high" {
+  const s = LEVELS.indexOf(likelihood) + LEVELS.indexOf(impact);
+  return s >= 3 ? "high" : s === 2 ? "mid" : "low";
+}
+
+function Empty({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="nx-empty nx-empty-flat">
+      <p className="nx-empty-title">{title}</p>
+      <p>{text}</p>
+    </div>
+  );
+}

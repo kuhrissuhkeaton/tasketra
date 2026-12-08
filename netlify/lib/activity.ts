@@ -12,7 +12,7 @@ import { isWebhookUrlSafeToDispatch } from "./ssrf-guard.ts";
 import { currentUserId } from "./requestContext.ts";
 import { fmtDay } from "./format.ts";
 
-export type EntityType = "task" | "issue" | "risk" | "stakeholder" | "decision" | "member" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "project" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "status_update" | "cost_entry";
+export type EntityType = "task" | "issue" | "risk" | "stakeholder" | "decision" | "member" | "assumption" | "dependency" | "change_request" | "lesson" | "meeting" | "project" | "document" | "roadmap_item" | "quality_item" | "procurement_item" | "comm_plan_item" | "compliance_item" | "objective" | "key_result" | "status_update" | "cost_entry" | "budget_line";
 export type ActivityAction = "created" | "updated" | "deleted" | "restored";
 
 export async function logActivity(

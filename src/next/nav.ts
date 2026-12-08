@@ -1,0 +1,53 @@
+import type { IconName } from "./icons";
+
+// The navigation from the mockups: six main places, then "More".
+// `ready` marks screens already built in the new app; the rest show a
+// short "being built" page so every link goes somewhere honest.
+
+export const NEXT_BASE = "/next";
+
+export type NavItem = { label: string; path: string; icon: IconName; ready: boolean };
+
+export const MAIN_NAV: NavItem[] = [
+  { label: "Home", path: "", icon: "home", ready: true },
+  { label: "My work", path: "my-work", icon: "mywork", ready: true },
+  { label: "Projects", path: "projects", icon: "projects", ready: true },
+  { label: "Timeline", path: "timeline", icon: "timeline", ready: true },
+  { label: "Reports", path: "reports", icon: "reports", ready: true },
+  { label: "People", path: "people", icon: "people", ready: true },
+];
+
+export const MORE_NAV: NavItem[] = [
+  { label: "Programs", path: "programs", icon: "programs", ready: false },
+  { label: "Meetings", path: "meetings", icon: "meetings", ready: false },
+  { label: "Workload", path: "workload", icon: "workload", ready: true },
+  { label: "Budget", path: "budget", icon: "budget", ready: true },
+  { label: "Risks and decisions", path: "risks", icon: "risks", ready: true },
+  { label: "Inbox", path: "inbox", icon: "inbox", ready: true },
+  { label: "Help", path: "help", icon: "help", ready: false },
+  { label: "Settings", path: "settings", icon: "settings", ready: false },
+];
+
+export const ALL_NAV = [...MAIN_NAV, ...MORE_NAV];
+
+/**
+ * The phone tab bar (mockups U7, R9, R10): the three places people go most,
+ * by thumb. A fourth tab, More, opens the full menu.
+ */
+export const PHONE_TABS: { label: string; path: string; icon: IconName }[] = [
+  { label: "Today", path: "my-work", icon: "mywork" },
+  { label: "Projects", path: "projects", icon: "projects" },
+  { label: "Inbox", path: "inbox", icon: "inbox" },
+];
+
+export function navHref(item: NavItem): string {
+  return item.path ? `${NEXT_BASE}/${item.path}` : NEXT_BASE;
+}
+
+/** The nav item a pathname belongs to (deeper pages light up their section). */
+export function activeNav(pathname: string): NavItem | undefined {
+  const rest = pathname.replace(/\/+$/, "").slice(NEXT_BASE.length).replace(/^\//, "");
+  if (rest === "") return MAIN_NAV[0];
+  const first = rest.split("/")[0];
+  return ALL_NAV.find((n) => n.path === first);
+}

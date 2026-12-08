@@ -51,6 +51,8 @@ const Privacy = lazyPage(() => import("./pages/legal/Privacy"));
 const AcceptableUse = lazyPage(() => import("./pages/legal/AcceptableUse"));
 const Cookies = lazyPage(() => import("./pages/legal/Cookies"));
 const NotFound = lazyPage(() => import("./pages/NotFound"));
+// The new app built from the approved mockups, beside the current one until switch-over.
+const NextApp = lazyPage(() => import("./next/NextApp"));
 const Forbidden = lazyPage(() => import("./pages/Forbidden"));
 
 function RouteLoading() {
@@ -159,6 +161,7 @@ export default function App() {
             <Route path="/legal/privacy" element={<Privacy />} />
             <Route path="/legal/acceptable-use" element={<AcceptableUse />} />
             <Route path="/legal/cookies" element={<Cookies />} />
+            <Route path="/next/*" element={<NextApp />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

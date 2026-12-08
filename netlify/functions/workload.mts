@@ -104,9 +104,11 @@ export default withSentry(async (req: Request) => {
     // then the stakeholder's name, then the literal "Unassigned";
     // member_first puts the member reference first, §2.8).
     database.sql`
-      SELECT ${ownerExpr} AS owner,
+      SELECT t.id, t.title, ${ownerExpr} AS owner,
              to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
-             t.project_id, p.name AS project_name
+             to_char(t.start_date, 'YYYY-MM-DD') AS start_date,
+             t.project_id, p.name AS project_name,
+             t.effort_hours::float8 AS effort_hours
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
       LEFT JOIN stakeholders s ON s.id = t.stakeholder_id
@@ -150,11 +152,20 @@ export default withSentry(async (req: Request) => {
   }
 
   const tasks = (taskRows as any[]).map((t) => ({
+    // Redesign (additive): which task, and when it starts, so the new
+    // Workload can spread a task's hours across the days it is open and
+    // point at a task to move.
+    id: t.id as string,
+    title: t.title as string,
+    startDate: t.start_date as string | null,
     owner: t.owner as string,
     dueDate: t.due_date as string | null,
     projectId: t.project_id,
     projectName: t.project_name,
     projectHealth: healthById.get(t.project_id) ?? "on_track",
+    // Redesign (additive): hours estimated for the task, null when nobody
+    // has estimated it -- never read as zero.
+    effortHours: t.effort_hours === null || t.effort_hours === undefined ? null : Number(t.effort_hours),
   }));
 
   const milestones = (milestoneRows as any[]).map((r) => ({
@@ -166,7 +177,31 @@ export default withSentry(async (req: Request) => {
     projectName: r.project_name,
   }));
 
-  return json({ tasks, milestones, windowStart });
+  // Redesign (additive): the weekly hours this account has set for each
+  // person (netlify/functions/workload-capacity.mts writes them). Each
+  // account keeps its own list; a person missing here has no capacity set.
+  const capacityRows = await database.sql`
+    SELECT person_name, hours_per_week::float8 AS hours_per_week
+    FROM workload_capacity WHERE account_user_id = ${userId}
+    ORDER BY lower(person_name)
+  `;
+  const capacity = (capacityRows as any[]).map((r) => ({ person: r.person_name as string, hoursPerWeek: Number(r.hours_per_week) }));
+
+  // Redesign (additive): days off and holidays this account recorded that
+  // touch the four-week window (netlify/functions/time-off.mts writes them).
+  // person null = everyone (a holiday).
+  const timeOffRows = await database.sql`
+    SELECT id, person_name, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date, note
+    FROM time_off
+    WHERE account_user_id = ${userId} AND end_date >= ${windowStart}::date AND start_date <= ${windowEnd}::date
+    ORDER BY start_date, person_name NULLS FIRST
+  `;
+  const timeOff = (timeOffRows as any[]).map((r) => ({
+    id: r.id as string, person: (r.person_name ?? null) as string | null,
+    startDate: r.start_date as string, endDate: r.end_date as string, note: (r.note ?? null) as string | null,
+  }));
+
+  return json({ tasks, milestones, windowStart, capacity, timeOff });
 });
 
 export const config: Config = { path: "/api/workload" };
