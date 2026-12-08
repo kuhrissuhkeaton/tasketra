@@ -45,6 +45,11 @@ describe("legal pages carry the single-offer language (v223)", () => {
     expect(text).toContain("A payment method is required to start the trial.");
     expect(text).toContain("unlimited projects and 25GB of storage");
     expect(text).toContain("you keep full access until then");
+    // v239: no legacy free tier; invited people still work in shared projects.
+    expect(text).not.toContain("keep the free tier");
+    expect(text).not.toContain("up to 3");
+    expect(text).toContain("There is no free plan.");
+    expect(text).toContain("you can still work in projects other people invite you to");
   });
 
   it("terms: founding is awarded at email verification, first 100, free permanently", () => {

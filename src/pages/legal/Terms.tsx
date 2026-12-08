@@ -3,7 +3,7 @@ import { PRO_MONTHLY_USD, PRO_ANNUAL_USD } from "../../lib/pricing";
 
 export default function Terms() {
   return (
-    <LegalLayout title="Terms of Service" updated="December 7, 2026">
+    <LegalLayout title="Terms of Service" updated="December 8, 2026">
       <p>
         These Terms of Service ("Terms") are a legal agreement between you and Tasketra ("Tasketra," "we," "us," or
         "our") governing your access to and use of Tasketra, our project management application available at
@@ -82,8 +82,8 @@ export default function Terms() {
       <p>
         Tasketra is a subscription service. A subscription costs ${PRO_MONTHLY_USD}/month or
         ${PRO_ANNUAL_USD}/year, starts with a 14-day free trial, and gives you unlimited projects and 25GB of
-        storage. Accounts created before subscriptions launched keep the free tier they started on (up to 3
-        projects and 2GB of storage) unless they subscribe.
+        storage. There is no free plan. Without a subscription or a trial, you can still work in projects
+        other people invite you to, but you can't create your own.
       </p>
       <p>
         <strong>A payment method is required to start the trial.</strong> If you don't cancel before the trial

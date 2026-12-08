@@ -227,7 +227,7 @@ export default function People() {
           </section>
           {isAdmin && <RenameCard workspaceId={workspaceId} current={data.workspace.name} placeholder={team} onSaved={reload} />}
           {data.isCreator && !readOnly && (
-            <p className="nx-muted nx-people-note">To hand the team to another Admin, use <a href="/app/people">the classic People page</a>. It asks for your password.</p>
+            <HandOverCard workspaceId={workspaceId} team={team} members={members} myId={user?.id ?? ""} onDone={reload} />
           )}
         </aside>
       </div>
@@ -365,6 +365,73 @@ function RenameCard({ workspaceId, current, placeholder, onSaved }: { workspaceI
         <input id="nx-team-name" className="nx-input" value={name} placeholder={placeholder} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="nx-btn nx-btn-outline" disabled={busy || !name.trim() || name.trim() === current}>Save</button>
       </form>
+    </section>
+  );
+}
+
+/** The owner hands the team to another Admin. Password first, then one
+ *  plain confirmation; the server checks both again and emails both people. */
+function HandOverCard({ workspaceId, team, members, myId, onDone }: { workspaceId: string; team: string; members: Member[]; myId: string; onDone: () => void }) {
+  const toast = useToast();
+  const [target, setTarget] = useState("");
+  const [password, setPassword] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  // The server's rule: ownership only moves to an active Admin of this team.
+  const admins = members.filter((m) => m.role === "admin" && m.userId !== myId && !m.isCreator);
+  const chosen = admins.find((m) => m.userId === target);
+
+  async function handOver() {
+    if (!chosen || !password || busy) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      await api.transferWorkspaceOwnership(workspaceId, chosen.userId, password);
+      toast.show({ title: `${chosen.name} now owns ${team}`, detail: "You stay on as an Admin. You both get an email about the change." });
+      onDone();
+    } catch (err) {
+      setAsking(false);
+      setProblem(kindMessage(err, "The team was not handed over. Try again in a moment."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-handover-title">
+      <h2 className="nx-eyebrow" id="nx-handover-title">Hand over the team</h2>
+      {admins.length === 0 ? (
+        <p className="nx-muted nx-people-note">The team can only go to another Admin. Make someone an Admin first, and this will let you hand {team} to them.</p>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); if (chosen && password) { setProblem(""); setAsking(true); } }}>
+          <p className="nx-muted nx-people-note">Make another Admin the owner of {team}. You stay on as an Admin, and both of you get an email about the change.</p>
+          <div className="nx-field">
+            <label htmlFor="nx-handover-to" className="nx-field-label">New owner</label>
+            <select id="nx-handover-to" className="nx-input" value={target} onChange={(e) => { setTarget(e.target.value); setAsking(false); setProblem(""); }}>
+              <option value="">Choose an Admin</option>
+              {admins.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}
+            </select>
+          </div>
+          <div className="nx-field">
+            <label htmlFor="nx-handover-password" className="nx-field-label">Your password</label>
+            <input id="nx-handover-password" className="nx-input" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setProblem(""); }} aria-describedby="nx-handover-help" />
+            <p id="nx-handover-help" className="nx-muted nx-people-note">We ask for it because this cannot be undone from here. Only the new owner can hand the team back.</p>
+          </div>
+          {problem && <p className="nx-error" role="alert">{problem}</p>}
+          {asking && chosen ? (
+            <div className="nx-confirm nx-team-end" role="group" aria-labelledby="nx-handover-ask">
+              <p id="nx-handover-ask">Make {chosen.name} the owner of {team}? You will stay on as an Admin.</p>
+              <div className="nx-confirm-actions">
+                <button type="button" className="nx-btn nx-btn-primary" onClick={handOver} disabled={busy}>{busy ? "Handing over..." : `Yes, make ${chosen.name} the owner`}</button>
+                <button type="button" className="nx-btn nx-btn-outline" onClick={() => setAsking(false)} disabled={busy}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <button type="submit" className="nx-btn nx-btn-outline" disabled={!chosen || !password}>Hand over the team</button>
+          )}
+        </form>
+      )}
     </section>
   );
 }

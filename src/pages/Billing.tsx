@@ -268,7 +268,7 @@ export default function Billing() {
           {plan === "free" && (
             <>
               <p className="muted">
-                Right now you're on the free plan: up to 3 active projects (finished projects don't count), up to 25 members in your workspace, and 2GB of document storage.
+                You don't have a plan right now. You can keep working in the projects you were invited to. To create your own projects, start a plan below.
               </p>
               {trialOffer ? (
                 <p>

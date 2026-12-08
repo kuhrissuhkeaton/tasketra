@@ -768,6 +768,9 @@ tbody .nx-wl-person { padding: 10px 12px 10px 16px !important; font-weight: 600;
 .nx-person-name { white-space: normal; }
 .nx-role-select { width: auto; min-width: 120px; min-height: 44px; }
 .nx-person-actions { display: flex; gap: 14px; }
+/* The role control and its links stay together, so on a phone they wrap as one
+   group under the name instead of a link jumping to the left edge. */
+.nx-person-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .nx-wrap { white-space: normal; }
 .nx-confirm { flex-basis: 100%; background: var(--nx-red-soft); border-radius: 12px; padding: 12px 14px; }
 .nx-confirm p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; }
@@ -798,6 +801,7 @@ tbody .nx-wl-person { padding: 10px 12px 10px 16px !important; font-weight: 600;
   .nx-person > .nx-role-select { margin-left: 50px; }
   .nx-person > .nx-pill { margin-left: 50px; }
   .nx-person .nx-person-actions { margin-left: 50px; }
+  .nx-person > .nx-person-controls { margin-left: 50px; flex-basis: calc(100% - 50px); }
   .nx-person .nx-row-title { white-space: normal; overflow-wrap: anywhere; }
 }
 

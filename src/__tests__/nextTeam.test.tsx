@@ -135,6 +135,15 @@ describe("Team page", () => {
     expect(text()).toContain("Their access ends in 30 days");
   });
 
+  it("keeps a guest's role and links together, so on a phone they wrap as one group under the name", async () => {
+    await render();
+    const link = button("Change when access ends for alex@vendor.com")!;
+    const group = link.closest(".nx-person-controls")!;
+    expect(group).not.toBeNull();
+    expect(group.querySelector("select")).not.toBeNull();
+    expect(group.contains(button("Remove alex@vendor.com")!)).toBe(true);
+  });
+
   it("changes a guest's end date, and gives an ended guest access again", async () => {
     await render();
     await click(button("Change when access ends for alex@vendor.com"));

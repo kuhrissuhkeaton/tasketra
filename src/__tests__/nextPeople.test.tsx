@@ -16,6 +16,7 @@ const mocks = {
   getWorkspaceSummary: vi.fn(), getPeople: vi.fn(), setWorkspaceMemberRole: vi.fn(), removeWorkspaceMember: vi.fn(),
   inviteToWorkspace: vi.fn(), resendWorkspaceInvite: vi.fn(), revokeWorkspaceInvite: vi.fn(), resolveSuspendedInvite: vi.fn(),
   renameWorkspace: vi.fn(), respondToWorkspaceInvite: vi.fn(), getOwnerMapping: vi.fn(), confirmOwnerMapping: vi.fn(), undoOwnerMapping: vi.fn(),
+  transferWorkspaceOwnership: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -113,6 +114,14 @@ async function choose(el: HTMLSelectElement | HTMLTextAreaElement, value: string
   await settle();
 }
 
+async function type(el: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+}
+
 describe("People page", () => {
   it("lists the team with roles, invites, and what each role can do", async () => {
     await render();
@@ -192,6 +201,59 @@ describe("People page", () => {
     expect(text()).toContain('"Maria" is now Maria Santos');
     await click(button("Undo"));
     expect(mocks.undoOwnerMapping).toHaveBeenCalledWith("b1");
+  });
+
+  it("hands the team to another Admin: password, then one plain confirmation", async () => {
+    mocks.transferWorkspaceOwnership.mockResolvedValue({ ok: true });
+    await render();
+    expect(text()).not.toContain("classic People page");
+    const to = container.querySelector("#nx-handover-to") as HTMLSelectElement;
+    // Only other Admins can take the team; Members are not offered.
+    expect([...to.options].map((o) => o.textContent)).toEqual(["Choose an Admin", "Maria Santos"]);
+    expect((container.querySelector('label[for="nx-handover-password"]') as HTMLElement).textContent).toBe("Your password");
+    expect(button("Hand over the team").disabled).toBe(true);
+    await choose(to, "u2");
+    await type(container.querySelector("#nx-handover-password") as HTMLInputElement, "secret");
+    await click(button("Hand over the team"));
+    expect(mocks.transferWorkspaceOwnership).not.toHaveBeenCalled();
+    expect(text()).toContain("Make Maria Santos the owner of Case team? You will stay on as an Admin.");
+    await click(button("Yes, make Maria Santos the owner"));
+    expect(mocks.transferWorkspaceOwnership).toHaveBeenCalledWith("w1", "u2", "secret");
+    expect(text()).toContain("Maria Santos now owns Case team");
+  });
+
+  it("can cancel a hand-over, and says so plainly when the password is wrong", async () => {
+    mocks.transferWorkspaceOwnership.mockRejectedValue(new Error("That password isn't right."));
+    await render();
+    await choose(container.querySelector("#nx-handover-to") as HTMLSelectElement, "u2");
+    await type(container.querySelector("#nx-handover-password") as HTMLInputElement, "wrong");
+    await click(button("Hand over the team"));
+    await click(button("Cancel"));
+    expect(text()).not.toContain("Make Maria Santos the owner");
+    await click(button("Hand over the team"));
+    await click(button("Yes, make Maria Santos the owner"));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("That password isn't right.");
+    expect(button("Hand over the team")).toBeDefined();
+  });
+
+  it("explains what to do first when there is no other Admin", async () => {
+    mocks.getPeople.mockResolvedValue(payload({ members: [MEMBERS[0], MEMBERS[1]] }));
+    await render();
+    expect(text()).toContain("Make someone an Admin first");
+    expect(container.querySelector("#nx-handover-to")).toBeNull();
+  });
+
+  it("shows the hand-over only to the owner, and not while paused", async () => {
+    mocks.getPeople.mockResolvedValue(payload({ isCreator: false }));
+    currentUser = { ...currentUser, id: "u2" };
+    await render();
+    expect(text()).not.toContain("Hand over the team");
+    act(() => root.unmount());
+    root = createRoot(container);
+    mocks.getPeople.mockResolvedValue(payload());
+    currentUser = { ...currentUser, id: "u1", plan: "paused" };
+    await render();
+    expect(text()).not.toContain("Hand over the team");
   });
 
   it("is view only for Members", async () => {

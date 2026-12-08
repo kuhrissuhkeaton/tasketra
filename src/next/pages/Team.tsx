@@ -132,27 +132,29 @@ export default function Team() {
                         {[memberSub(m), access, rolesOn && notChosen ? "Added before roles. Choose a role when you are ready" : null].filter(Boolean).join(" · ")}
                       </div>
                     </div>
-                    {canChange ? (
-                      <>
-                        <label htmlFor={selectId} className="nx-sr-only">Role for {m.email} on this project</label>
-                        <select id={selectId} className="nx-input nx-input-sm nx-role-select" value={role} onChange={(e) => changeAccess(m, e.target.value as AccessRole)}>
-                          {!canGive.includes(role) && <option value={role} disabled>{fiveRoleLabel(role)} (from before roles)</option>}
-                          {FIVE_ROLES.filter((r) => canGive.includes(r.key)).map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-                        </select>
-                      </>
-                    ) : rolesOn ? (
-                      <span className={`nx-pill ${ended ? "nx-pill-soon" : "nx-pill-neutral"}`}>{fiveRoleLabel(role)}{ended ? " · access ended" : ""}</span>
-                    ) : null}
-                    {canChange && role === "guest" && editingDate !== m.id && (
-                      <button type="button" className="nx-more" onClick={() => setEditingDate(m.id)} aria-label={`Change when access ends for ${m.email}`}>
-                        {ended ? "Give access again" : "Change end date"}
-                      </button>
-                    )}
-                    {(canManage || me(m)) && !readOnly && (
-                      <button type="button" className="nx-more" onClick={() => setConfirming(m.id)} aria-label={me(m) ? "Leave this project" : `Remove ${m.email}`}>
-                        {me(m) ? "Leave" : "Remove"}
-                      </button>
-                    )}
+                    <div className="nx-person-controls">
+                      {canChange ? (
+                        <>
+                          <label htmlFor={selectId} className="nx-sr-only">Role for {m.email} on this project</label>
+                          <select id={selectId} className="nx-input nx-input-sm nx-role-select" value={role} onChange={(e) => changeAccess(m, e.target.value as AccessRole)}>
+                            {!canGive.includes(role) && <option value={role} disabled>{fiveRoleLabel(role)} (from before roles)</option>}
+                            {FIVE_ROLES.filter((r) => canGive.includes(r.key)).map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+                          </select>
+                        </>
+                      ) : rolesOn ? (
+                        <span className={`nx-pill ${ended ? "nx-pill-soon" : "nx-pill-neutral"}`}>{fiveRoleLabel(role)}{ended ? " · access ended" : ""}</span>
+                      ) : null}
+                      {canChange && role === "guest" && editingDate !== m.id && (
+                        <button type="button" className="nx-more" onClick={() => setEditingDate(m.id)} aria-label={`Change when access ends for ${m.email}`}>
+                          {ended ? "Give access again" : "Change end date"}
+                        </button>
+                      )}
+                      {(canManage || me(m)) && !readOnly && (
+                        <button type="button" className="nx-more" onClick={() => setConfirming(m.id)} aria-label={me(m) ? "Leave this project" : `Remove ${m.email}`}>
+                          {me(m) ? "Leave" : "Remove"}
+                        </button>
+                      )}
+                    </div>
                     {editingDate === m.id && (
                       <EndDateForm
                         email={m.email}
