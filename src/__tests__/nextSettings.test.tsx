@@ -22,7 +22,7 @@ vi.mock("../lib/api", () => ({
 import Settings from "../next/pages/Settings";
 import { ToastProvider } from "../next/Toast";
 import { Shell } from "../next/Shell";
-import { appearanceAttrs, readAppearance, resetAppearanceCache, setAppearance } from "../next/appearance";
+import { appearanceAttrs, readAppearance, resetAppearanceCache, schemeFor, setAppearance } from "../next/appearance";
 import { MORE_NAV } from "../next/nav";
 
 let container: HTMLDivElement;
@@ -30,6 +30,7 @@ let root: Root;
 beforeAll(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; });
 beforeEach(() => {
   window.localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
   resetAppearanceCache();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -212,5 +213,79 @@ describe("Settings > Notifications", () => {
     await act(async () => { [...notify().querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click(); });
     await flush();
     expect(choice("When someone answers your decision").checked).toBe(true);
+  });
+});
+
+// A stand-in for the computer or phone's light/dark setting.
+function fakeDevice(dark: boolean) {
+  const listeners = new Set<() => void>();
+  const mq = {
+    get matches() { return dark; },
+    addEventListener: (_: string, l: () => void) => listeners.add(l),
+    removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+  };
+  window.matchMedia = vi.fn(() => mq) as unknown as typeof window.matchMedia;
+  return { set: (next: boolean) => { dark = next; listeners.forEach((l) => l()); } };
+}
+
+describe("dark mode (Settings, Appearance, Theme)", () => {
+  afterEach(() => { delete (window as any).matchMedia; });
+
+  it("works out light or dark from the choice and the device", () => {
+    expect(schemeFor("light", true)).toBe("light");
+    expect(schemeFor("dark", false)).toBe("dark");
+    expect(schemeFor("system", true)).toBe("dark");
+    expect(schemeFor("system", false)).toBe("light");
+  });
+
+  it("Dark turns the whole app dark right away, remembers it, and shares it with the classic app", async () => {
+    fakeDevice(false);
+    await render(true);
+    const rootEl = container.querySelector(".nx")!;
+    expect(rootEl.getAttribute("data-scheme")).toBe("light");
+    expect(button("Match my device").getAttribute("aria-checked")).toBe("true");
+    await click(button("Dark"));
+    expect(rootEl.getAttribute("data-scheme")).toBe("dark");
+    expect(button("Dark").getAttribute("aria-checked")).toBe("true");
+    expect(button("Light").getAttribute("aria-checked")).toBe("false");
+    expect(window.localStorage.getItem("tasketra.theme")).toBe("dark");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    await click(button("Light"));
+    expect(rootEl.getAttribute("data-scheme")).toBe("light");
+    expect(window.localStorage.getItem("tasketra.theme")).toBe("light");
+  });
+
+  it("Match my device follows the device, and changes when the device does", async () => {
+    window.localStorage.setItem("tasketra.theme", "light");
+    const device = fakeDevice(true);
+    await render(true);
+    const rootEl = container.querySelector(".nx")!;
+    expect(rootEl.getAttribute("data-scheme")).toBe("light"); // an explicit Light wins over the device
+    await click(button("Match my device"));
+    expect(rootEl.getAttribute("data-scheme")).toBe("dark");
+    expect(window.localStorage.getItem("tasketra.theme")).toBeNull();
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    await act(async () => { device.set(false); });
+    expect(rootEl.getAttribute("data-scheme")).toBe("light");
+  });
+
+  it("the Theme choice is a labelled group with a plain explanation", async () => {
+    await render();
+    const group = container.querySelector('[role="radiogroup"][aria-labelledby="nx-set-theme"]')!;
+    expect(group.querySelectorAll('[role="radio"]')).toHaveLength(3);
+    expect(text()).toContain("Match my device follows your computer or phone setting.");
+    expect(text()).not.toContain("light only");
+  });
+
+  it("the styles: no hard-coded white, a dark set of colours, and printing stays light", async () => {
+    // @ts-ignore node builtin in a jsdom test
+    const { readFileSync } = await import("node:fs");
+    const css: string = readFileSync("src/next/next.css", "utf8");
+    expect(css).not.toMatch(/(?:color|background|border(?:-color)?):[^;]*#fff\b/i);
+    const dark = css.slice(css.indexOf("@media screen {"), css.indexOf('.nx[data-motion="reduce"]'));
+    expect(dark).toContain('.nx[data-scheme="dark"]');
+    for (const token of ["--nx-ink", "--nx-muted", "--nx-paper", "--nx-card", "--nx-line", "--nx-on-ink"]) {
+      expect(dark).toContain(`${token}:`);
+    }
   });
 });

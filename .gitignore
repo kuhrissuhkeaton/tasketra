@@ -36,3 +36,7 @@ dist-ssr
 
 # Claude working files
 Claude outputs/
+
+# Redesign mockups and release files, kept on Karissa's computer only
+/design/
+/redesign-*.diff

@@ -7,6 +7,7 @@ import { rememberTrialIntent } from "../../lib/trialIntent";
 import { markTimezoneFilled } from "../../lib/timezoneNote";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { Logo } from "../Logo";
+import { useRootAttrs } from "../appearance";
 import { NEXT_BASE } from "../nav";
 import { PRO_ANNUAL_USD, PRO_MONTHLY_USD } from "../../lib/pricing";
 
@@ -21,6 +22,7 @@ export default function SignIn() {
   const { user, loading, refresh, sessionExpired } = useAuth();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const rootAttrs = useRootAttrs();
   const [mode, setMode] = useState<Mode>(params.get("mode") === "register" ? "register" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -59,7 +61,7 @@ export default function SignIn() {
   }
 
   return (
-    <div className="nx">
+    <div className="nx" {...rootAttrs}>
       <main className="nx-auth">
         <div className="nx-card nx-auth-card">
           <Logo large />

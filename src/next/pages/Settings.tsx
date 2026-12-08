@@ -3,7 +3,7 @@ import { api, type EmailPreferences } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { clearTimezoneFilled, wasTimezoneFilled } from "../../lib/timezoneNote";
-import { TEXT_SIZES, setAppearance, useAppearance } from "../appearance";
+import { TEXT_SIZES, THEMES, chooseTheme, setAppearance, useAppearance, useTheme } from "../appearance";
 import { kindMessage } from "../people";
 import { useToast } from "../Toast";
 
@@ -190,10 +190,29 @@ function NotificationsCard() {
 
 function AppearanceCard() {
   const a = useAppearance();
+  const theme = useTheme();
   return (
     <section className="nx-card nx-card-pad" aria-labelledby="nx-set-look">
       <h2 className="nx-settings-title" id="nx-set-look">Appearance</h2>
       <p className="nx-muted">These apply right away, on this device.</p>
+      <div>
+        <p className="nx-field-label" id="nx-set-theme">Theme</p>
+        <div className="nx-seg" role="radiogroup" aria-labelledby="nx-set-theme" aria-describedby="nx-set-theme-help">
+          {THEMES.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="radio"
+              aria-checked={theme === t.value}
+              className="nx-seg-btn"
+              onClick={() => chooseTheme(t.value)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="nx-fine" id="nx-set-theme-help">Match my device follows your computer or phone setting. Your choice also applies to the classic app.</p>
+      </div>
       <div>
         <p className="nx-field-label" id="nx-set-size">Text size</p>
         <div className="nx-seg" role="radiogroup" aria-labelledby="nx-set-size">
@@ -218,9 +237,8 @@ function AppearanceCard() {
       </label>
       <label className="nx-toggle">
         <input type="checkbox" checked={a.highContrast} onChange={(e) => setAppearance({ highContrast: e.target.checked })} />
-        <span className="nx-toggle-text"><b>High contrast</b><span className="nx-muted">Stronger borders and darker text.</span></span>
+        <span className="nx-toggle-text"><b>High contrast</b><span className="nx-muted">Stronger borders and clearer text.</span></span>
       </label>
-      <p className="nx-fine">The new design is light only for now. Dark mode is still in the classic app's Account page.</p>
     </section>
   );
 }

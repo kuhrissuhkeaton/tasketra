@@ -5,8 +5,8 @@ export function LogoMark({ size = 20 }: { size?: number }) {
   const w = (46 / 20) * size;
   return (
     <svg width={w} height={size} viewBox="0 0 46 20" fill="none" aria-hidden="true" style={{ flex: "none" }}>
-      <rect x="1.2" y="1.2" width="43.6" height="17.6" rx="8.8" stroke="#1B2415" strokeWidth="2.4" />
-      <path d="M9 7v6M37 7v6" stroke="#1B2415" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="1.2" y="1.2" width="43.6" height="17.6" rx="8.8" stroke="currentColor" strokeWidth="2.4" />
+      <path d="M9 7v6M37 7v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       <ellipse cx="23" cy="10" rx="5.2" ry="4.2" fill="#C8E63C" />
     </svg>
   );

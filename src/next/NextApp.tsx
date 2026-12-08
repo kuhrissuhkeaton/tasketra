@@ -26,6 +26,7 @@ import Me from "./pages/Me";
 import Programs from "./pages/Programs";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
+import { useRootAttrs } from "./appearance";
 import "./next.css";
 
 /**
@@ -44,7 +45,8 @@ export default function NextApp() {
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
-  if (loading) return <div className="nx"><p className="nx-sr-only" role="status">Loading</p></div>;
+  const rootAttrs = useRootAttrs();
+  if (loading) return <div className="nx" {...rootAttrs}><p className="nx-sr-only" role="status">Loading</p></div>;
   if (!user) return <Navigate to={`${NEXT_BASE}/login`} replace />;
   if (user.emailVerified === false) return <VerifyEmailGate />;
   return <>{children}</>;

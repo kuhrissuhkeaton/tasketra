@@ -5,7 +5,7 @@ import { Icon } from "./icons";
 import { Logo } from "./Logo";
 import { MAIN_NAV, MORE_NAV, NEXT_BASE, PHONE_TABS, activeNav, isMePath, navHref, tabFor, type NavItem } from "./nav";
 import { clearBillingCache } from "./useBilling";
-import { appearanceAttrs, useAppearance } from "./appearance";
+import { useRootAttrs } from "./appearance";
 import { readShortcut } from "./shortcuts";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 
@@ -20,7 +20,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const appearance = useAppearance();
+  const rootAttrs = useRootAttrs();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuBtn = useRef<HTMLButtonElement>(null);
   // Whichever button opened the menu (top bar or tab bar) gets focus back.
@@ -80,7 +80,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="nx" {...appearanceAttrs(appearance)}>
+    <div className="nx" {...rootAttrs}>
       <a className="nx-skip" href="#nx-main">Skip to content</a>
       <div className="nx-layout">
         <header className="nx-topbar">
