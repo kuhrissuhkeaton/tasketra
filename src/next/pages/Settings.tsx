@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api } from "../../lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { api, type EmailPreferences } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { clearTimezoneFilled, wasTimezoneFilled } from "../../lib/timezoneNote";
@@ -24,12 +24,13 @@ export default function Settings() {
         <div>
           <p className="nx-crumb">Settings</p>
           <h1 className="nx-h1">Your settings</h1>
-          <p className="nx-lede">Your profile, how Tasketra looks to you, and how you sign in.</p>
+          <p className="nx-lede">Your profile, how Tasketra looks to you, which emails you get, and how you sign in.</p>
         </div>
       </div>
       <div className="nx-settings">
         <ProfileCard />
         <AppearanceCard />
+        <NotificationsCard />
         <PasswordCard />
         <SignOutCard />
         <MoreCard />
@@ -101,6 +102,89 @@ function ProfileCard() {
         <button type="submit" className="nx-btn nx-btn-primary" disabled={!dirty || busy}>{busy ? "Saving…" : dirty ? "Save profile" : "Saved"}</button>
       </div>
     </form>
+  );
+}
+
+const EMAIL_CHOICES: { key: keyof EmailPreferences; label: string; hint: string; foundingOnly?: boolean }[] = [
+  { key: "decisionResponses", label: "When someone answers your decision", hint: "Their answer is always saved in Tasketra, whatever you choose here." },
+  { key: "inviteAccepted", label: "When someone accepts your invitation", hint: "You can always see who joined on the People page." },
+  { key: "founderNews", label: "Check-ins and news from Tasketra", hint: "Occasional updates for founding members, and a short check-in about every two weeks.", foundingOnly: true },
+];
+
+/** Settings > Notifications: the emails a person can turn off. Each change saves right away. */
+function NotificationsCard() {
+  const toast = useToast();
+  const [prefs, setPrefs] = useState<EmailPreferences | null>(null);
+  const [founding, setFounding] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saving, setSaving] = useState<keyof EmailPreferences | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoadFailed(false);
+    try {
+      const res = await api.getEmailPreferences();
+      setPrefs(res.prefs);
+      setFounding(res.foundingMember);
+    } catch {
+      setLoadFailed(true);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  async function change(key: keyof EmailPreferences, on: boolean) {
+    if (!prefs) return;
+    const before = prefs;
+    setPrefs({ ...prefs, [key]: on });
+    setSaving(key);
+    setError(null);
+    try {
+      const res = await api.updateEmailPreferences({ [key]: on });
+      setPrefs(res.prefs);
+      const label = EMAIL_CHOICES.find((c) => c.key === key)!.label;
+      toast.show({ title: on ? "Email turned on" : "Email turned off", detail: label });
+    } catch (err) {
+      setPrefs(before);
+      setError(kindMessage(err, "That change did not save. Check your connection and try again."));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-set-notify">
+      <h2 className="nx-settings-title" id="nx-set-notify">Notifications</h2>
+      <p className="nx-muted">Choose which emails you get. Each change saves right away.</p>
+      {loadFailed ? (
+        <div role="alert">
+          <p>We could not load your email choices.</p>
+          <button type="button" className="nx-btn nx-btn-outline" onClick={() => void load()}>Try again</button>
+        </div>
+      ) : !prefs ? (
+        <p className="nx-muted" role="status">Loading your email choices…</p>
+      ) : (
+        <fieldset className="nx-notify-list">
+          <legend className="nx-field-label">Email me</legend>
+          {EMAIL_CHOICES.filter((c) => !c.foundingOnly || founding).map((c) => (
+            <label key={c.key} className="nx-toggle">
+              <input
+                type="checkbox"
+                checked={prefs[c.key]}
+                disabled={saving !== null}
+                aria-describedby={`nx-notify-${c.key}`}
+                onChange={(e) => void change(c.key, e.target.checked)}
+              />
+              <span className="nx-toggle-text">
+                <b>{c.label}</b>
+                <span className="nx-muted" id={`nx-notify-${c.key}`}>{prefs[c.key] ? "On. " : "Off. "}{c.hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {error && <p className="nx-error" role="alert">{error}</p>}
+      <p className="nx-fine">Emails about your account, like password resets, sign-in and billing, always come, so you never miss something important.</p>
+    </section>
   );
 }
 

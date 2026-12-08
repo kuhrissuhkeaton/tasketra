@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import * as Sentry from "@sentry/react";
 import App from "./App";
 import { ErrorPage } from "./components/ErrorPage";
+import { NewVersionBanner } from "./components/NewVersionBanner";
 import { initDensity } from "./lib/density";
 import "./index.css";
 
@@ -62,6 +63,7 @@ function ErrorFallback() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Sentry.ErrorBoundary fallback={<ErrorFallback />}>
+      <NewVersionBanner />
       <BrowserRouter>
         <App />
       </BrowserRouter>

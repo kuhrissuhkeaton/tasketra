@@ -121,6 +121,7 @@ export default withSentry(async (req: Request) => {
         JOIN projects p ON p.id = dr2.project_id
         JOIN users u ON u.id = p.owner_id
         WHERE dr2.id = ${decision.id}
+          AND u.email_decision_responses -- Settings > Notifications (redesign)
       `;
       if (owner?.owner_email) {
         await sendEmail(

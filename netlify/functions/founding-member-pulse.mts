@@ -4,6 +4,7 @@ import { getEnv } from "../lib/env.ts";
 import { sendEmail } from "../lib/notify.ts";
 import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { withSentry } from "../lib/sentry.ts";
+import { ensureNewsToken, newsFooterLine } from "../lib/emailPrefs.ts";
 
 // A short, personal check-in to founding members -- not a survey widget,
 // just a plain email inviting a reply. Runs weekly, but each person only
@@ -25,6 +26,7 @@ export default withSentry(async () => {
   const due = await database.sql`
     SELECT id, email FROM users
     WHERE founding_member = true
+      AND email_founder_news -- Settings > Notifications (redesign)
       AND (last_pulse_sent_at IS NULL OR last_pulse_sent_at < now() - (${COOLDOWN_DAYS} || ' days')::interval)
   `;
 
@@ -35,19 +37,23 @@ export default withSentry(async () => {
     try {
       // v224: text part unchanged; the branded shell wraps it like every
       // other user-facing email (no action link, so no button).
+      // Redesign (Settings > Notifications): each ends with the person's own
+      // one-click link to stop check-ins and news.
+      const stopLine = newsFooterLine(await ensureNewsToken(database, user.id));
       const pulseHtml = brandedEmailHtml({
         headline: "How's Tasketra working for you?",
         intro: [
           "Quick check-in since you're one of the first people actually using Tasketra: how's it going? Anything missing, confusing, or just annoying?",
           "Hit reply and tell me -- I read every one, and it genuinely shapes what gets built next.",
         ],
+        outro: [stopLine],
       });
       const result = await sendEmail(
         user.email,
         "How's Tasketra working for you?",
         `Hi,\n\nQuick check-in since you're one of the first people actually using Tasketra: how's it going?` +
           ` Anything missing, confusing, or just annoying?\n\nHit reply and tell me -- I read every one, and it` +
-          ` genuinely shapes what gets built next.\n\n-- Karissa`,
+          ` genuinely shapes what gets built next.\n\n-- Karissa\n\n--\n${stopLine}`,
         adminEmail || undefined,
         pulseHtml
       );

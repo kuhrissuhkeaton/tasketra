@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
 import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
 import { createWorkspaceInvite, hashInviteToken } from "../../lib/workspaces.ts";
@@ -150,6 +150,32 @@ describe("R6 T6 — workspace invite lifecycle", () => {
       SELECT owner_user_id FROM tasks WHERE project_id = ${w.project.id} AND title = 'Guest task'
     `;
     expect(task.owner_user_id).toBe(invitee.id);
+  });
+
+  it("tells the inviter when an invitation is accepted, unless they turned that email off (Settings > Notifications)", async () => {
+    const realFetch = globalThis.fetch;
+    const sent: string[] = [];
+    process.env.RESEND_API_KEY = "k";
+    globalThis.fetch = vi.fn(async (_u: any, init: any) => { const b = JSON.parse(init.body); sent.push(`${b.to}|${b.subject}`); return new Response("{}", { status: 200 }); }) as any;
+    try {
+      const w = await buildWorld();
+      const database = db();
+      const accept = async (email: string) => {
+        const invitee = await createTestUser(email);
+        const created = await createWorkspaceInvite(database, { workspaceId: w.workspaceId, email, invitedBy: w.owner.id });
+        if (!created.ok) throw new Error("invite failed");
+        sent.length = 0;
+        expect((await respond(invitee, "accept", created.rawToken)).status).toBe(200);
+      };
+      await accept("inv-yes@example.com");
+      expect(sent.filter((s) => s.startsWith("inv-owner@example.com|") && s.includes("accepted your invitation"))).toHaveLength(1);
+      await database.sql`UPDATE users SET email_invite_accepted = false WHERE id = ${w.owner.id}`;
+      await accept("inv-no@example.com");
+      expect(sent.filter((s) => s.startsWith("inv-owner@example.com|"))).toHaveLength(0);
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.RESEND_API_KEY;
+    }
   });
 
   it("decline deletes the row (the invitee's private answer); revoke does the same from the Admin side", async () => {

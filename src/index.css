@@ -4677,3 +4677,14 @@ a.tn-row-title:hover { text-decoration: underline; }
   cursor: pointer; padding: 4px;
 }
 
+
+/* "A new version of Tasketra is ready" (components/NewVersionBanner). */
+.tk-newversion-region { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10000; width: max-content; max-width: calc(100% - 24px); }
+.tk-newversion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px 12px 18px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.22); background: #1f2617; color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); font-family: inherit; font-size: 15px; line-height: 1.4; }
+.tk-newversion-text { margin: 0; flex: 1 1 260px; }
+.tk-newversion-actions { display: flex; gap: 8px; }
+.tk-newversion-actions button { min-height: 44px; padding: 0 18px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer; }
+.tk-newversion-reload { background: #dcf27a; color: #1f2617; border: 2px solid #dcf27a; }
+.tk-newversion-later { background: transparent; color: #fff; border: 2px solid rgba(255, 255, 255, 0.7); }
+.tk-newversion-actions button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+@media print { .tk-newversion-region { display: none; } }

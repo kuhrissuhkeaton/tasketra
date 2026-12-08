@@ -332,7 +332,8 @@ export async function acceptWorkspaceInvite(
     summary: `${displayNameOf(user)} joined ${wsName}`,
   });
   if (row.invited_by) {
-    const [inviter] = await database.sql`SELECT email FROM users WHERE id = ${row.invited_by}`;
+    // Settings > Notifications (redesign): skipped if they turned it off.
+    const [inviter] = await database.sql`SELECT email FROM users WHERE id = ${row.invited_by} AND email_invite_accepted`;
     if (inviter?.email) {
       await sendEmail(
         inviter.email,

@@ -977,3 +977,8 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-rb-sched-main .nx-row-sub { overflow-wrap: anywhere; margin-top: 4px; white-space: normal; overflow: visible; text-overflow: clip; }
 .nx-rb-sched-pill { margin-left: 8px; vertical-align: middle; }
 .nx-rb-sched-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Settings > Notifications */
+.nx-notify-list { border: 0; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
+.nx-notify-list legend { padding: 0; margin-bottom: 6px; }
+.nx-notify-list .nx-toggle input:disabled { cursor: progress; }

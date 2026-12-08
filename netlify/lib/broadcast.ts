@@ -6,6 +6,7 @@
 
 import { getEnv } from "./env.ts";
 import { sendEmail } from "./notify.ts";
+import { ensureNewsToken, newsFooterLine } from "./emailPrefs.ts";
 
 export const MAX_SUBJECT = 150;
 export const MAX_BODY = 10000;
@@ -25,10 +26,14 @@ export function firstNameOf(displayName: string | null | undefined): string {
   return first.slice(0, 40);
 }
 
-/** Fills {first_name} (or {{first_name}}); someone with no name on file gets "there". */
-export function renderBody(body: string, firstName: string | null | undefined): string {
+/**
+ * Fills {first_name} (or {{first_name}}); someone with no name on file gets "there".
+ * With a stop line (redesign, Settings > Notifications), it goes after the footer:
+ * the person's own one-click link to stop check-ins and news.
+ */
+export function renderBody(body: string, firstName: string | null | undefined, stopLine?: string): string {
   const name = firstName && firstName.trim() ? firstName.trim() : "there";
-  return body.replace(/\{\{\s*first_name\s*\}\}|\{\s*first_name\s*\}/g, name) + FOOTER;
+  return body.replace(/\{\{\s*first_name\s*\}\}|\{\s*first_name\s*\}/g, name) + FOOTER + (stopLine ? `\n${stopLine}` : "");
 }
 
 export function validateBroadcast(subject: unknown, body: unknown): string | null {
@@ -40,10 +45,10 @@ export function validateBroadcast(subject: unknown, body: unknown): string | nul
   return null;
 }
 
-/** Founding members who have confirmed their email. */
+/** Founding members who have confirmed their email and still want check-ins and news. */
 export async function countFoundingAudience(database: any): Promise<number> {
   const [{ count }] = await database.sql`
-    SELECT count(*)::int AS count FROM users WHERE founding_member = true AND email_verified_at IS NOT NULL
+    SELECT count(*)::int AS count FROM users WHERE founding_member = true AND email_verified_at IS NOT NULL AND email_founder_news
   `;
   return count;
 }
@@ -71,7 +76,7 @@ export async function createBroadcast(
     INSERT INTO admin_broadcast_recipients (broadcast_id, email, user_id, first_name)
     SELECT ${broadcast.id}, u.email, u.id, split_part(trim(COALESCE(u.display_name, '')), ' ', 1)
     FROM users u
-    WHERE u.founding_member = true AND u.email_verified_at IS NOT NULL
+    WHERE u.founding_member = true AND u.email_verified_at IS NOT NULL AND u.email_founder_news
     ON CONFLICT DO NOTHING
   `;
   const [{ count }] = await database.sql`SELECT count(*)::int AS count FROM admin_broadcast_recipients WHERE broadcast_id = ${broadcast.id}`;
@@ -149,9 +154,16 @@ export async function sendNextBatch(
       await database.sql`UPDATE admin_broadcast_recipients SET status = 'pending' WHERE broadcast_id = ${broadcastId} AND email = ${r.email}`;
       continue;
     }
+    // Turned off check-ins and news after this was queued: drop them from it.
+    const [pref] = r.user_id ? await database.sql`SELECT email_founder_news FROM users WHERE id = ${r.user_id}` : [];
+    if (pref && !pref.email_founder_news) {
+      await database.sql`DELETE FROM admin_broadcast_recipients WHERE broadcast_id = ${broadcastId} AND email = ${r.email}`;
+      continue;
+    }
     let result: { sent: boolean; reason?: string };
     try {
-      result = await send(r.email, broadcast.subject, renderBody(broadcast.body, r.first_name), replyTo);
+      const token = r.user_id ? await ensureNewsToken(database, r.user_id) : null;
+      result = await send(r.email, broadcast.subject, renderBody(broadcast.body, r.first_name, newsFooterLine(token)), replyTo);
     } catch (err) {
       result = { sent: false, reason: err instanceof Error ? err.message : "send_error" };
     }

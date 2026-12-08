@@ -14,7 +14,7 @@ vi.mock("../lib/auth-context", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
 
-const mocks = { updateProfile: vi.fn(), changePassword: vi.fn(), signOutEverywhere: vi.fn() };
+const mocks = { updateProfile: vi.fn(), changePassword: vi.fn(), signOutEverywhere: vi.fn(), getEmailPreferences: vi.fn(), updateEmailPreferences: vi.fn() };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
 }));
@@ -40,6 +40,8 @@ beforeEach(() => {
   mocks.updateProfile.mockResolvedValue({ user: {} });
   mocks.changePassword.mockResolvedValue({ ok: true });
   mocks.signOutEverywhere.mockResolvedValue({ ok: true });
+  mocks.getEmailPreferences.mockResolvedValue({ prefs: { decisionResponses: true, inviteAccepted: true, founderNews: true }, foundingMember: false });
+  mocks.updateEmailPreferences.mockImplementation(async (patch: any) => ({ prefs: { decisionResponses: true, inviteAccepted: true, founderNews: true, ...patch } }));
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
@@ -160,5 +162,55 @@ describe("Settings page", () => {
     await render();
     expect(container.querySelector('a[href="/app/billing"]')?.textContent).toBe("Open billing");
     expect(container.querySelectorAll('a[href="/app/account"]').length).toBe(2);
+  });
+});
+
+describe("Settings > Notifications", () => {
+  const notify = () => container.querySelector('[aria-labelledby="nx-set-notify"]')!;
+  const choice = (label: string) => toggle(label);
+
+  it("shows each email that can be turned off, all on to start, and says account emails always come", async () => {
+    await render();
+    expect(notify().textContent).toContain("Choose which emails you get. Each change saves right away.");
+    expect(choice("When someone answers your decision").checked).toBe(true);
+    expect(choice("When someone accepts your invitation").checked).toBe(true);
+    expect(notify().textContent).not.toContain("Check-ins and news from Tasketra"); // founding members only
+    expect(notify().textContent).toContain("Emails about your account, like password resets, sign-in and billing, always come");
+    expect(container.querySelector(".nx-notify-list legend")?.textContent).toBe("Email me");
+  });
+
+  it("founding members also see check-ins and news from Tasketra", async () => {
+    mocks.getEmailPreferences.mockResolvedValue({ prefs: { decisionResponses: true, inviteAccepted: true, founderNews: false }, foundingMember: true });
+    await render();
+    expect(choice("Check-ins and news from Tasketra").checked).toBe(false);
+    expect(notify().textContent).toContain("Off. Occasional updates for founding members");
+  });
+
+  it("saves a change straight away and says so in words, not only with the checkbox", async () => {
+    await render();
+    await act(async () => { choice("When someone answers your decision").click(); });
+    await flush();
+    expect(mocks.updateEmailPreferences).toHaveBeenCalledWith({ decisionResponses: false });
+    expect(choice("When someone answers your decision").checked).toBe(false);
+    expect(notify().textContent).toContain("Off. Their answer is always saved in Tasketra");
+    expect(text()).toContain("Email turned off");
+  });
+
+  it("puts the switch back and explains when a change does not save", async () => {
+    mocks.updateEmailPreferences.mockRejectedValue(new Error("network down"));
+    await render();
+    await act(async () => { choice("When someone accepts your invitation").click(); });
+    await flush();
+    expect(choice("When someone accepts your invitation").checked).toBe(true);
+    expect(notify().querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  });
+
+  it("offers to try again if the choices cannot be loaded", async () => {
+    mocks.getEmailPreferences.mockRejectedValueOnce(new Error("down"));
+    await render();
+    expect(notify().textContent).toContain("We could not load your email choices.");
+    await act(async () => { [...notify().querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click(); });
+    await flush();
+    expect(choice("When someone answers your decision").checked).toBe(true);
   });
 });

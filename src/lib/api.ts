@@ -497,6 +497,9 @@ export type Issue = {
   resolved_at: string | null;
 };
 
+/** The emails a person can turn off (Settings > Notifications). All start on. */
+export type EmailPreferences = { decisionResponses: boolean; inviteAccepted: boolean; founderNews: boolean };
+
 export type Risk = {
   id: string;
   title: string;
@@ -2180,6 +2183,11 @@ export const api = {
     request<{ feedback: Feedback }>("/feedback", { method: "PATCH", body: JSON.stringify({ id, ...updates }) }),
   notifyFeedbackSubmitter: (id: string) =>
     request<{ feedback: Feedback }>("/feedback", { method: "PATCH", body: JSON.stringify({ id, notify: true }) }),
+
+  // Settings > Notifications (redesign; draft, migration 20261211120000).
+  getEmailPreferences: () => request<{ prefs: EmailPreferences; foundingMember: boolean }>("/email-preferences"),
+  updateEmailPreferences: (patch: Partial<EmailPreferences>) =>
+    request<{ prefs: EmailPreferences }>("/email-preferences", { method: "PATCH", body: JSON.stringify(patch) }),
 
   updateProfile: (updates: { displayName?: string; jobTitle?: string; timezone?: string }) =>
     request<{ user: { display_name: string | null; job_title: string | null; timezone: string | null } }>("/account", {
