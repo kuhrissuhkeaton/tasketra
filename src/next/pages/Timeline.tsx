@@ -11,6 +11,8 @@ import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { ProjectTabs } from "../ProjectTabs";
 import { ProjectPicker } from "../ProjectPicker";
+import { phaseWhen, phaseProgress, planSections, pointDate, statusLabel } from "../plan";
+import { TimelinePlan } from "./TimelinePlan";
 
 type Data = { project: Project; tasks: Task[]; items: RoadmapItem[]; links: TaskTaskLink[] };
 type Scale = "weeks" | "months";
@@ -61,7 +63,7 @@ export default function Timeline() {
 
   const todayISO = todayKeyInZone();
   const milestones = useMemo(
-    () => (data?.items ?? []).filter((i) => (i.type === "milestone" || i.type === "release") && (i.end_date || i.start_date)),
+    () => (data ? planSections(data.items).dates.filter((i) => pointDate(i)) : []),
     [data],
   );
   const cp = useMemo(() => (data ? criticalPath(data.tasks, data.links) : null), [data]);
@@ -105,8 +107,10 @@ export default function Timeline() {
 
   const base = `${NEXT_BASE}/projects/${id}`;
   const groups = groupByPhase(data.tasks, data.items);
+  const phases = planSections(data.items).phases;
+  const phaseDays = phases.flatMap((p) => [p.start_date, p.end_date].filter((d): d is string => !!d));
   const undated = data.tasks.filter((t) => !t.parent_task_id && !t.due_date).length;
-  const extra = [todayISO, ...milestones.map((m) => (m.end_date || m.start_date)!), ...moves.map((m) => m.toEnd)];
+  const extra = [todayISO, ...milestones.map((m) => pointDate(m)!), ...phaseDays, ...moves.map((m) => m.toEnd)];
   const win = dateWindow(data.tasks, extra);
   const dated = data.tasks.filter((t) => !t.parent_task_id && t.due_date && t.status !== "done");
   const whatIf = data.tasks.find((t) => t.id === whatIfTask);
@@ -136,7 +140,7 @@ export default function Timeline() {
       </div>
       <ProjectTabs projectId={id} />
 
-      {!win || dated.length === 0 ? (
+      {!win || (dated.length === 0 && milestones.length === 0 && phaseDays.length === 0) ? (
         <section className="nx-card nx-empty">
           <p className="nx-empty-title">Add dates to see your timeline</p>
           <p>{undated > 0 ? `${undated} ${undated === 1 ? "task has" : "tasks have"} no dates yet.` : "There are no open tasks with dates yet."} Give each task one date and it appears here.</p>
@@ -144,7 +148,7 @@ export default function Timeline() {
         </section>
       ) : (
         <>
-          {!readOnly && (
+          {!readOnly && dated.length > 0 && (
             <section className="nx-card nx-card-pad nx-whatif" aria-labelledby="nx-whatif-title">
               <h2 className="nx-eyebrow" id="nx-whatif-title">What if something slips?</h2>
               <div className="nx-whatif-controls">
@@ -185,6 +189,7 @@ export default function Timeline() {
             scale={scale}
             todayISO={todayISO}
             groups={groups}
+            phases={phases}
             milestones={milestones}
             critical={showCritical ? cp.critical : new Set()}
             slack={cp.slack}
@@ -195,21 +200,25 @@ export default function Timeline() {
           <ul className="nx-legend" aria-label="Legend">
             <li><span className="nx-key nx-key-critical" aria-hidden="true" /> On the critical path</li>
             <li><span className="nx-key nx-key-slack" aria-hidden="true" /> Has slack</li>
+            <li><span className="nx-key nx-key-phase" aria-hidden="true" /> Phase</li>
             <li><span className="nx-key nx-key-gate" aria-hidden="true" /> Gate or milestone</li>
             <li><span className="nx-key nx-key-ghost" aria-hidden="true" /> What-if preview</li>
           </ul>
           {undated > 0 && <p className="nx-hint">{undated} {undated === 1 ? "task has" : "tasks have"} no date and {undated === 1 ? "is" : "are"} not shown. <Link to={`${base}/tasks`}>Add dates</Link></p>}
         </>
       )}
+
+      <TimelinePlan project={data.project} items={data.items} canEdit={data.project.can_manage === true && !readOnly} onChanged={load} />
     </>
   );
 }
 
-function Gantt({ win, scale, todayISO, groups, milestones, critical, slack, moved, base }: {
+function Gantt({ win, scale, todayISO, groups, phases, milestones, critical, slack, moved, base }: {
   win: { start: string; end: string };
   scale: Scale;
   todayISO: string;
   groups: ReturnType<typeof groupByPhase>;
+  phases: RoadmapItem[];
   milestones: RoadmapItem[];
   critical: Set<string>;
   slack: Map<string, number>;
@@ -235,7 +244,20 @@ function Gantt({ win, scale, todayISO, groups, milestones, critical, slack, move
     m = next;
   }
 
-  const rows = groups.flatMap((g) => g.tasks.filter((t) => t.due_date).map((t) => ({ group: g.title, t })));
+  // Each phase as a band, with its dated tasks under it; then tasks in no phase.
+  type Row = { kind: "phase"; p: RoadmapItem } | { kind: "loose" } | { kind: "task"; t: Task };
+  const datedOf = (id: string) => groups.find((g) => g.id === id)?.tasks.filter((t) => t.due_date) ?? [];
+  const rows: Row[] = [];
+  for (const p of phases) {
+    const tasks = datedOf(p.id);
+    if (!p.start_date && !p.end_date && tasks.length === 0) continue;
+    rows.push({ kind: "phase", p }, ...tasks.map((t) => ({ kind: "task" as const, t })));
+  }
+  const loose = datedOf("none");
+  if (loose.length) {
+    if (rows.length) rows.push({ kind: "loose" });
+    rows.push(...loose.map((t) => ({ kind: "task" as const, t })));
+  }
 
   // Open on what is happening now: today near the left, up to two weeks of lead.
   const scroller = useRef<HTMLDivElement>(null);
@@ -266,7 +288,7 @@ function Gantt({ win, scale, todayISO, groups, milestones, critical, slack, move
               <div className="nx-gantt-label"><span className="nx-row-title">Gates and milestones</span></div>
               <div className="nx-gantt-track" style={{ width }}>
                 {milestones.map((m) => {
-                  const day = (m.end_date || m.start_date)!.slice(0, 10);
+                  const day = pointDate(m)!;
                   return (
                     <span key={m.id} className="nx-gantt-gate" style={{ left: x(day) - 7 }} title={`${m.title}, ${fmtDay(day)}`}>
                       <span className="nx-sr-only">{m.title}, {fmtDay(day)}</span>
@@ -277,7 +299,40 @@ function Gantt({ win, scale, todayISO, groups, milestones, critical, slack, move
             </div>
           )}
 
-          {rows.map(({ t }) => {
+          {rows.map((r, n) => {
+            if (r.kind === "loose") {
+              return (
+                <div key={`loose-${n}`} className="nx-gantt-row nx-gantt-row-phase">
+                  <div className="nx-gantt-label"><span className="nx-row-title">Not in a phase</span></div>
+                  <div className="nx-gantt-track" style={{ width }} />
+                </div>
+              );
+            }
+            if (r.kind === "phase") {
+              const p = r.p;
+              const from = (p.start_date ?? p.end_date)!.slice(0, 10);
+              const to = (p.end_date ?? p.start_date)!.slice(0, 10);
+              const words = [phaseWhen(p), statusLabel(p.status), phaseProgress(p)].filter(Boolean).join(", ");
+              return (
+                <div key={`phase-${p.id}`} className="nx-gantt-row nx-gantt-row-phase">
+                  <div className="nx-gantt-label">
+                    <span className="nx-row-title" title={p.title}><span className="nx-gantt-phase-word">Phase</span> {p.title}</span>
+                    <span className="nx-sr-only">{words}</span>
+                  </div>
+                  <div className="nx-gantt-track" style={{ width }}>
+                    {p.start_date || p.end_date ? (
+                      <span
+                        className={`nx-gantt-band${p.status === "done" ? " nx-band-done" : ""}`}
+                        style={{ left: x(from), width: Math.max(px, x(addDays(to, 1)) - x(from)) }}
+                        title={`${p.title}: ${words}`}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              );
+            }
+            const t = r.t;
             const s = span(t)!;
             const isCritical = critical.has(t.id);
             const days = slack.get(t.id);

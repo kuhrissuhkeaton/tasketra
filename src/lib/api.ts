@@ -2147,6 +2147,8 @@ export const api = {
     patch: { type?: RoadmapItemType; title?: string; description?: string; swimlane?: string | null; startDate?: string | null; endDate?: string | null; status?: RoadmapItem["status"] }
   ) => request<{ item: RoadmapItem }>("/roadmap", { method: "PATCH", body: JSON.stringify({ id, ...patch }) }),
   deleteRoadmapItem: (id: string) => request<{ ok: true }>(`/roadmap?id=${id}`, { method: "DELETE" }),
+  restoreRoadmapItem: (id: string) =>
+    request<{ ok: true }>("/roadmap", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
   setProjectRoadmapShareEnabled: (projectId: string, enabled: boolean) =>
     request<{ project: Project }>("/project", { method: "PATCH", body: JSON.stringify({ id: projectId, roadmap_share_enabled: enabled }) }),

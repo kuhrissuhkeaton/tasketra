@@ -16,6 +16,7 @@ vi.mock("../lib/auth-context", () => ({
 const mocks = {
   getProject: vi.fn(), listRisks: vi.fn(), listIssues: vi.fn(), listAssumptions: vi.fn(), listDecisions: vi.fn(), getProjectPeople: vi.fn(),
   updateRisk: vi.fn(), createRisk: vi.fn(), updateIssue: vi.fn(), createIssue: vi.fn(), updateAssumption: vi.fn(), createAssumption: vi.fn(), getPortfolio: vi.fn(),
+  listDependencies: vi.fn(), createDependency: vi.fn(), updateDependency: vi.fn(), deleteDependency: vi.fn(), restoreDependency: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -24,7 +25,7 @@ vi.mock("../lib/api", () => ({
 import Risks from "../next/pages/Risks";
 import { ProjectPicker } from "../next/ProjectPicker";
 import { ToastProvider } from "../next/Toast";
-import { activeAssumptions, activeIssues, activeRisks, openDecisions, riskMap, riskSentence, waitingOn } from "../next/risks";
+import { activeAssumptions, activeDependencies, activeIssues, activeRisks, dependencyLate, openDecisions, resolvedDependencies, riskMap, riskSentence, waitingOn } from "../next/risks";
 import { projectHref } from "../next/project";
 
 const risk = (o: any) => ({ description: null, probability_score: null, impact_score: null, mitigation: null, owner_name: null, status: "open", created_at: "2026-11-01T00:00:00Z", updated_at: "", resolved_at: null, probability: "medium", impact: "medium", ...o });
@@ -33,6 +34,12 @@ const RISKS = [
   risk({ id: "r2", title: "Contract award is delayed", probability: "high", impact: "high", owner_name: "Contracting Officer", mitigation: "Plan early", created_at: "2026-11-02T00:00:00Z" }),
   risk({ id: "r3", title: "Old risk", status: "resolved" }),
   risk({ id: "r4", title: "Hosting costs rise", probability: "low", impact: "medium", status: "monitoring" }),
+];
+const dep = (o: any) => ({ description: null, direction: "external", status: "blocked", owner_name: null, needed_by: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", resolved_at: null, ...o });
+const DEPS = [
+  dep({ id: "w1", title: "Badge access from Facilities", direction: "internal", needed_by: "2027-01-20", owner_name: "Sam Ortiz" }),
+  dep({ id: "w2", title: "Vendor delivers the scanners", needed_by: "2026-12-01", status: "in_progress" }),
+  dep({ id: "w3", title: "Legal signs the data agreement", status: "resolved", resolved_at: "2026-11-20T00:00:00Z" }),
 ];
 const decision = (o: any) => ({ status: "open", deadline: null, created_at: "2026-12-01T00:00:00Z", recipients: [], records: [], options: [], context: null, public_token: "x", chosen_option: null, responder_name: null, responded_at: null, outcome_confirmed_at: null, owner: null, ...o });
 
@@ -69,7 +76,16 @@ describe("risk helpers", () => {
     expect(riskSentence("data is late", "  ")).toBeNull();
   });
 
+  it("orders dependencies by when they are needed and spots late ones", () => {
+    expect(activeDependencies(DEPS as any).map((d) => d.id)).toEqual(["w2", "w1"]);
+    expect(resolvedDependencies(DEPS as any).map((d) => d.id)).toEqual(["w3"]);
+    expect(dependencyLate(DEPS[1] as any, "2026-12-09")).toBe(true);
+    expect(dependencyLate(DEPS[0] as any, "2026-12-09")).toBe(false);
+    expect(dependencyLate({ ...DEPS[1], status: "resolved" } as any, "2026-12-09")).toBe(false);
+  });
+
   it("links risk areas into the new app", () => {
+    expect(projectHref("p1", "dependencies")).toBe("/next/projects/p1/risks?show=dependencies");
     expect(projectHref("p1", "risks")).toBe("/next/projects/p1/risks");
     expect(projectHref("p1", "decisions")).toBe("/next/projects/p1/risks?show=decisions");
   });
@@ -84,7 +100,11 @@ beforeEach(() => {
   root = createRoot(container);
   Object.values(mocks).forEach((m) => m.mockReset());
   currentUser = { id: "u1", email: "j@example.com", display_name: "Jordan Lee", plan: "active", emailVerified: true };
-  mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system" } });
+  mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: true } });
+  mocks.listDependencies.mockResolvedValue({ dependencies: DEPS });
+  mocks.updateDependency.mockResolvedValue({});
+  mocks.deleteDependency.mockResolvedValue({ ok: true });
+  mocks.restoreDependency.mockResolvedValue({ ok: true });
   mocks.listRisks.mockResolvedValue({ risks: RISKS });
   mocks.listIssues.mockResolvedValue({ issues: [{ id: "i1", title: "Badges are late", description: null, severity: "medium", status: "open", owner_name: null, resolution: null, created_at: "2026-12-01", updated_at: "", resolved_at: null }] });
   mocks.listAssumptions.mockResolvedValue({ assumptions: [{ id: "a1", statement: "Rooms are free in February", notes: null, status: "unconfirmed", owner_name: null, check_by: null, created_at: "2026-11-01", updated_at: "", validated_at: null }] });
@@ -261,5 +281,68 @@ describe("decided items on the Decisions tab (Meetings, R30)", () => {
     expect(rows[0]).toBe("Steering committee will meet on ThursdaysDecided at Steering committee, Dec 8");
     expect(rows[1]).toBe("Approve acquisition strategy: ApproveDecided by Dana Reyes");
     expect(decided.querySelector("a")?.getAttribute("href")).toBe("/next/projects/p1/meetings/m1");
+  });
+});
+
+describe("Dependencies on Risks and decisions", () => {
+  it("lists what the project waits on, soonest first, with resolved ones apart", async () => {
+    await render("/next/projects/p1/risks?show=dependencies");
+    expect(button("Dependencies (2)")).toBeDefined();
+    const open = [...container.querySelectorAll(".nx-log-row .nx-row-title")].map((e) => e.textContent);
+    expect(open.slice(0, 2)).toEqual(["W1 Vendor delivers the scanners", "W2 Badge access from Facilities"]);
+    expect(text()).toContain("On its way · Outside the organization · Owner: No one yet · Needed by Dec 1");
+    expect(text()).toContain("Late: the needed-by day has passed");
+    expect(container.querySelector(".nx-decided h3")?.textContent).toBe("Resolved (1)");
+    expect(text()).toContain("Legal signs the data agreement");
+  });
+
+  it("adds a dependency", async () => {
+    mocks.createDependency.mockResolvedValue({ dependency: dep({ id: "w4", title: "Server from IT", direction: "internal" }) });
+    await render("/next/projects/p1/risks?show=dependencies");
+    await type(container.querySelector<HTMLInputElement>("#nx-qa-new-dependency")!, "Server from IT");
+    await click(button("Add"));
+    expect(mocks.createDependency).toHaveBeenCalledWith("p1", "Server from IT");
+    expect(text()).toContain("Dependency added");
+    expect(text()).toContain("Server from IT");
+  });
+
+  it("sets the needed-by date and owner, and marks it resolved with Undo", async () => {
+    await render("/next/projects/p1/risks?show=dependencies");
+    await click(button("Edit: Badge access from Facilities"));
+    const date = container.querySelector<HTMLInputElement>('.nx-log-edit input[type="date"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, "2027-02-01");
+      date.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+    expect(mocks.updateDependency).toHaveBeenCalledWith("w1", { needed_by: "2027-02-01" });
+    await click(button("Mark resolved"));
+    expect(mocks.updateDependency).toHaveBeenLastCalledWith("w1", { status: "resolved" });
+    expect(text()).toContain('"Badge access from Facilities" is resolved');
+    expect(button("Dependencies (1)")).toBeDefined();
+    await click(button("Undo"));
+    expect(mocks.updateDependency).toHaveBeenLastCalledWith("w1", { status: "blocked" });
+    expect(button("Dependencies (2)")).toBeDefined();
+  });
+
+  it("removes one, and Undo brings it back", async () => {
+    await render("/next/projects/p1/risks?show=dependencies");
+    await click(button("Edit: Vendor delivers the scanners"));
+    await click(button("Remove Vendor delivers the scanners"));
+    expect(mocks.deleteDependency).toHaveBeenCalledWith("w2");
+    expect(button("Dependencies (1)")).toBeDefined();
+    await click(button("Undo"));
+    expect(mocks.restoreDependency).toHaveBeenCalledWith("w2");
+    expect(button("Dependencies (2)")).toBeDefined();
+  });
+
+  it("is view only for people who cannot change the plan", async () => {
+    mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: false } });
+    await render("/next/projects/p1/risks?show=dependencies");
+    expect(container.querySelector("#nx-qa-new-dependency")).toBeNull();
+    await click(button("View: Badge access from Facilities"));
+    expect(container.querySelector<HTMLSelectElement>(".nx-log-edit select")!.disabled).toBe(true);
+    expect(button("Mark resolved")).toBeUndefined();
+    expect(text()).toContain("Only the project's managers can change dependencies.");
   });
 });

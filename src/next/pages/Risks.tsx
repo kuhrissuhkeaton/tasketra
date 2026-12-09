@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, type Assumption, type Decision, type Issue, type Project, type ProjectPeoplePayload, type Risk } from "../../lib/api";
+import { api, type Assumption, type Decision, type Dependency, type Issue, type Project, type ProjectPeoplePayload, type Risk } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
-import { fmtDay } from "../../lib/format";
+import { fmtDay, todayKeyInZone } from "../../lib/format";
 import { NEXT_BASE } from "../nav";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
@@ -11,13 +11,15 @@ import { useToast } from "../Toast";
 import { decisionWords, meetingLabel } from "../meetings";
 import {
   ASSUMPTION_STATUS_LABEL, ISSUE_STATUS_LABEL, LEVELS, LEVEL_LABEL, RISK_STATUS_LABEL, SEVERITY_LABEL,
-  activeAssumptions, activeIssues, activeRisks, openDecisions, riskMap, riskSentence, waitingOn, type Level,
+  DEP_DIRECTION_LABEL, DEP_STATUS_LABEL, activeAssumptions, activeDependencies, activeIssues, activeRisks, dependencyLate,
+  openDecisions, resolvedDependencies, riskMap, riskSentence, waitingOn, type Level,
 } from "../risks";
 
-type Data = { project: Project; risks: Risk[]; issues: Issue[]; assumptions: Assumption[]; decisions: Decision[]; people: string[] };
-type Show = "risks" | "issues" | "assumptions" | "decisions";
-const SHOWS: Show[] = ["risks", "issues", "assumptions", "decisions"];
-const SHOW_LABEL: Record<Show, string> = { risks: "Risks", issues: "Issues", assumptions: "Assumptions", decisions: "Decisions" };
+type Data = { project: Project; risks: Risk[]; issues: Issue[]; assumptions: Assumption[]; decisions: Decision[]; dependencies: Dependency[]; people: string[] };
+type Show = "risks" | "issues" | "assumptions" | "decisions" | "dependencies";
+const SHOWS: Show[] = ["risks", "issues", "assumptions", "decisions", "dependencies"];
+const SHOW_LABEL: Record<Show, string> = { risks: "Risks", issues: "Issues", assumptions: "Assumptions", decisions: "Decisions", dependencies: "Dependencies" };
+type Kind = "risks" | "issues" | "assumptions" | "dependencies";
 type Words = { title: string; detail?: string };
 
 /** Risks and decisions (mockup R3): everything that could go wrong or needs an answer, with one owner each. */
@@ -37,15 +39,16 @@ export default function Risks() {
   async function load() {
     setFailed(false);
     try {
-      const [{ project }, { risks }, { issues }, { assumptions }, { decisions }, people] = await Promise.all([
+      const [{ project }, { risks }, { issues }, { assumptions }, { decisions }, { dependencies }, people] = await Promise.all([
         api.getProject(id),
         api.listRisks(id),
         api.listIssues(id),
         api.listAssumptions(id).catch(() => ({ assumptions: [] as Assumption[] })),
         api.listDecisions(id).catch(() => ({ decisions: [] as Decision[] })),
+        api.listDependencies(id).catch(() => ({ dependencies: [] as Dependency[] })),
         api.getProjectPeople(id).catch(() => null as ProjectPeoplePayload | null),
       ]);
-      setData({ project, risks, issues, assumptions, decisions, people: [...new Set((people?.people ?? []).map((p) => p.name).filter(Boolean))] });
+      setData({ project, risks, issues, assumptions, decisions, dependencies, people: [...new Set((people?.people ?? []).map((p) => p.name).filter(Boolean))] });
     } catch {
       setFailed(true);
     }
@@ -53,7 +56,7 @@ export default function Risks() {
   useEffect(() => { setData(null); load(); }, [id]);
 
   /** Save a change at once, offer Undo, and put it back if it fails. */
-  async function save<K extends "risks" | "issues" | "assumptions", T extends Data[K][number]>(
+  async function save<K extends Kind, T extends Data[K][number]>(
     kind: K, item: T, patch: Partial<T>, words: Words,
   ) {
     const before: Partial<T> = {};
@@ -62,13 +65,29 @@ export default function Risks() {
     const send = (p: Partial<T>) =>
       kind === "risks" ? api.updateRisk(item.id, p as Partial<Risk>)
         : kind === "issues" ? api.updateIssue(item.id, p as Partial<Issue>)
-          : api.updateAssumption(item.id, p as Partial<Assumption>);
+          : kind === "assumptions" ? api.updateAssumption(item.id, p as Partial<Assumption>)
+            : api.updateDependency(item.id, p as Partial<Dependency>);
     apply(patch);
     try {
       await send(patch);
       toast.show({ ...words, undo: async () => { apply(before); try { await send(before); } catch { await load(); } } });
     } catch {
       apply(before);
+      toast.show({ title: "That change did not save", detail: "Nothing was lost. Try again in a moment." });
+    }
+  }
+
+  /** Remove a dependency, with Undo that brings it back. */
+  async function remove(d: Dependency) {
+    const drop = () => setData((x) => x && { ...x, dependencies: x.dependencies.filter((y) => y.id !== d.id) });
+    const back = () => setData((x) => x && { ...x, dependencies: x.dependencies.some((y) => y.id === d.id) ? x.dependencies : [...x.dependencies, d] });
+    drop();
+    setOpenId(null);
+    try {
+      await api.deleteDependency(d.id);
+      toast.show({ title: `Removed "${d.title}"`, undo: async () => { back(); try { await api.restoreDependency(d.id); } catch { await load(); } } });
+    } catch {
+      back();
       toast.show({ title: "That change did not save", detail: "Nothing was lost. Try again in a moment." });
     }
   }
@@ -81,9 +100,12 @@ export default function Risks() {
   const issues = activeIssues(data.issues);
   const assumptions = activeAssumptions(data.assumptions);
   const decisions = openDecisions(data.decisions);
-  const counts: Record<Show, number> = { risks: risks.length, issues: issues.length, assumptions: assumptions.length, decisions: decisions.length };
+  const dependencies = activeDependencies(data.dependencies);
+  const counts: Record<Show, number> = { risks: risks.length, issues: issues.length, assumptions: assumptions.length, decisions: decisions.length, dependencies: dependencies.length };
+  // Dependencies are part of the plan, so only those who can change the plan edit them.
+  const canPlan = data.project.can_manage === true && !readOnly;
   const pick = (s: Show) => { setOpenId(null); setParams(s === "risks" ? {} : { show: s }, { replace: true }); };
-  const added = <T,>(kind: "risks" | "issues" | "assumptions", item: T, title: string) => {
+  const added = <T,>(kind: Kind, item: T, title: string) => {
     setData((d) => d && { ...d, [kind]: [...(d[kind] as T[]), item] });
     setOpenId((item as { id: string }).id);
     toast.show({ title, detail: "Give it one owner and a next step." });
@@ -126,6 +148,13 @@ export default function Risks() {
               <>
                 {!readOnly && <QuickAdd label="New assumption" placeholder="Something you are counting on being true" onAdd={async (text) => { const { assumption } = await api.createAssumption(id, text); added("assumptions", assumption, "Assumption added"); }} />}
                 <AssumptionList items={assumptions} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(a, p, w) => save("assumptions", a, p, w)} />
+              </>
+            )}
+            {show === "dependencies" && (
+              <>
+                {canPlan && <QuickAdd label="New dependency" placeholder="Something you need from another team or supplier" onAdd={async (title) => { const { dependency } = await api.createDependency(id, title); added("dependencies", dependency, "Dependency added"); }} />}
+                <DependencyList items={dependencies} resolved={resolvedDependencies(data.dependencies)} people={data.people} readOnly={!canPlan} openId={openId} setOpenId={setOpenId}
+                  save={(d, p, w) => save("dependencies", d, p, w)} remove={remove} />
               </>
             )}
             {show === "decisions" && <DecisionList decisions={decisions} decided={data.decisions.filter((d) => d.status === "resolved")} projectId={id} />}
@@ -261,6 +290,72 @@ function AssumptionList({ items, ...p }: ListProps<Assumption> & { items: Assump
         </Item>
       ))}
     </ul>
+  );
+}
+
+function DependencyList({ items, resolved, remove, ...p }: ListProps<Dependency> & { items: Dependency[]; resolved: Dependency[]; remove: (d: Dependency) => void }) {
+  const today = todayKeyInZone();
+  const row = (d: Dependency, tag: string) => {
+    const late = dependencyLate(d, today);
+    const when = d.needed_by ? `Needed by ${fmtDay(d.needed_by, { year: false })}` : "No needed-by date";
+    return (
+      <Item key={d.id} id={d.id} {...p}
+        title={d.title}
+        tag={tag}
+        facts={[DEP_STATUS_LABEL[d.status], DEP_DIRECTION_LABEL[d.direction], `Owner: ${d.owner_name || "No one yet"}`, when]}
+        next={late ? "Late: the needed-by day has passed" : d.status !== "resolved" && !d.owner_name ? "Needs an owner" : undefined}
+        warn={late || (d.status !== "resolved" && !d.owner_name)}
+      >
+        <TextField label="What you need" value={d.title} placeholder="Something you need from another team or supplier" disabled={p.readOnly}
+          onSave={(v) => { if (v) p.save(d, { title: v }, { title: "Dependency renamed" }); }} />
+        <div className="nx-edit-grid nx-edit-grid-2">
+          <label className="nx-field">
+            <span className="nx-field-label">Status</span>
+            <select className="nx-input" value={d.status} disabled={p.readOnly} onChange={(e) => p.save(d, { status: e.target.value as Dependency["status"] }, { title: `Marked ${DEP_STATUS_LABEL[e.target.value as Dependency["status"]].toLowerCase()}` })}>
+              {(Object.keys(DEP_STATUS_LABEL) as Dependency["status"][]).map((s) => <option key={s} value={s}>{DEP_STATUS_LABEL[s]}</option>)}
+            </select>
+          </label>
+          <label className="nx-field">
+            <span className="nx-field-label">Who it comes from</span>
+            <select className="nx-input" value={d.direction} disabled={p.readOnly} onChange={(e) => p.save(d, { direction: e.target.value as Dependency["direction"] }, { title: `Set to ${DEP_DIRECTION_LABEL[e.target.value as Dependency["direction"]].toLowerCase()}` })}>
+              {(Object.keys(DEP_DIRECTION_LABEL) as Dependency["direction"][]).map((s) => <option key={s} value={s}>{DEP_DIRECTION_LABEL[s]}</option>)}
+            </select>
+          </label>
+          <label className="nx-field">
+            <span className="nx-field-label">Needed by</span>
+            <input type="date" className="nx-input" value={d.needed_by?.slice(0, 10) ?? ""} disabled={p.readOnly}
+              onChange={(e) => p.save(d, { needed_by: e.target.value || null }, { title: e.target.value ? `Needed by ${fmtDay(e.target.value, { year: false })}` : "Needed-by date removed" })} />
+          </label>
+          <OwnerField value={d.owner_name} people={p.people} disabled={p.readOnly} onSave={(v) => p.save(d, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
+        </div>
+        <TextField label="Details" value={d.description} placeholder="Who you are waiting on, and what happens if it is late" disabled={p.readOnly}
+          onSave={(v) => p.save(d, { description: v }, { title: "Details saved" })} />
+        {!p.readOnly && (
+          <div className="nx-inline">
+            {d.status !== "resolved" && (
+              <button type="button" className="nx-btn nx-btn-primary nx-btn-sm" onClick={() => p.save(d, { status: "resolved" }, { title: `"${d.title}" is resolved` })}>Mark resolved</button>
+            )}
+            <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" aria-label={`Remove ${d.title}`} onClick={() => remove(d)}>Remove</button>
+          </div>
+        )}
+      </Item>
+    );
+  };
+  return (
+    <>
+      {items.length === 0 ? (
+        <Empty title="Nothing to wait for" text="A dependency is something the project needs from another team or a supplier before it can move on." />
+      ) : (
+        <ul className="nx-list">{items.map((d, i) => row(d, `W${i + 1}`))}</ul>
+      )}
+      {resolved.length > 0 && (
+        <section aria-labelledby="nx-dep-done-title" className="nx-decided">
+          <h3 className="nx-eyebrow" id="nx-dep-done-title">Resolved ({resolved.length})</h3>
+          <ul className="nx-list">{resolved.map((d) => row(d, "Done"))}</ul>
+        </section>
+      )}
+      {p.readOnly && <p className="nx-hint nx-log-foot">Only the project's managers can change dependencies.</p>}
+    </>
   );
 }
 

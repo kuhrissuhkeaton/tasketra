@@ -6,7 +6,8 @@ import { useDocumentTitle } from "../../lib/documentTitle";
 import { todayKeyInZone } from "../../lib/format";
 import { NEXT_BASE } from "../nav";
 import { dueState } from "../today";
-import { STATUS_LABEL, STATUS_ORDER, STATUS_PILL, groupByPhase, longDay, stepsOf } from "../tasks";
+import { STATUS_LABEL, STATUS_ORDER, STATUS_PILL, groupByPhase, longDay, stepsOf, waitCandidates } from "../tasks";
+import { kindMessage } from "../people";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { ProjectTabs } from "../ProjectTabs";
@@ -148,6 +149,8 @@ export default function Tasks() {
             readOnly={readOnly}
             base={base}
             onChange={change}
+            canPlan={data.project.can_manage === true && !readOnly}
+            onLinks={(fn) => setData((d) => d && { ...d, links: fn(d.links) })}
           />
         )}
       </div>
@@ -155,12 +158,14 @@ export default function Tasks() {
   );
 }
 
-function TaskDetail({ task, data, readOnly, base, onChange }: {
+function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: {
   task: Task;
   data: Data;
   readOnly: boolean;
   base: string;
   onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<void>;
+  canPlan: boolean;
+  onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
 }) {
   const [doneMeans, setDoneMeans] = useState(task.description ?? "");
   // A typed-in owner who is not a member ("Someone else").
@@ -169,8 +174,6 @@ function TaskDetail({ task, data, readOnly, base, onChange }: {
   const [showMore, setShowMore] = useState(false);
   const phase = data.items.find((i) => i.id === task.roadmap_item_id);
   const steps = stepsOf(data.tasks, task.id);
-  const waitsOn = data.links.filter((l) => l.task_id === task.id);
-  const taskById = new Map(data.tasks.map((t) => [t.id, t]));
   const people = data.people.filter((p) => p.userId);
   const ownerValue = otherMode ? "other" : task.owner_user_id ? `u:${task.owner_user_id}` : "";
 
@@ -245,22 +248,7 @@ function TaskDetail({ task, data, readOnly, base, onChange }: {
 
       <EffortField task={task} readOnly={readOnly} onChange={onChange} />
 
-      {waitsOn.length > 0 && (
-        <div className="nx-field">
-          <p className="nx-field-label">Depends on</p>
-          <ul className="nx-list nx-mini-list">
-            {waitsOn.map((l) => {
-              const dep = taskById.get(l.depends_on_task_id);
-              return (
-                <li key={l.id}>
-                  <Link to={`${base}/tasks/${l.depends_on_task_id}`}>{l.depends_on_title}</Link>
-                  {dep && <span className={`nx-pill nx-pill-${STATUS_PILL[dep.status]}`}>{STATUS_LABEL[dep.status]}</span>}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+      <WaitsOn task={task} data={data} base={base} canPlan={canPlan} onLinks={onLinks} />
 
       <div className="nx-field">
         <label className="nx-field-label" htmlFor="nx-done-means">Done means</label>
@@ -371,6 +359,106 @@ function EffortField({ task, readOnly, onChange }: {
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
       />
       {error ? <p className="nx-error" role="alert" id="nx-effort-hint">{error}</p> : <p className="nx-hint" id="nx-effort-hint">Your best guess. Workload adds these up for each person, week by week.</p>}
+    </div>
+  );
+}
+
+/** What this task waits on, and what waits on it. Managers add and remove links. */
+function WaitsOn({ task, data, base, canPlan, onLinks }: {
+  task: Task;
+  data: Data;
+  base: string;
+  canPlan: boolean;
+  onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
+}) {
+  const toast = useToast();
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  const taskById = new Map(data.tasks.map((t) => [t.id, t]));
+  const waitsOn = data.links.filter((l) => l.task_id === task.id);
+  const neededBy = data.links.filter((l) => l.depends_on_task_id === task.id);
+  const options = waitCandidates(data.tasks, data.links, task.id);
+  if (!canPlan && waitsOn.length === 0 && neededBy.length === 0) return null;
+
+  async function add(dependsOn: string, quiet = false) {
+    setBusy(true);
+    try {
+      const { link } = await api.addTaskDependency(data.project.id, task.id, dependsOn);
+      onLinks((ls) => (ls.some((l) => l.id === link.id) ? ls : [...ls, link]));
+      setPick("");
+      if (!quiet) {
+        toast.show({
+          title: `Now waits on "${link.depends_on_title}"`,
+          detail: "The timeline and critical path use this.",
+          undo: () => remove(link, true),
+        });
+      }
+    } catch (e) {
+      toast.show({ title: "That link did not save", detail: kindMessage(e, "Nothing changed. Try again in a moment.") });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(link: TaskTaskLink, quiet = false) {
+    try {
+      await api.removeTaskDependency(link.id);
+      onLinks((ls) => ls.filter((l) => l.id !== link.id));
+      if (!quiet) {
+        toast.show({ title: `No longer waits on "${link.depends_on_title}"`, undo: () => add(link.depends_on_task_id, true) });
+      }
+    } catch (e) {
+      toast.show({ title: "Nothing was changed", detail: kindMessage(e, "Try again in a moment.") });
+    }
+  }
+
+  const pill = (id: string) => {
+    const t = taskById.get(id);
+    return t ? <span className={`nx-pill nx-pill-${STATUS_PILL[t.status]}`}>{STATUS_LABEL[t.status]}</span> : null;
+  };
+
+  return (
+    <div className="nx-field nx-waits">
+      <p className="nx-field-label" id="nx-waits-label">Waits on</p>
+      {waitsOn.length > 0 ? (
+        <ul className="nx-list nx-mini-list" aria-labelledby="nx-waits-label">
+          {waitsOn.map((l) => (
+            <li key={l.id}>
+              <Link to={`${base}/tasks/${l.depends_on_task_id}`}>{l.depends_on_title}</Link>
+              {pill(l.depends_on_task_id)}
+              {canPlan && (
+                <button type="button" className="nx-more" onClick={() => remove(l)} aria-label={`Stop waiting on ${l.depends_on_title}`}>Remove</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="nx-hint">Nothing. It can start any time.</p>
+      )}
+      {canPlan && options.length > 0 && (
+        <form className="nx-inline" onSubmit={(e) => { e.preventDefault(); if (pick && !busy) add(pick); }}>
+          <label className="nx-sr-only" htmlFor="nx-waits-pick">A task this waits on</label>
+          <select id="nx-waits-pick" className="nx-input" value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Choose a task it waits on</option>
+            {options.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </select>
+          <button type="submit" className="nx-btn nx-btn-outline" disabled={!pick || busy}>Add</button>
+        </form>
+      )}
+      {canPlan && <p className="nx-hint">It can't start until these are done. Tasks that would make a loop are left out.</p>}
+      {neededBy.length > 0 && (
+        <>
+          <p className="nx-field-label nx-waits-sub" id="nx-needed-label">Waiting for this</p>
+          <ul className="nx-list nx-mini-list" aria-labelledby="nx-needed-label">
+            {neededBy.map((l) => (
+              <li key={l.id}>
+                <Link to={`${base}/tasks/${l.task_id}`}>{l.task_title}</Link>
+                {pill(l.task_id)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

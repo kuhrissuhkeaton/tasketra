@@ -51,3 +51,28 @@ export function longDay(key: string | null): string | null {
   const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
   return `${weekday}, ${month} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
+
+/**
+ * Tasks this one could wait on: other main tasks, not already linked, and
+ * not one that already waits on this task, directly or down a chain (that
+ * would make a loop where neither can start). Sorted by title.
+ */
+export function waitCandidates(
+  tasks: Pick<Task, "id" | "title" | "parent_task_id">[],
+  links: { task_id: string; depends_on_task_id: string }[],
+  taskId: string,
+): Pick<Task, "id" | "title" | "parent_task_id">[] {
+  const already = new Set(links.filter((l) => l.task_id === taskId).map((l) => l.depends_on_task_id));
+  // Everything that waits on taskId, however far down the chain.
+  const downstream = new Set<string>();
+  const queue = [taskId];
+  while (queue.length) {
+    const cur = queue.pop()!;
+    for (const l of links) {
+      if (l.depends_on_task_id === cur && !downstream.has(l.task_id)) { downstream.add(l.task_id); queue.push(l.task_id); }
+    }
+  }
+  return tasks
+    .filter((t) => !t.parent_task_id && t.id !== taskId && !already.has(t.id) && !downstream.has(t.id))
+    .sort((a, b) => a.title.localeCompare(b.title));
+}

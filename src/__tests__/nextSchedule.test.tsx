@@ -16,6 +16,8 @@ vi.mock("../lib/auth-context", () => ({
 const mocks = {
   getProject: vi.fn(), listTasks: vi.fn(), listRoadmapItems: vi.fn(), listTaskDependencies: vi.fn(),
   getProjectPeople: vi.fn(), updateTask: vi.fn(), createTask: vi.fn(), getPortfolio: vi.fn(),
+  createRoadmapItem: vi.fn(), updateRoadmapItem: vi.fn(), deleteRoadmapItem: vi.fn(), restoreRoadmapItem: vi.fn(), setProjectRoadmapShareEnabled: vi.fn(),
+  addTaskDependency: vi.fn(), removeTaskDependency: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -25,8 +27,9 @@ import Tasks from "../next/pages/Tasks";
 import Timeline from "../next/pages/Timeline";
 import { ToastProvider } from "../next/Toast";
 import { addDays, criticalPath, dateWindow, daysFrom, slipPreview, span } from "../next/schedule";
-import { STATUS_LABEL, groupByPhase, longDay, stepsOf } from "../next/tasks";
+import { STATUS_LABEL, groupByPhase, longDay, stepsOf, waitCandidates } from "../next/tasks";
 import { taskHref } from "../next/project";
+import { datesProblem, datesToSend, itemSub, phaseProgress, phaseWhen, planSections, pointDate } from "../next/plan";
 
 const task = (over: any) => ({
   id: "t", project_id: "p1", title: "Task", status: "not_started", start_date: null, due_date: null,
@@ -159,7 +162,7 @@ describe("Tasks and task detail", () => {
     expect(text()).toContain("Book the room");
     expect(text()).toContain("Who is doing it");
     expect(text()).toContain("Every task needs one owner.");
-    expect(text()).toContain("Depends on");
+    expect(text()).toContain("Waits on");
     expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe("To do");
     expect(container.querySelector('nav[aria-label="Project"]')).not.toBeNull();
   });
@@ -317,6 +320,7 @@ describe("Timeline", () => {
   });
 
   it("asks for dates when nothing is dated", async () => {
+    mocks.listRoadmapItems.mockResolvedValue({ items: [] });
     mocks.listTasks.mockResolvedValue({ tasks: [task({ id: "x", title: "Undated" })] });
     await render(PATH, <Timeline />, URL);
     expect(text()).toContain("Add dates to see your timeline");
@@ -329,5 +333,203 @@ describe("Timeline", () => {
     await render(PATH, <Timeline />, URL);
     expect(container.querySelector(".nx-whatif")).toBeNull();
     expect(container.querySelectorAll(".nx-gantt-bar").length).toBe(3);
+  });
+});
+
+describe("plan helpers", () => {
+  const item = (o: any) => ({ id: "i", type: "milestone", title: "x", description: null, swimlane: "General", start_date: null, end_date: null, status: "not_started", created_by: null, created_at: "", updated_at: "", ...o });
+  it("says when a phase runs, in words", () => {
+    expect(phaseWhen({ start_date: "2027-01-05", end_date: "2027-02-20" })).toBe("Jan 5 to Feb 20, 2027");
+    expect(phaseWhen({ start_date: "2026-12-01", end_date: "2027-02-20" })).toBe("Dec 1, 2026 to Feb 20, 2027");
+    expect(phaseWhen({ start_date: "2027-01-05", end_date: null })).toBe("From Jan 5, 2027");
+    expect(phaseWhen({ start_date: null, end_date: null })).toBe("No dates yet");
+  });
+  it("describes progress, status and a lane of its own", () => {
+    expect(phaseProgress({ task_total: 8, task_done: 3 })).toBe("3 of 8 tasks done");
+    expect(phaseProgress({ task_total: 0 })).toBeNull();
+    expect(itemSub(item({ type: "phase", start_date: "2027-01-05", end_date: "2027-02-20", status: "in_progress", task_total: 1, task_done: 0, swimlane: "Design" })))
+      .toBe("Jan 5 to Feb 20, 2027 · In progress · 0 of 1 task done · Lane: Design");
+    expect(itemSub(item({ type: "note" }))).toBe("No date");
+  });
+  it("sorts phases by start, dates by day, notes last; older milestones keep their day in end_date", () => {
+    const s = planSections([
+      item({ id: "n", type: "note" }), item({ id: "m2", start_date: "2027-03-01" }), item({ id: "m1", end_date: "2027-02-01" }),
+      item({ id: "p2", type: "phase", start_date: "2027-02-01" }), item({ id: "p1", type: "phase", start_date: "2027-01-01" }),
+    ] as any);
+    expect(s.phases.map((i) => i.id)).toEqual(["p1", "p2"]);
+    expect(s.dates.map((i) => i.id)).toEqual(["m1", "m2"]);
+    expect(s.notes.map((i) => i.id)).toEqual(["n"]);
+    expect(pointDate({ start_date: null, end_date: "2027-02-01" })).toBe("2027-02-01");
+  });
+  it("refuses an end before the start, and keeps one day for a milestone", () => {
+    expect(datesProblem("phase", "2027-02-01", "2027-01-01")).toContain("before the start");
+    expect(datesProblem("milestone", "2027-02-01", "2027-01-01")).toBeNull();
+    expect(datesToSend("milestone", "2027-02-01", "2027-03-01")).toEqual({ startDate: "2027-02-01", endDate: null });
+    expect(datesToSend("phase", "", "")).toEqual({ startDate: null, endDate: null });
+  });
+});
+
+describe("Timeline: phases and milestones", () => {
+  const PATH = "/next/projects/:id/timeline";
+  const URL = "/next/projects/p1/timeline";
+  const PHASE = { id: "ph1", type: "phase", title: "Build", description: null, swimlane: "General", start_date: "2027-01-01", end_date: "2027-01-31", status: "in_progress", task_total: 2, task_done: 1 };
+  const MS = { id: "m1", type: "milestone", title: "Plan approved", description: null, swimlane: "General", start_date: "2027-01-10", end_date: null, status: "not_started" };
+  const manager = () => mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: true } });
+  const field = <T extends Element>(sel: string) => container.querySelector(sel) as T;
+  async function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    await act(async () => {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+  }
+  async function submit(form: HTMLFormElement) { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); }
+  const labelled = (label: string) => [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label) as HTMLButtonElement;
+
+  beforeEach(() => {
+    mocks.listTasks.mockResolvedValue({ tasks: [{ ...A, roadmap_item_id: "ph1" }, B, C] });
+    mocks.listRoadmapItems.mockResolvedValue({ items: [PHASE, MS] });
+    mocks.createRoadmapItem.mockResolvedValue({ item: {} });
+    mocks.updateRoadmapItem.mockResolvedValue({ item: {} });
+    mocks.deleteRoadmapItem.mockResolvedValue({ ok: true });
+    mocks.restoreRoadmapItem.mockResolvedValue({ ok: true });
+    mocks.setProjectRoadmapShareEnabled.mockResolvedValue({ project: {} });
+  });
+
+  it("draws each phase as a band with its tasks under it, said in words", async () => {
+    await render(PATH, <Timeline />, URL);
+    expect(container.querySelectorAll(".nx-gantt-band").length).toBe(1);
+    expect(text()).toContain("Jan 1 to Jan 31, 2027, In progress, 1 of 2 tasks done");
+    expect(text()).toContain("Not in a phase");
+    expect(text()).toContain("Phase");
+  });
+
+  it("lists phases and milestones; view only for someone who can't manage the project", async () => {
+    await render(PATH, <Timeline />, URL);
+    expect(text()).toContain("Phases and milestones");
+    expect(text()).toContain("Milestones and dates");
+    expect(text()).toContain("Jan 10, 2027 · Not started");
+    expect(button("Add a phase")).toBeUndefined();
+    expect(labelled("Edit Build")).toBeUndefined();
+    expect(container.querySelector(".nx-plan-share")).toBeNull();
+  });
+
+  it("adds a phase with labelled fields, and refuses an end before the start", async () => {
+    manager();
+    await render(PATH, <Timeline />, URL);
+    await click(button("Add a phase"));
+    const form = field<HTMLFormElement>("form[aria-label='Add a phase']");
+    form.querySelectorAll("input, select, textarea").forEach((el) => expect(form.querySelector(`label[for="${el.id}"]`)).not.toBeNull());
+    await type(field("#nx-plan-title-new"), "Test");
+    await type(field("#nx-plan-start-new"), "2027-03-10");
+    await type(field("#nx-plan-end-new"), "2027-03-01");
+    await submit(form);
+    expect(text()).toContain("The end date is before the start date.");
+    expect(mocks.createRoadmapItem).not.toHaveBeenCalled();
+    await type(field("#nx-plan-end-new"), "2027-03-31");
+    await submit(form);
+    expect(mocks.createRoadmapItem).toHaveBeenCalledWith("p1", { type: "phase", title: "Test", status: "not_started", description: undefined, startDate: "2027-03-10", endDate: "2027-03-31" });
+    expect(document.body.textContent).toContain("Test was added");
+  });
+
+  it("edits a milestone's date and keeps it as one day", async () => {
+    manager();
+    await render(PATH, <Timeline />, URL);
+    await click(labelled("Edit Plan approved"));
+    await type(field("#nx-plan-start-m1"), "2027-01-17");
+    await submit(field<HTMLFormElement>("form[aria-label='Edit Plan approved']"));
+    expect(mocks.updateRoadmapItem).toHaveBeenCalledWith("m1", { type: "milestone", title: "Plan approved", status: "not_started", description: "", startDate: "2027-01-17", endDate: null });
+  });
+
+  it("asks before removing a phase, says its tasks stay, and offers Undo", async () => {
+    manager();
+    await render(PATH, <Timeline />, URL);
+    await click(labelled("Remove Build"));
+    expect(text()).toContain("Its tasks stay in the plan and show as not in a phase.");
+    await click(button("Remove Build"));
+    expect(mocks.deleteRoadmapItem).toHaveBeenCalledWith("ph1");
+    await click(button("Undo"));
+    expect(mocks.restoreRoadmapItem).toHaveBeenCalledWith("ph1");
+  });
+
+  it("turns on a link to share the plan, and shows it once on", async () => {
+    manager();
+    await render(PATH, <Timeline />, URL);
+    // The server turns it on; the page reloads the project and shows the link.
+    mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: true, roadmap_share_enabled: true, roadmap_share_token: "tok" } });
+    await click(button("Turn on a link"));
+    expect(mocks.setProjectRoadmapShareEnabled).toHaveBeenCalledWith("p1", true);
+    expect(field<HTMLInputElement>("#nx-plan-share-url").value).toContain("/r/tok");
+    expect(button("Turn the link off")).toBeDefined();
+  });
+
+  it("shows the plan even before any task has dates", async () => {
+    mocks.listTasks.mockResolvedValue({ tasks: [] });
+    await render(PATH, <Timeline />, URL);
+    expect(container.querySelector(".nx-gantt-band")).not.toBeNull();
+    expect(container.querySelector(".nx-whatif")).toBeNull();
+  });
+});
+
+describe("waits on", () => {
+  const TASK_PATH = "/next/projects/:id/tasks/:taskId";
+  const manager = () => mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: true } });
+  const labelled = (label: string) => [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label) as HTMLButtonElement;
+  async function submit(form: HTMLFormElement) { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); }
+
+  it("offers only tasks that would not make a loop", () => {
+    const tasks = [A, B, C, task({ id: "d", title: "Deploy" }), task({ id: "s", title: "A step", parent_task_id: "a" })];
+    const links = [...LINKS, { id: "l2", task_id: "d", depends_on_task_id: "b" }];
+    // a: b waits on a, d waits on b, so neither b nor d can be offered to a.
+    expect(waitCandidates(tasks as any, links, "a").map((t) => t.id)).toEqual(["c"]);
+    // d already waits on b; a and c are fine.
+    expect(waitCandidates(tasks as any, links, "d").map((t) => t.id)).toEqual(["c", "a"]);
+  });
+
+  it("is view only for someone who can't manage the project", async () => {
+    mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
+    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/b");
+    expect(text()).toContain("Write the plan");
+    expect(container.querySelector("#nx-waits-pick")).toBeNull();
+    expect(labelled("Stop waiting on Write the plan")).toBeUndefined();
+  });
+
+  it("shows what waits for this task", async () => {
+    mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
+    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/a");
+    expect(text()).toContain("Waiting for this");
+    expect(text()).toContain("Nothing. It can start any time.");
+  });
+
+  it("adds a task it waits on, with Undo", async () => {
+    manager();
+    mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
+    mocks.addTaskDependency.mockResolvedValue({ link: { id: "l9", task_id: "b", depends_on_task_id: "c", task_title: "Build the forms", depends_on_title: "Book the room" } });
+    mocks.removeTaskDependency.mockResolvedValue({ ok: true });
+    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/b");
+    const select = container.querySelector("#nx-waits-pick") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["", "c"]);
+    expect(container.querySelector('label[for="nx-waits-pick"]')).not.toBeNull();
+    await choose(select, "c");
+    await submit(select.form!);
+    expect(mocks.addTaskDependency).toHaveBeenCalledWith("p1", "b", "c");
+    expect(document.body.textContent).toContain('Now waits on "Book the room"');
+    expect(labelled("Stop waiting on Book the room")).toBeDefined();
+    await click(button("Undo"));
+    expect(mocks.removeTaskDependency).toHaveBeenCalledWith("l9");
+  });
+
+  it("removes a link, with Undo putting it back", async () => {
+    manager();
+    mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
+    mocks.removeTaskDependency.mockResolvedValue({ ok: true });
+    mocks.addTaskDependency.mockResolvedValue({ link: LINKS[0] });
+    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/b");
+    await click(labelled("Stop waiting on Write the plan"));
+    expect(mocks.removeTaskDependency).toHaveBeenCalledWith("l1");
+    expect(text()).toContain("Nothing. It can start any time.");
+    await click(button("Undo"));
+    expect(mocks.addTaskDependency).toHaveBeenCalledWith("p1", "b", "a");
   });
 });

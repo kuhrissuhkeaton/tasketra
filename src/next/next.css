@@ -492,7 +492,8 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 
 /* ---------- Risks and decisions ---------- */
 .nx-tabs-log { margin: 12px; border-radius: 12px; flex-wrap: wrap; }
-.nx-tabs-log .nx-tab { flex: 1 1 auto; white-space: nowrap; padding: 0 12px; }
+.nx-tabs-log .nx-tab { flex: 1 1 auto; white-space: nowrap; padding: 0 10px; }
+.nx-edit-grid.nx-edit-grid-2 { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 .nx-log-row { align-items: flex-start; }
 .nx-log-row .nx-row-title, .nx-log-row .nx-row-sub { white-space: normal; overflow: visible; }
 .nx-log-row .nx-row-sub { margin-top: 3px; }
@@ -1099,3 +1100,40 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-person .nx-outside-form { margin: 0; }
 .nx-outside-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
 .nx-outside-advice { margin: -4px 0 12px; font-size: 14px; }
+
+/* Timeline: phases as bands, and the plan's phases and milestones */
+.nx-gantt-row-phase .nx-gantt-label { background: var(--nx-paper); }
+.nx-gantt-row-phase .nx-row-title { font-weight: 700; }
+.nx-gantt-row-phase .nx-gantt-track { background: var(--nx-paper); }
+.nx-gantt-phase-word { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--nx-muted); margin-right: 4px; }
+.nx-gantt-band {
+  position: absolute; top: 12px; height: 24px; border-radius: 6px;
+  background: repeating-linear-gradient(135deg, var(--nx-lime-soft) 0 8px, transparent 8px 14px);
+  border: 1.5px solid var(--nx-olive);
+}
+.nx-band-done { opacity: .5; }
+.nx-key-phase { background: repeating-linear-gradient(135deg, var(--nx-lime-soft) 0 4px, transparent 4px 7px); border: 1.5px solid var(--nx-olive); }
+.nx-plan { margin-top: 18px; overflow: hidden; }
+.nx-plan-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 6px; }
+.nx-plan-head .nx-card-title { padding: 0; margin: 0; }
+.nx-plan-lede { margin: 6px 0 0; font-size: 14px; max-width: 56ch; }
+.nx-plan-sub { padding: 14px 20px 4px; margin: 0; }
+.nx-plan-mark { flex: none; width: 14px; height: 14px; margin: 0 6px; }
+.nx-plan-mark-phase { width: 22px; height: 12px; border-radius: 4px; margin: 0 2px; background: repeating-linear-gradient(135deg, var(--nx-lime-soft) 0 4px, transparent 4px 7px); border: 1.5px solid var(--nx-olive); }
+.nx-plan-mark-milestone, .nx-plan-mark-release, .nx-plan-mark-event { width: 11px; height: 11px; background: var(--nx-olive); transform: rotate(45deg); border-radius: 2px; margin: 0 7px; }
+.nx-plan-mark-note { border-radius: 50%; border: 2px solid var(--nx-muted); width: 10px; height: 10px; margin: 0 8px; }
+.nx-plan-desc { white-space: pre-line; }
+.nx-plan-form { flex-basis: 100%; background: var(--nx-lime-wash); border: 1px solid var(--nx-line); border-radius: 12px; padding: 14px 16px; margin: 8px 20px 12px; }
+.nx-plan-row .nx-plan-form { margin: 0; }
+.nx-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
+.nx-plan-share { margin-top: 18px; max-width: 640px; }
+.nx-plan-share-actions { margin-top: 10px; }
+.nx-plan-row { flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .nx-plan-row .nx-row-main { flex: 1 1 calc(100% - 40px); }
+  .nx-plan-row > .nx-person-controls { margin-left: 38px; flex-basis: calc(100% - 38px); }
+  .nx-plan-head .nx-confirm-actions { width: 100%; }
+}
+.nx-waits .nx-mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 36px; }
+.nx-waits .nx-inline { margin-top: 8px; }
+.nx-waits-sub { margin-top: 12px; }

@@ -1,6 +1,6 @@
 // Risks and decisions (mockup R3): wording, ordering and the risk map.
 // Pure, so it is tested without a browser.
-import type { Assumption, Decision, Issue, Risk } from "../lib/api";
+import type { Assumption, Decision, Dependency, Issue, Risk } from "../lib/api";
 import { activeRisks as orderRisks, openDecisions as orderDecisions } from "./ordering";
 
 export type Level = Risk["probability"];
@@ -55,4 +55,25 @@ export function riskSentence(cause: string, effect: string): string | null {
   const e = effect.trim().replace(/^then\s+/i, "").replace(/[.]+$/, "");
   if (!c || !e) return null;
   return `If ${c}, then ${e}.`;
+}
+
+// Dependencies: things the project waits on from someone else.
+export const DEP_STATUS_LABEL: Record<Dependency["status"], string> = { blocked: "Waiting", in_progress: "On its way", resolved: "Resolved" };
+export const DEP_DIRECTION_LABEL: Record<Dependency["direction"], string> = { internal: "Inside the organization", external: "Outside the organization" };
+
+/** Dependencies still to come, soonest needed first, undated last. */
+export function activeDependencies(items: Dependency[]): Dependency[] {
+  return items.filter((d) => d.status !== "resolved")
+    .sort((a, b) => (a.needed_by ?? "9999").localeCompare(b.needed_by ?? "9999") || a.created_at.localeCompare(b.created_at));
+}
+
+/** Resolved dependencies, most recent first. */
+export function resolvedDependencies(items: Dependency[]): Dependency[] {
+  return items.filter((d) => d.status === "resolved")
+    .sort((a, b) => (b.resolved_at ?? b.updated_at).localeCompare(a.resolved_at ?? a.updated_at));
+}
+
+/** True when a dependency is still open and its needed-by day has passed. */
+export function dependencyLate(d: Dependency, today: string): boolean {
+  return d.status !== "resolved" && !!d.needed_by && d.needed_by.slice(0, 10) < today;
 }
