@@ -182,6 +182,8 @@ export type Project = {
   created_at: string;
   owner_id?: string;
   is_owner?: boolean;
+  /** May change settings and the charter (creator, team Admin, or Project manager here). */
+  can_manage?: boolean;
   open_decisions?: number;
   overdue_tasks?: number;
   last_activity_at?: string | null;

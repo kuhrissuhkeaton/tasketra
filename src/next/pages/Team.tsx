@@ -6,6 +6,7 @@ import { useDocumentTitle } from "../../lib/documentTitle";
 import { NEXT_BASE } from "../nav";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
+import { TeamOutside } from "./TeamOutside";
 import { useToast } from "../Toast";
 import { fmtDay } from "../../lib/format";
 import { FIVE_ROLES, fiveRoleLabel, initialsOf, kindMessage } from "../people";
@@ -95,8 +96,8 @@ export default function Team() {
           <h1 className="nx-h1">Team</h1>
           <p className="nx-lede">
             {rolesOn
-              ? "Who is on this project and what each person can do here. A person's role here can differ from their role on the team."
-              : "Who is on this project."}
+              ? "Everyone involved: who works on this project, what each person can do here, and who to keep informed."
+              : "Everyone involved: who works on this project and who to keep informed."}
           </p>
         </div>
       </div>
@@ -105,7 +106,7 @@ export default function Team() {
       <div className="nx-people">
         <div className="nx-people-main">
           <section className="nx-card" style={{ overflow: "hidden" }} aria-labelledby="nx-team-list">
-            <h2 className="nx-card-title" id="nx-team-list">On this project <span className="nx-count">{data.members.length + 1}</span></h2>
+            <h2 className="nx-card-title" id="nx-team-list">Working on this project <span className="nx-count">{data.members.length + 1}</span></h2>
             <ul className="nx-list">
               <li className="nx-row nx-person">
                 <span className="nx-avatar" aria-hidden="true">{initialsOf(data.owner?.email ?? "?")}</span>
@@ -178,6 +179,7 @@ export default function Team() {
             </ul>
             {data.members.length === 0 && <p className="nx-muted nx-card-pad">Nobody else is on this project yet.</p>}
           </section>
+          <TeamOutside projectId={id} canEdit={data.project.can_manage === true && !readOnly} />
         </div>
 
         <aside className="nx-people-side">

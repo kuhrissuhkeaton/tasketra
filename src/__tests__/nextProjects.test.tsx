@@ -15,7 +15,7 @@ vi.mock("../lib/auth-context", () => ({
 
 const mocks = {
   getPortfolio: vi.fn(), listUserTemplates: vi.fn(), createProject: vi.fn(), getProject: vi.fn(),
-  getStage: vi.fn(), getToday: vi.fn(), listTasks: vi.fn(), updateProject: vi.fn(),
+  getStage: vi.fn(), getToday: vi.fn(), listTasks: vi.fn(), updateProject: vi.fn(), getCharterApproval: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -35,6 +35,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   Object.values(mocks).forEach((m) => m.mockReset());
+  mocks.getCharterApproval.mockResolvedValue({ approval: null });
   currentUser = { id: "u1", email: "j@example.com", display_name: "Jordan Lee", plan: "active", emailVerified: true };
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -66,7 +67,9 @@ describe("project helpers", () => {
 
   it("links rebuilt areas inside the new app and the rest to the current app", () => {
     expect(projectHref("p1")).toBe("/next/projects/p1");
-    expect(projectHref("p1", "charter")).toBe("/app/projects/p1?tab=charter");
+    expect(projectHref("p1", "charter")).toBe("/next/projects/p1/charter");
+    expect(projectHref("p1", "stakeholders")).toBe("/next/projects/p1/team");
+    expect(projectHref("p1", "quality")).toBe("/app/projects/p1?tab=quality");
   });
 
   it("offers the built-in templates, saved ones, then a blank start", () => {
@@ -191,7 +194,10 @@ describe("Project home", () => {
     const pills = [...container.querySelectorAll(".nx-list .nx-pill")].map((p) => p.textContent);
     expect(pills).toEqual(["Done", "To do"]);
     // Not-yet-rebuilt areas open the current app.
-    expect(container.querySelector('a[href="/app/projects/p1?tab=charter"]')?.textContent).toBe("Write the charter");
+    expect([...container.querySelectorAll('a[href="/next/projects/p1/charter"]')].map((a) => a.textContent)).toContain("Write the charter");
+    // The charter at a glance, with the way in.
+    expect(container.textContent).toContain("No charter yet. It says why the project exists");
+    expect([...container.querySelectorAll('a[href="/next/projects/p1/charter"]')].map((a) => a.textContent)).toContain("Start the charter");
   });
 
   it("moves to the next stage and reloads", async () => {

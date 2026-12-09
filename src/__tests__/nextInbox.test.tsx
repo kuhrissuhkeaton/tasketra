@@ -72,7 +72,8 @@ describe("inbox helpers", () => {
   it("sends old-app links into the new app where it can", () => {
     expect(inboxLink("/app/projects/p9?tab=decisions")).toBe("/next/projects/p9/risks?show=decisions");
     expect(inboxLink("/app/projects/p9?tab=budget")).toBe("/next/projects/p9/budget");
-    expect(inboxLink("/app/projects/p9?tab=charter")).toBe("/app/projects/p9?tab=charter");
+    expect(inboxLink("/app/projects/p9?tab=stakeholders")).toBe("/next/projects/p9/team");
+    expect(inboxLink("/app/projects/p9?tab=charter")).toBe("/next/projects/p9/charter");
     expect(inboxLink("/app/whats-new")).toBe("/app/whats-new");
   });
 });

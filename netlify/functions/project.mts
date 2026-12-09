@@ -52,6 +52,10 @@ export default withSentry(async (req: Request) => {
         AND ${cond()}
     `;
     if (!project) return json({ error: "Not found" }, { status: 404 });
+    // Whether this person may change the project's settings and charter:
+    // the same rule PATCH enforces below, so a page can show Edit only to
+    // the people the server will accept it from.
+    project.can_manage = await isProjectManager(userId, id);
     return json({ project });
   }
 

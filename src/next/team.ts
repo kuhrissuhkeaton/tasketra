@@ -1,6 +1,6 @@
 // A project's Team (five roles, step 4b): who is on this one project, their
 // role here, and when a guest's access ends. Pure helpers, tested alone.
-import type { ProjectMember } from "../lib/api";
+import type { ProjectMember, Stakeholder, StakeholderContactMethod, StakeholderInterest } from "../lib/api";
 import { fmtDay } from "../lib/format";
 import { FIVE_ROLES } from "./people";
 
@@ -40,3 +40,48 @@ export function memberSub(m: ProjectMember): string {
 }
 
 export const roleCan = (key: string) => FIVE_ROLES.find((r) => r.key === key)?.can ?? "";
+
+// ---------- People outside the team (the project's stakeholder list) ----------
+
+
+export const LEVELS: { key: StakeholderInterest; label: string }[] = [
+  { key: "high", label: "High" },
+  { key: "medium", label: "Medium" },
+  { key: "low", label: "Low" },
+];
+
+export const CONTACT_WAYS: { key: StakeholderContactMethod; label: string }[] = [
+  { key: "email", label: "Email" },
+  { key: "phone", label: "Phone call" },
+  { key: "text", label: "Text message" },
+  { key: "chat", label: "Chat" },
+  { key: "in_person", label: "In person" },
+];
+
+/**
+ * How to work with someone, from their influence and interest, in words.
+ * Medium counts as high here, so nobody who matters drops to "now and then".
+ * Null when either is unknown: no advice is better than a guess.
+ */
+export function engageWords(power: StakeholderInterest | null, interest: StakeholderInterest | null): string | null {
+  if (!power || !interest) return null;
+  const p = power !== "low";
+  const i = interest !== "low";
+  if (p && i) return "Work closely";
+  if (p) return "Keep satisfied";
+  if (i) return "Keep informed";
+  return "Check in now and then";
+}
+
+/** "Director of Family Services · dana@county.gov · prefers email". */
+export function outsideSub(s: Pick<Stakeholder, "role" | "email" | "phone" | "preferred_contact">): string {
+  const way = CONTACT_WAYS.find((c) => c.key === s.preferred_contact);
+  return [s.role, s.email, s.phone, way ? `prefers ${way.label.toLowerCase()}` : null].filter(Boolean).join(" · ");
+}
+
+/** "Answered 2 of 3 decisions", or null when none were sent. */
+export function decisionWords(s: Pick<Stakeholder, "decisions_sent" | "decisions_resolved">): string | null {
+  const sent = Number(s.decisions_sent ?? 0);
+  if (!sent) return null;
+  return `Answered ${Number(s.decisions_resolved ?? 0)} of ${sent} decision${sent === 1 ? "" : "s"}`;
+}

@@ -21,6 +21,7 @@ import Workload from "./pages/Workload";
 import Budget from "./pages/Budget";
 import Meetings from "./pages/Meetings";
 import Team from "./pages/Team";
+import Charter from "./pages/Charter";
 import Settings from "./pages/Settings";
 import Help from "./pages/Help";
 import Me from "./pages/Me";
@@ -69,6 +70,7 @@ function Pages() {
         <Route path="projects/:id/risks" element={<Risks />} />
         <Route path="projects/:id/meetings" element={<Meetings />} />
         <Route path="projects/:id/team" element={<Team />} />
+        <Route path="projects/:id/charter" element={<Charter />} />
         <Route path="projects/:id/meetings/:meetingId" element={<Meetings />} />
         <Route path="my-work" element={<MyWork />} />
         <Route path="reports" element={<Reports />} />

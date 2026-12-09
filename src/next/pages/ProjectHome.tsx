@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type PortfolioProjectSummary, type Project, type StageData, type Task, type TodayData } from "../../lib/api";
+import { api, type CharterApproval, type PortfolioProjectSummary, type Project, type StageData, type Task, type TodayData } from "../../lib/api";
+import { approvalView, hasCharter } from "../charter";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { GUIDE_STAGES } from "../../lib/hubGuide";
@@ -137,6 +138,7 @@ export default function ProjectHome() {
 
         <div className="nx-stack nx-stack-first" style={{ flex: "1 1 300px", maxWidth: 380, minWidth: 0 }}>
           <NextStepCard step={step} projectId={id} />
+          <CharterCard project={project} />
           {guide && (
             <section className="nx-card nx-card-pad nx-coach" aria-labelledby="nx-coach-title">
               <h2 className="nx-eyebrow" id="nx-coach-title">Coach tip</h2>
@@ -224,3 +226,33 @@ function DueThisWeek({ tasks, projectId }: { tasks: Task[]; projectId: string })
     </section>
   );
 }
+
+/** The charter at a glance: why the project exists, who sponsors it, and where approval stands. */
+function CharterCard({ project }: { project: Project }) {
+  const [approval, setApproval] = useState<CharterApproval | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    api.getCharterApproval(project.id).then((r) => { if (live) setApproval(r.approval); }).catch(() => { if (live) setApproval(null); });
+    return () => { live = false; };
+  }, [project.id]);
+  const charter = project.charter ?? {};
+  const written = hasCharter(charter, project.charter_original_document_id);
+  const purpose = charter.purpose?.trim() ?? "";
+  const v = approvalView(approval ?? null);
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-charter-glance">
+      <h2 className="nx-eyebrow" id="nx-charter-glance">Charter</h2>
+      {written ? (
+        <>
+          <p className="nx-charter-glance">{purpose ? (purpose.length > 160 ? `${purpose.slice(0, 157)}...` : purpose) : "A charter file is attached."}</p>
+          <p className="nx-muted nx-people-note">Sponsor: {charter.sponsor?.trim() || "not named yet"}</p>
+          {approval !== undefined && <p><span className={`nx-pill nx-pill-${v.tone}`}>{v.label}</span></p>}
+        </>
+      ) : (
+        <p className="nx-muted nx-people-note">No charter yet. It says why the project exists and what it will deliver.</p>
+      )}
+      <Link to={projectHref(project.id, "charter")} className="nx-btn nx-btn-outline" style={{ marginTop: 10 }}>{written ? "Open the charter" : "Start the charter"}</Link>
+    </section>
+  );
+}
+

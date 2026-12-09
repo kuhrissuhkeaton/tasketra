@@ -1059,3 +1059,43 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-team-end .nx-field-label { display: block; margin-bottom: 8px; }
 .nx-team-end input[type="date"] { width: auto; min-height: 44px; }
 .nx-confirm.nx-team-end { background: var(--nx-lime-wash); border: 1px solid var(--nx-line); }
+
+/* ---------- Charter (phase 1 of retiring the classic design) ---------- */
+.nx-charter { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.nx-charter-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.nx-charter-name { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+.nx-charter-who { margin: 0 0 8px; }
+.nx-charter-section { border-top: 1px solid var(--nx-line); padding: 16px 0; }
+.nx-charter-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.nx-charter-label { display: block; font-size: 16px; font-weight: 700; margin: 0; }
+.nx-charter-text { margin: 6px 0 0; white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
+.nx-charter-editing { background: var(--nx-lime-wash); border-radius: 12px; padding: 14px; margin: 8px 0; border: 1px solid var(--nx-line); }
+.nx-charter-editing textarea { width: 100%; resize: vertical; font: inherit; margin-bottom: 10px; }
+.nx-charter-check { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14.5px; }
+.nx-charter-missing { color: var(--nx-muted); }
+.nx-charter-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 4px; }
+.nx-charter-file { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 0 0 10px; overflow-wrap: anywhere; }
+.nx-charter-delete { color: var(--nx-red); }
+.nx-charter-doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-top: 10px; }
+.nx-charter-door-title { font-size: 17px; font-weight: 700; margin: 0 0 6px; }
+.nx-charter-form { max-width: 760px; }
+.nx-charter-form textarea { width: 100%; resize: vertical; font: inherit; }
+.nx-charter-glance { margin: 4px 0 6px; line-height: 1.5; }
+@media (max-width: 960px) { .nx-charter { grid-template-columns: 1fr; } }
+@media print {
+  .nx-charter { display: block; }
+  .nx-charter-doc { padding: 0 !important; }
+  .nx-charter-section { break-inside: avoid; }
+}
+
+/* Team tab: people outside the team (the project's stakeholder list) */
+.nx-outside { margin-top: 18px; }
+.nx-outside-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 4px; }
+.nx-outside-head .nx-card-title { padding: 0; margin: 0; }
+.nx-outside-lede { margin: 6px 0 0; font-size: 14px; max-width: 52ch; }
+.nx-avatar-outside { background: transparent; border: 1.5px dashed var(--nx-line-strong, var(--nx-line)); color: var(--nx-muted); }
+.nx-outside-notes { font-style: italic; }
+.nx-outside-form { flex-basis: 100%; background: var(--nx-lime-wash); border: 1px solid var(--nx-line); border-radius: 12px; padding: 14px 16px; margin: 8px 20px 12px; }
+.nx-person .nx-outside-form { margin: 0; }
+.nx-outside-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.nx-outside-advice { margin: -4px 0 12px; font-size: 14px; }

@@ -8,6 +8,7 @@ export function ProjectTabs({ projectId }: { projectId: string }) {
   return (
     <nav className="nx-subnav" aria-label="Project">
       <NavLink to={base} end className={cls}>Overview</NavLink>
+      <NavLink to={`${base}/charter`} className={cls}>Charter</NavLink>
       <NavLink to={`${base}/tasks`} className={cls}>Tasks</NavLink>
       <NavLink to={`${base}/timeline`} className={cls}>Timeline</NavLink>
       <NavLink to={`${base}/risks`} className={cls}>Risks</NavLink>

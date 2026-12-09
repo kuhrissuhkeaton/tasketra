@@ -13,14 +13,15 @@ vi.mock("../lib/auth-context", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
 
-const mocks = { getProject: vi.fn(), listMembers: vi.fn(), inviteMember: vi.fn(), setMemberAccess: vi.fn(), removeMember: vi.fn() };
+const mocks = { getProject: vi.fn(), listMembers: vi.fn(), inviteMember: vi.fn(), setMemberAccess: vi.fn(), removeMember: vi.fn(),
+  listStakeholders: vi.fn(), createStakeholder: vi.fn(), updateStakeholder: vi.fn(), deleteStakeholder: vi.fn(), restoreStakeholder: vi.fn() };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
 }));
 
 import Team from "../next/pages/Team";
 import { ToastProvider } from "../next/Toast";
-import { accessWords, dateInputValue, endOfDay, hasEnded, memberSub } from "../next/team";
+import { accessWords, dateInputValue, decisionWords, endOfDay, engageWords, hasEnded, memberSub, outsideSub } from "../next/team";
 
 const NOW = new Date("2026-12-08T12:00:00");
 const member = (o: any) => ({ status: "active", invited_at: "2026-11-01T10:00:00Z", joined_at: "2026-11-02T10:00:00Z", is_ccb_reviewer: false, ...o });
@@ -65,6 +66,11 @@ beforeEach(() => {
   mocks.inviteMember.mockResolvedValue({ member: {} });
   mocks.setMemberAccess.mockResolvedValue({ member: {} });
   mocks.removeMember.mockResolvedValue({ ok: true });
+  mocks.listStakeholders.mockResolvedValue({ stakeholders: [] });
+  mocks.createStakeholder.mockResolvedValue({ stakeholder: { id: "s9", name: "New" } });
+  mocks.updateStakeholder.mockResolvedValue({ stakeholder: {} });
+  mocks.deleteStakeholder.mockResolvedValue({ ok: true });
+  mocks.restoreStakeholder.mockResolvedValue({ ok: true });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
@@ -207,5 +213,99 @@ describe("Team page", () => {
     await choose(q<HTMLInputElement>("#nx-team-email"), "x@example.com");
     await submit(q<HTMLFormElement>("#nx-team-email").closest("form")!);
     expect(mocks.inviteMember).toHaveBeenCalledWith("p1", "x@example.com");
+  });
+});
+
+describe("people outside the team helpers", () => {
+  it("suggests how to work with someone, in words, only when both levels are known", () => {
+    expect(engageWords("high", "high")).toBe("Work closely");
+    expect(engageWords("medium", "low")).toBe("Keep satisfied");
+    expect(engageWords("low", "high")).toBe("Keep informed");
+    expect(engageWords("low", "low")).toBe("Check in now and then");
+    expect(engageWords("high", null)).toBeNull();
+  });
+  it("describes a person and their decisions plainly", () => {
+    expect(outsideSub({ role: "Sponsor", email: "dana@county.gov", phone: null, preferred_contact: "in_person" })).toBe("Sponsor · dana@county.gov · prefers in person");
+    expect(outsideSub({ role: null, email: null, phone: null, preferred_contact: null })).toBe("");
+    expect(decisionWords({ decisions_sent: 3, decisions_resolved: 2 })).toBe("Answered 2 of 3 decisions");
+    expect(decisionWords({ decisions_sent: 1, decisions_resolved: 0 })).toBe("Answered 0 of 1 decision");
+    expect(decisionWords({ decisions_sent: 0 })).toBeNull();
+  });
+});
+
+describe("Team page: outside the team", () => {
+  const DANA = { id: "s1", name: "Dana Reyes", role: "Sponsor", email: "dana@county.gov", phone: null, power_level: "high", interest_level: "high", preferred_contact: "email", notes: "Wants a short update every Friday.", decisions_sent: 2, decisions_resolved: 1 };
+  const manager = () => mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: true } });
+
+  it("lists people outside the team with their approach in words", async () => {
+    mocks.listStakeholders.mockResolvedValue({ stakeholders: [DANA] });
+    await render();
+    expect(mocks.listStakeholders).toHaveBeenCalledWith("p1");
+    expect(text()).toContain("Outside the team");
+    expect(text()).toContain("Dana Reyes");
+    expect(text()).toContain("Sponsor · dana@county.gov · prefers email");
+    expect(text()).toContain("Answered 1 of 2 decisions");
+    expect(text()).toContain("Work closely");
+    expect(text()).toContain("Wants a short update every Friday.");
+  });
+
+  it("is view only for someone who can't manage the project", async () => {
+    mocks.listStakeholders.mockResolvedValue({ stakeholders: [DANA] });
+    await render();
+    expect(button("Edit Dana Reyes")).toBeUndefined();
+    expect(button("Add a person")).toBeUndefined();
+    expect(text()).toContain("Dana Reyes");
+  });
+
+  it("adds a person; every field has a label; contact and notes are saved too", async () => {
+    manager();
+    await render();
+    expect(text()).toContain("Add your sponsor first");
+    await click(button("Add a person"));
+    const form = q<HTMLFormElement>("form[aria-label='Add a person outside the team']");
+    form.querySelectorAll("input, select, textarea").forEach((el) => {
+      expect(form.querySelector(`label[for="${el.id}"]`)).not.toBeNull();
+    });
+    await choose(q<HTMLInputElement>("#nx-out-name-new"), "Dana Reyes");
+    await choose(q<HTMLInputElement>("#nx-out-role-new"), "Sponsor");
+    await choose(q<HTMLSelectElement>("#nx-out-power-new"), "high");
+    await choose(q<HTMLSelectElement>("#nx-out-interest-new"), "low");
+    expect(text()).toContain("Suggested approach: keep satisfied.");
+    await choose(q<HTMLSelectElement>("#nx-out-contact-new"), "phone");
+    await submit(form);
+    expect(mocks.createStakeholder).toHaveBeenCalledWith("p1", "Dana Reyes", undefined, "Sponsor", undefined, "high", "low");
+    expect(mocks.updateStakeholder).toHaveBeenCalledWith("s9", { preferred_contact: "phone", notes: null });
+    expect(document.body.textContent).toContain("Dana Reyes was added");
+  });
+
+  it("edits a person and can clear a field", async () => {
+    manager();
+    mocks.listStakeholders.mockResolvedValue({ stakeholders: [DANA] });
+    await render();
+    await click(button("Edit Dana Reyes"));
+    await choose(q<HTMLInputElement>("#nx-out-email-s1"), "");
+    await submit(q<HTMLFormElement>("form[aria-label='Edit Dana Reyes']"));
+    expect(mocks.updateStakeholder).toHaveBeenCalledWith("s1", expect.objectContaining({ name: "Dana Reyes", email: null, power_level: "high" }));
+  });
+
+  it("asks before removing, then offers Undo", async () => {
+    manager();
+    mocks.listStakeholders.mockResolvedValue({ stakeholders: [DANA] });
+    await render();
+    await click(button("Remove Dana Reyes"));
+    expect(text()).toContain("Remove Dana Reyes from this project?");
+    expect(mocks.deleteStakeholder).not.toHaveBeenCalled();
+    const confirm = [...container.querySelectorAll(".nx-confirm button")].find((b) => b.textContent === "Remove Dana Reyes") as HTMLButtonElement;
+    await click(confirm);
+    expect(mocks.deleteStakeholder).toHaveBeenCalledWith("s1");
+    expect(document.body.textContent).toContain("They are in the Trash");
+  });
+
+  it("shows a kind message with a retry when the list doesn't load", async () => {
+    mocks.listStakeholders.mockRejectedValueOnce(new Error("x"));
+    await render();
+    expect(text()).toContain("This list didn't load.");
+    await click(button("Try again"));
+    expect(mocks.listStakeholders).toHaveBeenCalledTimes(2);
   });
 });
