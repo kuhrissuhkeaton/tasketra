@@ -228,10 +228,11 @@ describe("Risks and decisions page", () => {
     expect(text()).toContain("Assumption added");
   });
 
-  it("lists waiting decisions and points to the current app to ask for one", async () => {
+  it("lists waiting decisions and offers to ask for one here, not in the current app", async () => {
     await render("/next/projects/p1/risks?show=decisions");
     expect(text()).toContain("Waiting on Executive Sponsor, due Dec 18");
-    expect(container.querySelector('a[href="/app/projects/p1?tab=decisions"]')).not.toBeNull();
+    expect(button("Ask for a decision")).toBeDefined();
+    expect(container.querySelector('a[href^="/app/"]')).toBeNull();
   });
 
   it("reads the risk map out as a table", async () => {

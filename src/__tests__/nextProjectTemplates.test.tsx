@@ -84,6 +84,11 @@ describe("Templates in Project settings", () => {
     expect(planInWords(PLAN as any)).toEqual({ adds: "2 phases, 3 tasks and 1 stakeholder role", skips: 1 });
   });
 
+  it("is where old links to the classic Templates tab now land", async () => {
+    await page();
+    expect(container.querySelector("#nx-ps-tpl-card")).not.toBeNull();
+  });
+
   it("saves this project as a template, after showing what it keeps", async () => {
     await page();
     await act(async () => { button("Save as a template").click(); });

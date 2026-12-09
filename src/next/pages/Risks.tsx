@@ -9,6 +9,7 @@ import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { decisionWords, meetingLabel } from "../meetings";
+import { AskDecision, WaitingDecision } from "./DecisionActions";
 import {
   ASSUMPTION_STATUS_LABEL, ISSUE_STATUS_LABEL, LEVELS, LEVEL_LABEL, RISK_STATUS_LABEL, SEVERITY_LABEL,
   DEP_DIRECTION_LABEL, DEP_STATUS_LABEL, activeAssumptions, activeDependencies, activeIssues, activeRisks, dependencyLate,
@@ -54,6 +55,16 @@ export default function Risks() {
     }
   }
   useEffect(() => { setData(null); load(); }, [id]);
+
+  /** After asking or confirming: fetch just the decisions again. */
+  async function reloadDecisions() {
+    try {
+      const { decisions } = await api.listDecisions(id);
+      setData((d) => d && { ...d, decisions });
+    } catch {
+      await load();
+    }
+  }
 
   /** Save a change at once, offer Undo, and put it back if it fails. */
   async function save<K extends Kind, T extends Data[K][number]>(
@@ -157,7 +168,10 @@ export default function Risks() {
                   save={(d, p, w) => save("dependencies", d, p, w)} remove={remove} />
               </>
             )}
-            {show === "decisions" && <DecisionList decisions={decisions} decided={data.decisions.filter((d) => d.status === "resolved")} projectId={id} />}
+            {show === "decisions" && (
+              <DecisionList decisions={decisions} decided={data.decisions.filter((d) => d.status === "resolved")} projectId={id}
+                readOnly={readOnly} openId={openId} setOpenId={setOpenId} onChanged={reloadDecisions} />
+            )}
           </div>
         </section>
 
@@ -359,22 +373,20 @@ function DependencyList({ items, resolved, remove, ...p }: ListProps<Dependency>
   );
 }
 
-function DecisionList({ decisions, decided, projectId }: { decisions: Decision[]; decided: Decision[]; projectId: string }) {
-  const oldApp = `/app/projects/${projectId}?tab=decisions`;
+function DecisionList({ decisions, decided, projectId, readOnly, openId, setOpenId, onChanged }: {
+  decisions: Decision[]; decided: Decision[]; projectId: string; readOnly: boolean;
+  openId: string | null; setOpenId: (id: string | null) => void; onChanged: () => Promise<void>;
+}) {
   const recent = [...decided].sort((a, b) => (b.outcome_confirmed_at ?? b.responded_at ?? b.created_at).localeCompare(a.outcome_confirmed_at ?? a.responded_at ?? a.created_at)).slice(0, 10);
   return (
     <>
       {decisions.length === 0 ? (
-        <Empty title="No decisions waiting" text="When you need an answer from someone, ask for it so it has a name and a date." />
+        <Empty title="No decisions waiting" text="When you need an answer from someone, ask for it below so it has a name and a date." />
       ) : (
         <ul className="nx-list">
           {decisions.map((d, i) => (
-            <li key={d.id} className="nx-row nx-log-row">
-              <div className="nx-row-main">
-                <p className="nx-row-title"><span className="nx-tag nx-tag-soft">D{i + 1}</span> {d.title}</p>
-                <p className="nx-row-sub">Waiting on {waitingOn(d)}{d.deadline ? `, due ${fmtDay(d.deadline, { year: false })}` : ", no due date"}{d.records.length ? `. ${d.records.length} ${d.records.length === 1 ? "answer" : "answers"} so far` : ""}</p>
-              </div>
-            </li>
+            <WaitingDecision key={d.id} d={d} tag={`D${i + 1}`} readOnly={readOnly} open={openId === d.id}
+              onToggle={() => setOpenId(openId === d.id ? null : d.id)} onChanged={onChanged} />
           ))}
         </ul>
       )}
@@ -400,7 +412,8 @@ function DecisionList({ decisions, decided, projectId }: { decisions: Decision[]
           <p className="nx-drec-link"><Link to={`${NEXT_BASE}/projects/${projectId}/decision-record`}>See the full decision record</Link> <span className="nx-muted">Every settled decision, ready to print.</span></p>
         </section>
       )}
-      <p className="nx-hint nx-log-foot">To ask for a decision or confirm an answer, <Link to={oldApp}>open Decisions in the current app</Link>. Decisions made in a meeting can be recorded from the meeting.</p>
+      {!readOnly && <AskDecision projectId={projectId} onAsked={onChanged} />}
+      <p className="nx-hint nx-log-foot">Decisions made in a meeting can be recorded from the meeting.</p>
     </>
   );
 }

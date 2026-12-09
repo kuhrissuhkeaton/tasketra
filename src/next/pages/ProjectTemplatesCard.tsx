@@ -37,7 +37,7 @@ export function ProjectTemplatesCard({ projectId }: { projectId: string }) {
   useEffect(() => { api.listUserTemplates().then((r) => setMine(r.templates)).catch(() => setMine([])); }, [projectId]);
 
   return (
-    <section className="nx-card nx-card-pad nx-ptpl" aria-labelledby="nx-ps-tpl-title">
+    <section id="nx-ps-tpl-card" className="nx-card nx-card-pad nx-ptpl" aria-labelledby="nx-ps-tpl-title">
       <h2 className="nx-settings-title" id="nx-ps-tpl-title">Templates</h2>
       <SaveTemplate projectId={projectId} onSaved={(t) => setMine((m) => [t, ...m])} />
       <AddTemplate projectId={projectId} mine={mine} />
