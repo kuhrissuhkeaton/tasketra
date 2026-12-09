@@ -22,13 +22,14 @@ vi.mock("../lib/api", () => ({
 
 import OlderRecords, { OlderRecordsLink } from "../next/pages/OlderRecords";
 import { csvCell, csvName, olderSections, toCsv, type OlderData } from "../next/older";
+import type { RaciData } from "../lib/api";
 import { projectHref } from "../next/project";
 
 const T = "2026-10-12T15:00:00Z";
 const quality = (o: any = {}) => ({ id: "q1", title: "Intake form review", description: null, category: "review", status: "in_progress", owner_name: "Jamie", created_at: T, updated_at: T, resolved_at: null, ...o });
 const vendor = (o: any = {}) => ({ id: "v1", vendor_name: "Acme Scanning", description: "Scanners", category: "contract", status: "active", owner_name: null, vendor_category: null, vendor_subcategory: null, role: null, cost: 12500, start_date: "2026-11-01", end_date: null, created_at: T, updated_at: T, closed_at: null, ...o });
 const change = (o: any = {}) => ({ id: "c1", title: "Add Spanish forms", description: null, reason: "Clients asked", schedule_impact_days: 10, budget_impact: null, status: "proposed", requested_by: "Jamie", decided_by: null, created_at: T, updated_at: T, decided_at: null, ccb_approvals: [{ email: "ann@example.com", approved_at: T }, { email: "bo@example.com", approved_at: T }], ...o });
-const raci = {
+const raci: RaciData = {
   rows: [{ id: "r1", type: "phase", title: "Design", start_date: null, end_date: null }, { id: "r2", type: "phase", title: "Unassigned phase", start_date: null, end_date: null }],
   people: [{ key: "t:1", name: "Jamie", role: "Lead" }, { key: "t:2", name: "Sam", role: null }, { key: "t:3", name: "Nobody", role: null }],
   assignments: [{ itemId: "r1", personKey: "t:1", role: "AR" }, { itemId: "r1", personKey: "t:2", role: "I" }],
