@@ -2196,6 +2196,9 @@ export const api = {
   getWebhookSettings: () => request<{ webhook_url: string | null }>("/webhook-settings"),
   setWebhookSettings: (webhookUrl: string) =>
     request<{ webhook_url: string | null }>("/webhook-settings", { method: "PATCH", body: JSON.stringify({ webhook_url: webhookUrl }) }),
+  // v248: sends one sample message to the saved address.
+  testWebhook: () =>
+    request<{ delivered: boolean; error?: string }>("/webhook-settings", { method: "POST", body: JSON.stringify({ test: true }) }),
 
   getPublicDecision: (token: string) =>
     request<{ decision: { title: string; context: string | null; options: string[]; deadline: string | null; status: string; project_name: string; owner_timezone: string | null }; record: { chosen_option: string; responder_name: string; responded_at: string } | null }>(

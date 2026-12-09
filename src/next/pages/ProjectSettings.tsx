@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, type ExampleDataCounts, type Project } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
@@ -9,6 +9,7 @@ import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { ProjectTemplatesCard } from "./ProjectTemplatesCard";
+import { ProjectWebhookCard } from "./SettingsWebhook";
 
 /** "12 example items", in words, from the counts the server reports. */
 export function exampleSummary(c: ExampleDataCounts): string {
@@ -37,6 +38,14 @@ export default function ProjectSettings() {
     }
   }
   useEffect(() => { setProject(null); load(); }, [id]);
+  // An address like …/settings#nx-ps-webhook-card opens at that card once it's there.
+  const { hash } = useLocation();
+  const ready = project !== null;
+  useEffect(() => {
+    if (!hash || !ready) return;
+    const t = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }), 50);
+    return () => window.clearTimeout(t);
+  }, [hash, ready]);
 
   if (failed) return <LoadError what="this project's settings" onRetry={load} />;
   if (!project) return <Loading label="Loading project settings" />;
@@ -51,7 +60,7 @@ export default function ProjectSettings() {
         <div>
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects/${id}`}>{project.name}</Link></p>
           <h1 className="nx-h1">Project settings</h1>
-          <p className="nx-lede">The project's name, templates, the example data, and deleting the project.</p>
+          <p className="nx-lede">The project's name, templates, its webhook, the example data, and deleting the project.</p>
         </div>
       </div>
       <ProjectTabs projectId={id} />
@@ -59,6 +68,7 @@ export default function ProjectSettings() {
       <div className="nx-stack nx-psettings">
         <NameCard project={project} canEdit={canRename} onSaved={(name) => setProject({ ...project, name })} />
         {canRename && <ProjectTemplatesCard projectId={id} />}
+        <ProjectWebhookCard project={project} canSwitch={isOwner} onChanged={(on) => setProject({ ...project, webhook_enabled: on })} />
         {isOwner && <ExampleDataCard projectId={id} />}
         {isOwner ? (
           <DeleteCard project={project} />

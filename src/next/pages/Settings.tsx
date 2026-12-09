@@ -9,6 +9,7 @@ import { TEXT_SIZES, THEMES, chooseTheme, setAppearance, useAppearance, useTheme
 import { kindMessage } from "../people";
 import { useToast } from "../Toast";
 import { AiCard, DeleteCard, FoundingCard, PhotoCard, ReferralCard } from "./SettingsAccount";
+import { WebhookCard } from "./SettingsWebhook";
 
 const TIMEZONES: string[] = (() => {
   try {
@@ -47,6 +48,7 @@ export default function Settings() {
         <FoundingCard />
         <ReferralCard />
         <AiCard />
+        <WebhookCard />
         <MoreCard />
         <DeleteCard />
       </div>

@@ -14,7 +14,7 @@ vi.mock("../lib/auth-context", () => ({
 
 const mocks = {
   getProject: vi.fn(), updateProject: vi.fn(), getExampleDataStatus: vi.fn(), clearExampleData: vi.fn(),
-  deleteProject: vi.fn(), restoreProject: vi.fn(), getPortfolio: vi.fn(), listDeletedProjects: vi.fn(), listUserTemplates: vi.fn(),
+  deleteProject: vi.fn(), restoreProject: vi.fn(), getPortfolio: vi.fn(), listDeletedProjects: vi.fn(), listUserTemplates: vi.fn(), getWebhookSettings: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -42,6 +42,7 @@ beforeEach(() => {
   mocks.restoreProject.mockResolvedValue({ project: owner });
   mocks.getPortfolio.mockResolvedValue({ projects: [] });
   mocks.listDeletedProjects.mockResolvedValue({ projects: [] });
+  mocks.getWebhookSettings.mockResolvedValue({ webhook_url: null });
   mocks.listUserTemplates.mockResolvedValue({ templates: [] });
   container = document.createElement("div");
   document.body.appendChild(container);

@@ -16,7 +16,7 @@ vi.mock("../lib/auth-context", () => ({
 
 const mocks = {
   updateProfile: vi.fn(), changePassword: vi.fn(), signOutEverywhere: vi.fn(), getEmailPreferences: vi.fn(), updateEmailPreferences: vi.fn(),
-  uploadAvatar: vi.fn(), deleteAvatar: vi.fn(), avatarUrl: vi.fn(), getReferrals: vi.fn(), getApiTokens: vi.fn(), createApiToken: vi.fn(),
+  uploadAvatar: vi.fn(), deleteAvatar: vi.fn(), avatarUrl: vi.fn(), getReferrals: vi.fn(), getApiTokens: vi.fn(), createApiToken: vi.fn(), getWebhookSettings: vi.fn(),
   revokeApiToken: vi.fn(), deleteMyAccount: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.deleteAvatar.mockResolvedValue({ ok: true });
   mocks.getReferrals.mockResolvedValue({ link: "https://app.tasketra.com/?ref=abc", totalReferred: 0, totalRewarded: 0, referred: [] });
   mocks.getApiTokens.mockResolvedValue({ tokens: [], founding: false });
+  mocks.getWebhookSettings.mockResolvedValue({ webhook_url: null });
   mocks.deleteMyAccount.mockResolvedValue({ ok: true });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -174,7 +175,7 @@ describe("Settings page", () => {
     expect(container.querySelector('a[href="/next/billing"]')?.textContent).toBe("Open billing");
     expect(container.querySelectorAll('a[href="/app/account"]').length).toBe(0);
     const heads = [...container.querySelectorAll("h2")].map((h) => h.textContent);
-    expect(heads).toEqual(["Profile", "Profile photo", "Appearance", "Notifications", "Password", "Signed-in devices", "Your referral link", "Connect your AI", "Plan and billing", "Delete your account"]);
+    expect(heads).toEqual(["Profile", "Profile photo", "Appearance", "Notifications", "Password", "Signed-in devices", "Your referral link", "Connect your AI", "Webhook", "Plan and billing", "Delete your account"]);
   });
 });
 

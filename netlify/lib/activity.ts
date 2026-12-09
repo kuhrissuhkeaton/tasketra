@@ -80,6 +80,9 @@ async function dispatchWebhook(
         entity_title: params.entityTitle,
         action: params.action,
         summary: params.summary ?? null,
+        // v248: one readable line, so chat tools that need a "text" field
+        // (a Slack Incoming Webhook) can post it as is.
+        text: webhookText(row.project_name, params),
         timestamp: new Date().toISOString(),
       }),
       signal: controller.signal,
@@ -87,6 +90,27 @@ async function dispatchWebhook(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+// --- Webhook text line (v248) ----------------------------------------------
+
+const ENTITY_WORDS: Record<EntityType, string> = {
+  task: "Task", issue: "Issue", risk: "Risk", stakeholder: "Stakeholder", decision: "Decision", member: "Team member",
+  assumption: "Assumption", dependency: "Dependency", change_request: "Change request", lesson: "Lesson", meeting: "Meeting",
+  project: "Project", document: "File", roadmap_item: "Timeline item", quality_item: "Quality check", procurement_item: "Vendor",
+  comm_plan_item: "Communication plan item", compliance_item: "Compliance item", objective: "Goal", key_result: "Key result",
+  status_update: "Check-in", cost_entry: "Cost", budget_line: "Budget line",
+};
+
+/** "Intake Portal: Task “Draft plan” updated (status: Not started → Done)". */
+export function webhookText(
+  projectName: string | null,
+  p: { entityType: EntityType; entityTitle: string | null; action: ActivityAction; summary?: string | null },
+): string {
+  const what = ENTITY_WORDS[p.entityType] ?? humanizeToken(p.entityType);
+  const title = p.entityTitle?.trim() ? ` “${p.entityTitle.trim().slice(0, 200)}”` : "";
+  const summary = p.summary?.trim() ? ` (${p.summary.trim().slice(0, 300)})` : "";
+  return `${projectName?.trim() || "A project"}: ${what}${title} ${p.action}${summary}`;
 }
 
 // --- Human-readable diff values (v151) -------------------------------------

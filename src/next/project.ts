@@ -68,6 +68,7 @@ const NEW_AREAS: Record<string, string> = {
   okrs: "charter", documents: "",
   quality: "older", compliance: "older", raci: "older", procurement: "older", comms: "older",
   closure: "close", lessons: "older", trash: "trash", export: "decision-record",
+  connections: "settings#nx-ps-webhook-card",
 };
 
 export function projectHref(projectId: string, area = "home"): string {

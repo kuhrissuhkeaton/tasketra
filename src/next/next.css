@@ -1314,3 +1314,10 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
   .nx-drec-print-head { display: block; font-size: 20px; font-weight: 700; margin: 0 0 4px; }
   .nx-drec-list li { break-inside: avoid; }
 }
+
+/* ---------- Webhook (Settings and Project settings) ---------- */
+.nx-webhook .nx-field-label { margin-top: 6px; }
+.nx-webhook-actions { margin-top: 12px; }
+.nx-webhook-ok { font-weight: 600; margin-top: 10px; }
+.nx-webhook-state { margin: 8px 0 10px; }
+.nx-webhook-to { margin-top: 8px; }

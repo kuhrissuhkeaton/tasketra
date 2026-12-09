@@ -15,7 +15,7 @@ vi.mock("../lib/auth-context", () => ({
 }));
 
 const mocks = {
-  getProject: vi.fn(), getExampleDataStatus: vi.fn(), listUserTemplates: vi.fn(), previewUserTemplate: vi.fn(),
+  getProject: vi.fn(), getExampleDataStatus: vi.fn(), listUserTemplates: vi.fn(), getWebhookSettings: vi.fn(), previewUserTemplate: vi.fn(),
   saveUserTemplate: vi.fn(), deleteUserTemplate: vi.fn(), applyTemplateToProject: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
@@ -45,6 +45,7 @@ beforeEach(() => {
   auth.user = { id: "u1", email: "me@example.com", plan: "active", emailVerified: true };
   mocks.getProject.mockResolvedValue({ project: owner });
   mocks.getExampleDataStatus.mockResolvedValue({ hasExampleData: false, counts: { total: 0 } });
+  mocks.getWebhookSettings.mockResolvedValue({ webhook_url: null });
   mocks.listUserTemplates.mockResolvedValue({ templates: [MINE] });
   mocks.previewUserTemplate.mockResolvedValue({ counts: COUNTS, summary: "", truncated: false, empty: false, suggestedName: "Intake Portal template" });
   mocks.saveUserTemplate.mockResolvedValue({ template: { ...MINE, id: "custom:t2", name: "Intake kit" }, truncated: false });

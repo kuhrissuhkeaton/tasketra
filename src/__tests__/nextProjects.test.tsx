@@ -77,7 +77,8 @@ describe("project helpers", () => {
     expect(projectHref("p1", "closure")).toBe("/next/projects/p1/close");
     expect(projectHref("p1", "trash")).toBe("/next/projects/p1/trash");
     expect(projectHref("p1", "export")).toBe("/next/projects/p1/decision-record");
-    expect(projectHref("p1", "connections")).toBe("/app/projects/p1?tab=connections");
+    expect(projectHref("p1", "connections")).toBe("/next/projects/p1/settings#nx-ps-webhook-card");
+    expect(projectHref("p1", "templates")).toBe("/app/projects/p1?tab=templates");
   });
 
   it("offers the built-in templates, saved ones, then a blank start", () => {
