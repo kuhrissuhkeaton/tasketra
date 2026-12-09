@@ -8,6 +8,7 @@ import { NEXT_BASE } from "../nav";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
+import { CharterGoals } from "./CharterGoals";
 import { kindMessage } from "../people";
 import { CHARTER_ESSENTIALS, CHARTER_SECTIONS, approvalView, hasCharter, visibleSections } from "../charter";
 
@@ -166,6 +167,7 @@ export default function Charter() {
           </aside>
         </div>
       )}
+      {view !== "form" && <CharterGoals projectId={id} canEdit={canEdit} />}
     </>
   );
 }

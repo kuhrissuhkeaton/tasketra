@@ -16,6 +16,7 @@ vi.mock("../lib/auth-context", () => ({
 const mocks = {
   getPortfolio: vi.fn(), listUserTemplates: vi.fn(), createProject: vi.fn(), getProject: vi.fn(),
   getStage: vi.fn(), getToday: vi.fn(), listTasks: vi.fn(), updateProject: vi.fn(), getCharterApproval: vi.fn(),
+  listDocuments: vi.fn(), uploadDocument: vi.fn(), deleteDocument: vi.fn(), restoreItem: vi.fn(), documentDownloadUrl: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -26,6 +27,8 @@ import NewProject from "../next/pages/NewProject";
 import ProjectHome, { dueThisWeek } from "../next/pages/ProjectHome";
 import { healthWords, nextStage, progressWords, projectHref, stageRail } from "../next/project";
 import { startOptions } from "../next/templates";
+import { ToastProvider } from "../next/Toast";
+import { fileKind, fileProblem } from "../next/files";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -36,13 +39,15 @@ beforeEach(() => {
   root = createRoot(container);
   Object.values(mocks).forEach((m) => m.mockReset());
   mocks.getCharterApproval.mockResolvedValue({ approval: null });
+  mocks.listDocuments.mockResolvedValue({ documents: [], storage: { usedBytes: 0, capBytes: 1 } });
+  mocks.documentDownloadUrl.mockImplementation((id: string) => `/api/documents?id=${id}`);
   currentUser = { id: "u1", email: "j@example.com", display_name: "Jordan Lee", plan: "active", emailVerified: true };
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 async function render(routes: React.ReactNode, url: string) {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={[url]}><Routes>{routes}</Routes></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={[url]}><ToastProvider><Routes>{routes}</Routes></ToastProvider></MemoryRouter>);
   });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
@@ -69,7 +74,7 @@ describe("project helpers", () => {
     expect(projectHref("p1")).toBe("/next/projects/p1");
     expect(projectHref("p1", "charter")).toBe("/next/projects/p1/charter");
     expect(projectHref("p1", "stakeholders")).toBe("/next/projects/p1/team");
-    expect(projectHref("p1", "quality")).toBe("/app/projects/p1?tab=quality");
+    expect(projectHref("p1", "closure")).toBe("/app/projects/p1?tab=closure");
   });
 
   it("offers the built-in templates, saved ones, then a blank start", () => {
@@ -223,5 +228,130 @@ describe("Project home", () => {
     mocks.getProject.mockRejectedValue(new Error("x"));
     await render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
     expect(text()).toContain("We could not load this project");
+  });
+});
+
+describe("Files on the project Overview", () => {
+  const stageData = { stage: "plan", gatesEnabled: false, band: { state: "quiet", message: "" }, checklist: { title: "", done: 0, total: 0, optionalNote: null, items: [] } };
+  const todayData = { blockedTasks: [], staleTasks: [], awaitingDecisions: [], urgentIssues: [], urgentRisks: [], totalTaskCount: 0, overdueTasks: [], datedTaskCount: 0, stakeholderCount: 0, lastCheckInAt: null, openTasks: [], openTaskCount: 0 };
+  const doc = (o: any) => ({ mime_type: "application/pdf", size_bytes: 1258291, created_at: "2026-12-03T10:00:00Z", previewable: true, ...o });
+  const FILES = [
+    doc({ id: "f2", filename: "Vendor contract.docx", previewable: false, size_bytes: 52000, created_at: "2026-12-05T10:00:00Z" }),
+    doc({ id: "f1", filename: "Signed charter.pdf" }),
+  ];
+  function setup(project: any = {}) {
+    mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", stage: "plan", closed_at: null, can_manage: true, charter_original_document_id: "f1", ...project } });
+    mocks.getStage.mockResolvedValue(stageData);
+    mocks.getToday.mockResolvedValue(todayData);
+    mocks.listTasks.mockResolvedValue({ tasks: [] });
+    mocks.getPortfolio.mockResolvedValue({ projects: [] });
+    mocks.listDocuments.mockResolvedValue({ documents: FILES, storage: { usedBytes: 0, capBytes: 1 } });
+  }
+  const page = () => render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+  const card = () => container.querySelector(".nx-files")!;
+  const button = (label: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === label || b.getAttribute("aria-label") === label) as HTMLButtonElement | undefined;
+  const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  async function pick(files: File[]) {
+    const input = card().querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: files });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+  }
+
+  it("names what a file is and checks it the way the server does", () => {
+    expect(fileKind("plan.PDF")).toBe("PDF");
+    expect(fileKind("budget.xlsx")).toBe("Excel");
+    expect(fileKind("notes.txt")).toBe("File");
+    expect(fileProblem({ name: "notes.txt", size: 10 })).toBe('"notes.txt" can\'t be added. Use a PDF, Word, Excel or image file.');
+    expect(fileProblem({ name: "big.pdf", size: 6 * 1024 * 1024 })).toBe('"big.pdf" is 6.0 MB. Files can be up to 5 MB.');
+    expect(fileProblem({ name: "ok.png", size: 1000 })).toBeNull();
+  });
+
+  it("lists the files with kind, size and date, and keeps the charter original safe", async () => {
+    setup();
+    await page();
+    expect(card().querySelector("h2")?.textContent).toBe("Files (2)");
+    expect(card().textContent).toContain("Word · 50.8 KB · Added Dec 5");
+    expect(card().textContent).toContain("PDF · 1.2 MB · Added Dec 3 · Charter original");
+    const link = [...card().querySelectorAll("a")].find((a) => a.textContent?.startsWith("Signed charter.pdf"))!;
+    expect(link.getAttribute("href")).toBe("/api/documents?id=f1");
+    expect(link.textContent).toContain("(opens in a new tab)");
+    expect(button("Remove Vendor contract.docx")).toBeDefined();
+    expect(button("Remove Signed charter.pdf")).toBeUndefined();
+    expect(card().textContent).toContain("The charter original is changed on the Charter tab.");
+  });
+
+  it("adds a file", async () => {
+    setup();
+    mocks.uploadDocument.mockResolvedValue({ document: doc({ id: "f3", filename: "Budget.xlsx", previewable: false, size_bytes: 2048, created_at: "2026-12-09T10:00:00Z" }) });
+    await page();
+    const file = new File(["x"], "Budget.xlsx");
+    await pick([file]);
+    expect(mocks.uploadDocument).toHaveBeenCalledWith("p1", file);
+    expect(card().querySelector("h2")?.textContent).toBe("Files (3)");
+    expect(text()).toContain('Added "Budget.xlsx"');
+  });
+
+  it("says kindly why a file cannot be added, without sending it", async () => {
+    setup();
+    await page();
+    await pick([new File(["x"], "notes.txt")]);
+    expect(mocks.uploadDocument).not.toHaveBeenCalled();
+    expect(card().querySelector('[role="alert"]')?.textContent).toBe('"notes.txt" can\'t be added. Use a PDF, Word, Excel or image file.');
+  });
+
+  it("passes on the server's plain reason when an upload is refused", async () => {
+    setup();
+    mocks.uploadDocument.mockRejectedValue(new Error("Storage limit reached (25 GB used across your projects). Delete some files to free up room."));
+    await page();
+    await pick([new File(["x"], "plan.pdf")]);
+    expect(card().querySelector('[role="alert"]')?.textContent).toContain("Delete some files to free up room.");
+  });
+
+  it("removes a file, and Undo brings it back", async () => {
+    setup();
+    mocks.deleteDocument.mockResolvedValue({ ok: true });
+    mocks.restoreItem.mockResolvedValue({ ok: true });
+    await page();
+    await act(async () => { button("Remove Vendor contract.docx")!.click(); });
+    await flush();
+    expect(mocks.deleteDocument).toHaveBeenCalledWith("f2");
+    expect(card().querySelector("h2")?.textContent).toBe("Files (1)");
+    await act(async () => { button("Undo")!.click(); });
+    await flush();
+    expect(mocks.restoreItem).toHaveBeenCalledWith("document", "f2");
+    expect(card().querySelector("h2")?.textContent).toBe("Files (2)");
+  });
+
+  it("is view only for people who cannot change the plan, and while paused", async () => {
+    setup({ can_manage: false });
+    await page();
+    expect(button("Add a file")).toBeUndefined();
+    expect(button("Remove Vendor contract.docx")).toBeUndefined();
+    expect(card().textContent).toContain("Vendor contract.docx");
+    act(() => root.unmount());
+    root = createRoot(container);
+    setup();
+    currentUser = { ...currentUser, plan: "paused" };
+    await page();
+    expect(button("Add a file")).toBeUndefined();
+  });
+
+  it("invites a first file when there are none, and keeps the page up if files will not load", async () => {
+    setup();
+    mocks.listDocuments.mockResolvedValue({ documents: [], storage: { usedBytes: 0, capBytes: 1 } });
+    await page();
+    expect(card().textContent).toContain("No files yet. Keep the signed charter, contracts or specs here");
+    expect(button("Add a file")).toBeDefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    mocks.listDocuments.mockRejectedValue(new Error("down"));
+    await page();
+    expect(container.querySelector("h1")?.textContent).toBe("Case system");
+    expect(card().textContent).toContain("We could not load the files.");
+    mocks.listDocuments.mockResolvedValue({ documents: FILES, storage: { usedBytes: 0, capBytes: 1 } });
+    await act(async () => { button("Try again")!.click(); });
+    await flush();
+    expect(card().querySelector("h2")?.textContent).toBe("Files (2)");
   });
 });

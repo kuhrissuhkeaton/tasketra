@@ -12,6 +12,8 @@ import { CHECK_STATE_LABEL, RAIL_STATE_LABEL, STAGE_LABEL, healthWords, nextStag
 import { dueState } from "../today";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
+import { ProjectFiles } from "./ProjectFiles";
+import { OlderRecordsLink } from "./OlderRecords";
 
 type Loaded = {
   project: Project;
@@ -139,6 +141,7 @@ export default function ProjectHome() {
         <div className="nx-stack nx-stack-first" style={{ flex: "1 1 300px", maxWidth: 380, minWidth: 0 }}>
           <NextStepCard step={step} projectId={id} />
           <CharterCard project={project} />
+          <ProjectFiles projectId={id} charterFileId={project.charter_original_document_id ?? null} canEdit={project.can_manage === true && !paused} />
           {guide && (
             <section className="nx-card nx-card-pad nx-coach" aria-labelledby="nx-coach-title">
               <h2 className="nx-eyebrow" id="nx-coach-title">Coach tip</h2>
@@ -146,6 +149,7 @@ export default function ProjectHome() {
             </section>
           )}
           <DueThisWeek tasks={tasks} projectId={id} />
+          <OlderRecordsLink projectId={id} />
         </div>
       </div>
     </>

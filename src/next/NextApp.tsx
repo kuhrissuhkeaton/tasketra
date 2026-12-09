@@ -26,6 +26,7 @@ import Settings from "./pages/Settings";
 import Help from "./pages/Help";
 import Me from "./pages/Me";
 import Programs from "./pages/Programs";
+import OlderRecords from "./pages/OlderRecords";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
 import { useRootAttrs } from "./appearance";
@@ -71,6 +72,7 @@ function Pages() {
         <Route path="projects/:id/meetings" element={<Meetings />} />
         <Route path="projects/:id/team" element={<Team />} />
         <Route path="projects/:id/charter" element={<Charter />} />
+        <Route path="projects/:id/older" element={<OlderRecords />} />
         <Route path="projects/:id/meetings/:meetingId" element={<Meetings />} />
         <Route path="my-work" element={<MyWork />} />
         <Route path="reports" element={<Reports />} />

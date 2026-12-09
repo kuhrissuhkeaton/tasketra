@@ -1137,3 +1137,35 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-waits .nx-mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 36px; }
 .nx-waits .nx-inline { margin-top: 8px; }
 .nx-waits-sub { margin-top: 12px; }
+
+/* Files card on the project Overview */
+.nx-files-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.nx-files-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--nx-line); }
+.nx-files-row:first-child { padding-top: 4px; }
+.nx-files-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-files-name { font-weight: 600; overflow-wrap: anywhere; min-height: 24px; }
+.nx-files-sub { font-size: 13px; }
+.nx-files .nx-btn { flex: none; }
+.nx-files > .nx-btn { margin-top: 4px; }
+
+/* Goals on the Charter tab */
+.nx-goals { margin-top: 20px; overflow: hidden; }
+.nx-goals .nx-plan-form { padding: 16px; }
+.nx-goals .nx-row-sub .nx-pill { margin-right: 4px; }
+.nx-goal-measures { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--nx-muted); }
+
+/* ---------- Older records (read-only, CSV) ---------- */
+.nx-older { margin-top: 18px; }
+.nx-older-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--nx-line); }
+.nx-older-head .nx-btn { min-height: 44px; }
+.nx-older-what { margin: 4px 0 0; font-size: 14px; }
+.nx-older-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
+.nx-older-table th, .nx-older-table td { padding: 10px 12px; border-bottom: 1px solid var(--nx-track); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.nx-older-table td { max-width: 320px; }
+.nx-older-table thead th { font-size: 12.5px; font-weight: 700; color: var(--nx-muted); background: var(--nx-paper); border-bottom: 1px solid var(--nx-line); white-space: nowrap; }
+.nx-older-table tbody th { font-weight: 600; min-width: 160px; }
+.nx-older-missing { margin-top: 14px; }
+.nx-older-empty { margin-top: 18px; }
+.nx-older-link { margin: 4px 2px 0; font-size: 14px; }
+.nx-older-link a { display: inline-block; padding: 10px 0 2px; font-weight: 600; }
+.nx-older-link .nx-muted { display: block; font-size: 13.5px; }

@@ -16,6 +16,7 @@ vi.mock("../lib/auth-context", () => ({
 const mocks = {
   getProject: vi.fn(), getCharterApproval: vi.fn(), listDocuments: vi.fn(), updateProject: vi.fn(),
   requestCharterApproval: vi.fn(), deleteCharter: vi.fn(), uploadDocument: vi.fn(), documentDownloadUrl: vi.fn(),
+  listObjectives: vi.fn(), createObjective: vi.fn(), updateObjective: vi.fn(), deleteObjective: vi.fn(), restoreObjective: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -25,6 +26,7 @@ import Charter from "../next/pages/Charter";
 import { ToastProvider } from "../next/Toast";
 import { approvalView, visibleSections, CHARTER_SECTIONS } from "../next/charter";
 import { projectHref } from "../next/project";
+import { goalLate, keyResultWords, orderGoals } from "../next/goals";
 
 const WRITTEN = { purpose: "Replace the paper intake forms.", objectives: "Cut wait times\nGo paperless", scope_in: "Intake and triage" };
 const project = (o: any = {}) => ({ id: "p1", name: "Case system", size: "standard", owner_name: "Jordan Lee", can_manage: true, charter: WRITTEN, charter_original_document_id: null, ...o });
@@ -46,6 +48,7 @@ beforeEach(() => {
   mocks.requestCharterApproval.mockResolvedValue({ approval: approval() });
   mocks.deleteCharter.mockResolvedValue({ ok: true });
   mocks.documentDownloadUrl.mockImplementation((id: string) => `/api/documents?id=${id}`);
+  mocks.listObjectives.mockResolvedValue({ objectives: [] });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
@@ -191,5 +194,107 @@ describe("Charter page", () => {
     await render();
     expect(text()).toContain("The project's managers write the charter.");
     expect(button("Start the charter")).toBeUndefined();
+  });
+});
+
+const goal = (o: any) => ({ description: null, owner_name: null, target_date: null, status: "on_track", key_results: [], created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z", ...o });
+const GOALS = [
+  goal({ id: "g1", title: "Go paperless", status: "achieved", target_date: "2026-09-30" }),
+  goal({ id: "g2", title: "Families get an answer within 7 days", owner_name: "Sam Ortiz", target_date: "2027-06-30" }),
+  goal({ id: "g3", title: "Train every caseworker", status: "at_risk", target_date: "2026-11-30" }),
+];
+
+describe("goals on the Charter tab", () => {
+  const input = (sel: string) => container.querySelector<HTMLInputElement>(sel)!;
+  async function set(el: HTMLInputElement | HTMLSelectElement, value: string) {
+    await act(async () => {
+      const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+    });
+  }
+  const titles = () => [...container.querySelectorAll(".nx-goals .nx-row-title")].map((e) => e.textContent);
+
+  it("orders open goals worst first, achieved last, and spots a passed date", () => {
+    expect(orderGoals(GOALS as any).map((g) => g.id)).toEqual(["g3", "g2", "g1"]);
+    expect(goalLate(GOALS[2] as any, "2026-12-09")).toBe(true);
+    expect(goalLate(GOALS[0] as any, "2026-12-09")).toBe(false);
+    expect(keyResultWords({ title: "Days to answer", metric_type: "number", current_value: 12, target_value: 7, unit: "days" } as any)).toBe("Days to answer: 12 of 7 days");
+    expect(keyResultWords({ title: "Online", metric_type: "boolean", current_value: 1, target_value: 1, unit: null } as any)).toBe("Online: Done");
+  });
+
+  it("lists the goals with status in words, owner, date and a late note", async () => {
+    mocks.listObjectives.mockResolvedValue({ objectives: GOALS });
+    await render();
+    expect(container.querySelector("#nx-goals-title")?.textContent).toBe("Goals (3)");
+    expect(titles()).toEqual(["Train every caseworker", "Families get an answer within 7 days", "Go paperless"]);
+    const rows = [...container.querySelectorAll(".nx-goals .nx-row")].map((r) => r.textContent);
+    expect(rows[0]).toContain("At risk Owner: No one yet · By Nov 30, 2026");
+    expect(rows[0]).toContain("Its date has passed. Mark it achieved, or set a new date.");
+    expect(rows[1]).toContain("On track Owner: Sam Ortiz · By Jun 30, 2027");
+    expect(rows[2]).toContain("Achieved");
+    expect(rows[2]).not.toContain("date has passed");
+  });
+
+  it("shows goals even when no charter is written yet", async () => {
+    mocks.getProject.mockResolvedValue({ project: project({ charter: {} }) });
+    mocks.listObjectives.mockResolvedValue({ objectives: GOALS });
+    await render();
+    expect(text()).toContain("Families get an answer within 7 days");
+  });
+
+  it("adds a goal with an owner and a date", async () => {
+    mocks.createObjective.mockResolvedValue({ objective: goal({ id: "g4", title: "Cut paper costs", owner_name: "Dana Reyes", target_date: "2027-03-31" }) });
+    await render();
+    expect(text()).toContain("No goals yet. A goal is a result you can check");
+    await click(button("Add a goal"));
+    await set(input("#nx-goal-title-new"), "Cut paper costs");
+    await set(input("#nx-goal-owner-new"), "Dana Reyes");
+    await set(input("#nx-goal-date-new"), "2027-03-31");
+    await submit(container.querySelector<HTMLFormElement>('form[aria-label="Add a goal"]')!);
+    expect(mocks.createObjective).toHaveBeenCalledWith("p1", "Cut paper costs", { status: "on_track", ownerName: "Dana Reyes", targetDate: "2027-03-31", description: undefined });
+    expect(titles()).toEqual(["Cut paper costs"]);
+    expect(text()).toContain('Added "Cut paper costs"');
+  });
+
+  it("edits a goal's status and clears its owner", async () => {
+    mocks.listObjectives.mockResolvedValue({ objectives: GOALS });
+    mocks.updateObjective.mockImplementation(async (id: string, p: any) => ({ objective: goal({ ...GOALS[1], id, ...p }) }));
+    await render();
+    await click(button("Edit Families get an answer within 7 days"));
+    await set(container.querySelector<HTMLSelectElement>("#nx-goal-status-g2")!, "achieved");
+    await set(input("#nx-goal-owner-g2"), "");
+    await submit(container.querySelector<HTMLFormElement>('form[aria-label="Edit Families get an answer within 7 days"]')!);
+    expect(mocks.updateObjective).toHaveBeenCalledWith("g2", { title: "Families get an answer within 7 days", status: "achieved", owner_name: null, target_date: "2027-06-30", description: null });
+    expect(titles()).toEqual(["Train every caseworker", "Go paperless", "Families get an answer within 7 days"]);
+  });
+
+  it("removes a goal, and Undo brings it back", async () => {
+    mocks.listObjectives.mockResolvedValue({ objectives: GOALS });
+    mocks.deleteObjective.mockResolvedValue({ ok: true });
+    mocks.restoreObjective.mockResolvedValue({ ok: true });
+    await render();
+    await click(button("Remove Go paperless"));
+    expect(mocks.deleteObjective).toHaveBeenCalledWith("g1");
+    expect(titles()).not.toContain("Go paperless");
+    await click(button("Undo"));
+    expect(mocks.restoreObjective).toHaveBeenCalledWith("g1");
+    expect(titles()).toContain("Go paperless");
+  });
+
+  it("shows older measures read-only, and is view only for others", async () => {
+    mocks.getProject.mockResolvedValue({ project: project({ can_manage: false }) });
+    mocks.listObjectives.mockResolvedValue({ objectives: [goal({ id: "g5", title: "Faster answers", key_results: [{ id: "k1", title: "Days to answer", metric_type: "number", current_value: 12, target_value: 7, unit: "days" }] })] });
+    await render();
+    expect(container.querySelector('[aria-label="Measures for Faster answers"]')?.textContent).toBe("Days to answer: 12 of 7 days");
+    expect(button("Add a goal")).toBeUndefined();
+    expect(button("Edit Faster answers")).toBeUndefined();
+  });
+
+  it("keeps the charter up when goals will not load", async () => {
+    mocks.listObjectives.mockRejectedValue(new Error("down"));
+    await render();
+    expect(text()).toContain("Replace the paper intake forms.");
+    expect(text()).toContain("We could not load the goals.");
   });
 });
