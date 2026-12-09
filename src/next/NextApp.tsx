@@ -1,6 +1,7 @@
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
 import { VerifyEmailGate } from "../components/VerifyEmailGate";
+import { TrialIntentRedirect } from "../components/TrialIntentRedirect";
 import { Shell } from "./Shell";
 import { ALL_NAV, NEXT_BASE } from "./nav";
 import Home from "./pages/Home";
@@ -53,7 +54,7 @@ function Protected({ children }: { children: React.ReactNode }) {
   if (loading) return <div className="nx" {...rootAttrs}><p className="nx-sr-only" role="status">Loading</p></div>;
   if (!user) return <Navigate to={`${NEXT_BASE}/login`} replace />;
   if (user.emailVerified === false) return <VerifyEmailGate />;
-  return <>{children}</>;
+  return <><TrialIntentRedirect />{children}</>;
 }
 
 function Pages() {

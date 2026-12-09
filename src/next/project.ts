@@ -75,6 +75,15 @@ export function projectHref(projectId: string, area = "home"): string {
   return `/app/projects/${projectId}?tab=${encodeURIComponent(area)}`;
 }
 
+/** Where a classic project address (`?tab=…&highlight=…`) lives in the new
+ *  app, or null while that area is still classic-only. A highlighted task
+ *  opens straight to it. */
+export function newProjectHref(projectId: string, area = "home", highlight: string | null = null): string | null {
+  if (!projectId || NEW_AREAS[area] === undefined) return null;
+  if (area === "tasks" && highlight) return taskHref(projectId, highlight);
+  return projectHref(projectId, area);
+}
+
 export function taskHref(projectId: string, taskId: string): string {
   return `${NEXT_BASE}/projects/${projectId}/tasks/${taskId}`;
 }

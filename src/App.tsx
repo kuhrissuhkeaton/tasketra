@@ -1,9 +1,10 @@
-import { Suspense, useEffect } from "react";
-import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Suspense } from "react";
+import { Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth-context";
 import { ConfirmProvider } from "./components/ConfirmDialog";
 import { VerifyEmailGate } from "./components/VerifyEmailGate";
-import { takeTrialIntent } from "./lib/trialIntent";
+import { TrialIntentRedirect } from "./components/TrialIntentRedirect";
+import { newProjectHref } from "./next/project";
 import { lazyPage } from "./lib/lazyPage";
 
 // Every route is loaded on demand rather than bundled into the initial
@@ -15,12 +16,7 @@ const Login = lazyPage(() => import("./pages/Login"));
 const ForgotPassword = lazyPage(() => import("./pages/ForgotPassword"));
 const ResetPassword = lazyPage(() => import("./pages/ResetPassword"));
 const VerifyEmail = lazyPage(() => import("./pages/VerifyEmail"));
-const Dashboard = lazyPage(() => import("./pages/Dashboard"));
 const WeeklySync = lazyPage(() => import("./pages/WeeklySync"));
-const Workload = lazyPage(() => import("./pages/Workload"));
-const PortfolioDecisions = lazyPage(() => import("./pages/PortfolioDecisions"));
-const PortfolioRisks = lazyPage(() => import("./pages/PortfolioRisks"));
-const Today = lazyPage(() => import("./pages/Today"));
 const ProjectHome = lazyPage(() => import("./pages/ProjectHome"));
 const DecisionPublic = lazyPage(() => import("./pages/DecisionPublic"));
 const RoadmapPublic = lazyPage(() => import("./pages/RoadmapPublic"));
@@ -32,8 +28,6 @@ const SnapshotPrint = lazyPage(() => import("./pages/SnapshotPrint"));
 const Resources = lazyPage(() => import("./pages/Resources"));
 const WhatsNew = lazyPage(() => import("./pages/WhatsNew"));
 const Checkout = lazyPage(() => import("./pages/Checkout"));
-const Account = lazyPage(() => import("./pages/Account"));
-const People = lazyPage(() => import("./pages/People"));
 const InvitePublic = lazyPage(() => import("./pages/InvitePublic"));
 const Founding = lazyPage(() => import("./pages/Founding"));
 const MyActivity = lazyPage(() => import("./pages/MyActivity"));
@@ -58,30 +52,27 @@ function RouteLoading() {
   return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
 }
 
-/** v173.2: a Pro signup's trial intent is remembered at registration
- *  (lib/trialIntent) because the email-confirmation round trip used to drop
- *  it -- the tab the emailed link opens could only continue to the app home,
- *  so the trial never started. This sits in Protected's verified branch, the
- *  one place every post-verification entry passes through (the confirmation
- *  tab's continue, a later sign-in, a fresh app open), and sends a verified
- *  free account with a stored intent on to Billing exactly once. The intent
- *  is consumed even when the person is already on a Billing page (the
- *  original tab's path), so it can never fire late on a later visit. */
-export function TrialIntentRedirect() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  useEffect(() => {
-    if (!user || user.emailVerified === false) return;
-    if (takeTrialIntent(user) && !location.pathname.startsWith("/app/billing")) {
-      // ?verified=1 tells Billing this arrival came straight from the email
-      // confirmation, so it can say the address is confirmed and name the
-      // trial as the next step (v221) instead of dropping the person on an
-      // unexplained Billing page.
-      navigate("/app/billing?verified=1", { replace: true });
-    }
-  }, [user, location.pathname, navigate]);
-  return null;
+export { TrialIntentRedirect };
+
+/** The classic design is retiring. Its addresses (bookmarks, old emails, the
+ *  sign-in landing) forward to the same page in the new design. The moved
+ *  flag lets the new design say once, kindly, why the page looks different. */
+export const MOVED_STATE = { nxMoved: true } as const;
+
+export function ToNext({ to }: { to: string }) {
+  return <Navigate to={`/next${to}`} replace state={MOVED_STATE} />;
+}
+
+/** A classic project page forwards to its new-design area when there is one.
+ *  Areas still only in classic (closure, templates, export, connections,
+ *  trash) stay here until their new pages are built. */
+export function ProjectRoute() {
+  const { id = "" } = useParams();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const to = newProjectHref(id, params.get("tab") || "home", params.get("highlight"));
+  if (to) return <Navigate to={to} replace state={MOVED_STATE} />;
+  return <Protected><ProjectHome /></Protected>;
 }
 
 /** Billing lives in the new design now. Stripe still returns to /app/billing,
@@ -131,20 +122,20 @@ export default function App() {
             <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/invite/:token" element={<InvitePublic />} />
             <Route path="/invite" element={<InvitePublic />} />
-            <Route path="/app" element={<Protected><Today /></Protected>} />
-            <Route path="/app/projects" element={<Protected><Dashboard /></Protected>} />
-            <Route path="/app/dashboard" element={<Navigate to="/app/projects?view=dashboard" replace />} />
-            <Route path="/app/today" element={<Navigate to="/app" replace />} />
+            <Route path="/app" element={<ToNext to="" />} />
+            <Route path="/app/projects" element={<ToNext to="/projects" />} />
+            <Route path="/app/dashboard" element={<ToNext to="/projects" />} />
+            <Route path="/app/today" element={<ToNext to="" />} />
             <Route path="/app/sync" element={<Protected><WeeklySync /></Protected>} />
-            <Route path="/app/workload" element={<Protected><Workload /></Protected>} />
-        <Route path="/app/decisions" element={<Protected><PortfolioDecisions /></Protected>} />
-        <Route path="/app/risks" element={<Protected><PortfolioRisks /></Protected>} />
+            <Route path="/app/workload" element={<ToNext to="/workload" />} />
+        <Route path="/app/decisions" element={<ToNext to="/risks" />} />
+        <Route path="/app/risks" element={<ToNext to="/risks" />} />
             <Route path="/app/resources" element={<Protected><Resources /></Protected>} />
             <Route path="/app/whats-new" element={<Protected><WhatsNew /></Protected>} />
             <Route path="/app/billing" element={<ToNextBilling />} />
             <Route path="/app/billing/checkout" element={<Protected><Checkout /></Protected>} />
-            <Route path="/app/account" element={<Protected><Account /></Protected>} />
-            <Route path="/app/people" element={<Protected><People /></Protected>} />
+            <Route path="/app/account" element={<ToNext to="/settings" />} />
+            <Route path="/app/people" element={<ToNext to="/people" />} />
             <Route path="/app/founding" element={<Protected><Founding /></Protected>} />
             <Route path="/app/activity" element={<Protected><MyActivity /></Protected>} />
             <Route path="/admin/waitlist" element={<AdminProtected><AdminWaitlist /></AdminProtected>} />
@@ -154,7 +145,7 @@ export default function App() {
             <Route path="/admin/email-founding-members" element={<AdminProtected><AdminBroadcast /></AdminProtected>} />
             <Route path="/admin/support/:userId" element={<AdminProtected><AdminUserProjects /></AdminProtected>} />
             <Route path="/admin/support/project/:projectId" element={<AdminProtected><AdminProjectView /></AdminProtected>} />
-            <Route path="/app/projects/:id" element={<Protected><ProjectHome /></Protected>} />
+            <Route path="/app/projects/:id" element={<ProjectRoute />} />
             <Route path="/app/projects/:id/print/risks" element={<Protected><RiskPrint /></Protected>} />
             <Route path="/app/projects/:id/print/snapshot" element={<Protected><SnapshotPrint /></Protected>} />
             <Route path="/app/projects/:id/print/raci" element={<Protected><RaciPrint /></Protected>} />

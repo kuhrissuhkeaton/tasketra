@@ -18,8 +18,9 @@ import { ShortcutsDialog } from "./ShortcutsDialog";
  */
 export function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const navigate = useNavigate();
+  const moved = useMovedNotice((state as { nxMoved?: boolean } | null)?.nxMoved === true);
   const rootAttrs = useRootAttrs();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuBtn = useRef<HTMLButtonElement>(null);
@@ -119,6 +120,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
 
         <main id="nx-main" className="nx-main" tabIndex={-1}>
+          {moved.show && <MovedNotice onDone={moved.dismiss} />}
           {user?.plan === "paused" && pathname !== `${NEXT_BASE}/billing` && <PausedNotice />}
           {children}
         </main>
@@ -134,6 +136,48 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
       {keysOpen && <ShortcutsDialog onClose={closeKeys} />}
     </div>
+  );
+}
+
+const MOVED_SEEN = "nx-moved-seen";
+const MOVED_PENDING = "nx-moved-pending";
+
+function store(kind: "local" | "session"): Storage | null {
+  try { return kind === "local" ? window.localStorage : window.sessionStorage; } catch { return null; }
+}
+
+/** The welcome note shows once per device, the first time someone arrives
+ *  from a classic address. It stays across pages until they close it. */
+export function useMovedNotice(arrivedFromClassic: boolean) {
+  const seen = () => store("local")?.getItem(MOVED_SEEN) === "1";
+  const [show, setShow] = useState(() => !seen() && (arrivedFromClassic || store("session")?.getItem(MOVED_PENDING) === "1"));
+  useEffect(() => {
+    if (arrivedFromClassic && !seen()) {
+      store("session")?.setItem(MOVED_PENDING, "1");
+      setShow(true);
+    }
+  }, [arrivedFromClassic]);
+  const dismiss = useCallback(() => {
+    store("local")?.setItem(MOVED_SEEN, "1");
+    store("session")?.removeItem(MOVED_PENDING);
+    setShow(false);
+  }, []);
+  return { show, dismiss };
+}
+
+/** Says why the page looks different, that nothing was lost, and where to look. */
+export function MovedNotice({ onDone }: { onDone: () => void }) {
+  return (
+    <section className="nx-moved" role="status" aria-labelledby="nx-moved-title">
+      <div className="nx-paused-text">
+        <p className="nx-paused-title" id="nx-moved-title">Tasketra has a new look</p>
+        <p>Your projects and work are all here, just easier to find.</p>
+      </div>
+      <div className="nx-moved-actions">
+        <Link to={`${NEXT_BASE}/help#nx-help-moved`} className="nx-btn nx-btn-outline" onClick={onDone}>See what moved</Link>
+        <button type="button" className="nx-btn nx-btn-primary" onClick={onDone}>Got it</button>
+      </div>
+    </section>
   );
 }
 

@@ -74,7 +74,8 @@ describe("guardPageLoad (v196.1)", () => {
     expect(app).toContain('from "./lib/lazyPage"');
     expect(app).not.toMatch(/(?<!lazyPage\()\blazy\(/);
     const routes = app.match(/lazyPage\(\(\) => import\(/g) ?? [];
-    expect(routes.length).toBeGreaterThanOrEqual(40);
+    // v244: seven classic pages now forward to the new design, so fewer routes load here.
+    expect(routes.length).toBeGreaterThanOrEqual(30);
     const main = await readText("src/main.tsx");
     expect(main).toContain("__tasketraChunkReload = true");
     // The flag is raised before the reload is triggered.

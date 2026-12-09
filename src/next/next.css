@@ -206,6 +206,11 @@
   padding: 16px 18px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 20px;
 }
 .nx-paused-text { flex: 1 1 320px; }
+.nx-moved {
+  background: var(--nx-blue-soft); border: 1px solid var(--nx-line); border-radius: var(--nx-radius);
+  padding: 16px 18px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 20px;
+}
+.nx-moved-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .nx-paused-title { font-weight: 700; font-size: 16px; margin-bottom: 2px; }
 
 /* ---------- Checkbox look for task rows ---------- */
@@ -480,7 +485,7 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 .nx-print-only { display: none; }
 @media (max-width: 960px) { .nx-share { position: static; } }
 @media print {
-  .nx-side, .nx-topbar, .nx-subnav, .nx-skip, .nx-no-print, .nx-toast-region, .nx-banner, .nx-paused, .nx-page-head { display: none !important; }
+  .nx-side, .nx-topbar, .nx-subnav, .nx-skip, .nx-no-print, .nx-toast-region, .nx-banner, .nx-paused, .nx-moved, .nx-page-head { display: none !important; }
   .nx-print-only { display: block; }
   .nx-report-print-title { font-size: 20px; font-weight: 700; }
   .nx-layout, .nx-main, .nx-split { display: block !important; padding: 0 !important; margin: 0 !important; }

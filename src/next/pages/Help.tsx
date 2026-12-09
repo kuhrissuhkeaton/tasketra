@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useDocumentTitle } from "../../lib/documentTitle";
-import { HELP_QUESTIONS, HELP_STEPS } from "../help";
+import { HELP_QUESTIONS, HELP_STEPS, WHERE_MOVED } from "../help";
 import { ShortcutList } from "../ShortcutsDialog";
 import { useToast } from "../Toast";
 
 /** Help (mockups R19, R27): a short path to follow, shortcuts, answers, and a way to ask us. */
 export default function Help() {
   useDocumentTitle("Help");
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#nx-help-moved") document.getElementById("nx-help-moved")?.scrollIntoView({ block: "start" });
+  }, [hash]);
   return (
     <>
       <div className="nx-page-head">
@@ -19,6 +23,19 @@ export default function Help() {
         </div>
       </div>
       <div className="nx-help">
+        <section className="nx-card nx-card-pad" id="nx-help-moved" aria-labelledby="nx-help-moved-title" tabIndex={-1}>
+          <h2 className="nx-settings-title" id="nx-help-moved-title">Where things moved</h2>
+          <p className="nx-muted">Tasketra has one design now. Everything you made is here.</p>
+          <ul className="nx-settings-links">
+            {WHERE_MOVED.map((m) => (
+              <li key={m.was}>
+                <span>{m.was === m.now ? m.was : <>{m.was} {/ and /.test(m.was) ? "are" : "is"} now <b>{m.now}</b></>}</span>
+                <Link className="nx-btn nx-btn-outline" to={m.to} aria-label={`Open ${m.now}`}>Open</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         <section className="nx-card nx-card-pad" aria-labelledby="nx-help-path">
           <h2 className="nx-settings-title" id="nx-help-path">Find your way around</h2>
           <p className="nx-muted">Start at step 1 and follow the path, or jump to any step.</p>
@@ -61,7 +78,6 @@ export default function Help() {
           <ul className="nx-settings-links">
             <li><span>What changed lately</span><a className="nx-btn nx-btn-outline" href="/app/whats-new">What's new</a></li>
             <li><span>Guides and templates to read</span><a className="nx-btn nx-btn-outline" href="/app/resources">Resources</a></li>
-            <li><span>The classic app</span><a className="nx-btn nx-btn-outline" href="/app">Open the classic app</a></li>
           </ul>
         </section>
       </div>

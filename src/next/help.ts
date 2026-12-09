@@ -16,5 +16,16 @@ export const HELP_QUESTIONS: { q: string; a: string }[] = [
   { q: "How does Tasketra decide what \"today\" is?", a: "It uses the time zone in your settings. If due dates look a day off, check your time zone in Settings." },
   { q: "What happens when an account is paused?", a: "You can still see and copy everything. Adding and changing things comes back as soon as you subscribe. Your work is safe." },
   { q: "How do I add someone to my team?", a: "Go to People and invite them by email. Owners and admins can invite people and change roles." },
-  { q: "Can I still use the classic app?", a: "Yes. Everything you do here shows there too, and the other way round. A few older parts, like project closure, still live there." },
+  { q: "Where did the old pages go?", a: "Tasketra has one design now, and nothing was lost. The list at the top of Help shows where each page lives. A few project tools, like project closure, open an older page for now while we finish moving them." },
+];
+
+/** Where each page from the older design lives now (Help, and the welcome note's link). */
+export const WHERE_MOVED: { was: string; now: string; to: string }[] = [
+  { was: "Today", now: "Home", to: "/next" },
+  { was: "Projects and Dashboard", now: "Projects", to: "/next/projects" },
+  { was: "Risks & Issues and Decisions", now: "Risks and decisions", to: "/next/risks" },
+  { was: "Workload", now: "Workload", to: "/next/workload" },
+  { was: "People", now: "People", to: "/next/people" },
+  { was: "Account", now: "Settings", to: "/next/settings" },
+  { was: "Billing", now: "Plan and billing", to: "/next/billing" },
 ];
