@@ -86,6 +86,9 @@ async function dispatchWebhook(
         timestamp: new Date().toISOString(),
       }),
       signal: controller.signal,
+      // v248: never follow a redirect. The safety check above covers this
+      // address only; a redirect could point somewhere it never checked.
+      redirect: "manual",
     });
   } finally {
     clearTimeout(timeout);

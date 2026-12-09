@@ -45,6 +45,7 @@ describe("webhooks", () => {
     const [to, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(to).toBe(HOOK);
     const payload = JSON.parse(String(init.body));
+    expect(init.redirect).toBe("manual");
     expect(payload).toMatchObject({
       event: "task.created", project_id: project.id, project_name: "Intake Portal", entity_type: "task",
       entity_id: ITEM, entity_title: "Draft plan", action: "created", text: "Intake Portal: Task “Draft plan” created",
@@ -68,6 +69,7 @@ describe("webhooks", () => {
     const [to, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(to).toBe(HOOK);
     expect(JSON.parse(String(init.body))).toMatchObject({ event: "test", text: "Tasketra test: your webhook is working." });
+    expect(init.redirect).toBe("manual");
   });
 
   it("says plainly when the other tool refuses or can't be reached", async () => {
