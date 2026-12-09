@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type PortfolioProjectSummary } from "../../lib/api";
+import { api, type PortfolioProjectSummary, type Project } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { NEXT_BASE } from "../nav";
 import { STAGE_LABEL, healthWords, progressPercent, progressWords, projectHref } from "../project";
 import { LoadError, Loading } from "../states";
+import { useToast } from "../Toast";
+import { fmtDay } from "../../lib/format";
 
 /** Projects: every project with its stage, health and progress, and one way to start a new one. */
 export default function Projects() {
@@ -47,6 +49,7 @@ export default function Projects() {
           <ProjectList projects={closed} label="Closed projects" />
         </>
       )}
+      {!failed && <RecentlyDeleted paused={paused} onRestored={load} />}
     </>
   );
 }
@@ -89,5 +92,55 @@ function FirstProject({ paused }: { paused: boolean }) {
         </>
       )}
     </section>
+  );
+}
+
+/** Deleted projects, with a way back. Shown only when there are some. */
+function RecentlyDeleted({ paused, onRestored }: { paused: boolean; onRestored: () => void }) {
+  const toast = useToast();
+  const [deleted, setDeleted] = useState<Project[]>([]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    Promise.resolve().then(() => api.listDeletedProjects()).then((r) => setDeleted(r.projects)).catch(() => setDeleted([]));
+  }, []);
+  if (deleted.length === 0) return null;
+
+  async function restore(p: Project) {
+    setBusyId(p.id);
+    setError(null);
+    try {
+      await api.restoreProject(p.id);
+      setDeleted((list) => list.filter((x) => x.id !== p.id));
+      toast.show({ title: "Project restored", detail: `${p.name} is back with everything in it.` });
+      onRestored();
+    } catch {
+      setError(`We couldn't restore ${p.name}. Try again in a moment.`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <>
+      <h2 className="nx-section-title">Recently deleted</h2>
+      <p className="nx-muted nx-deleted-note">Deleted projects keep everything in them. Restore one to bring it all back.</p>
+      {error && <p className="nx-error" role="alert">{error}</p>}
+      <ul className="nx-card nx-list" aria-label="Recently deleted projects">
+        {deleted.map((p) => (
+          <li key={p.id} className="nx-row nx-trash-row">
+            <div className="nx-row-main">
+              <span className="nx-row-title nx-trash-title">{p.name}</span>
+              {p.deleted_at && <div className="nx-row-sub">Deleted {fmtDay(p.deleted_at.slice(0, 10))}</div>}
+            </div>
+            {!paused && (
+              <button type="button" className="nx-btn nx-btn-outline" disabled={busyId === p.id} onClick={() => restore(p)} aria-label={`Restore project ${p.name}`}>
+                {busyId === p.id ? "Restoring..." : "Restore"}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

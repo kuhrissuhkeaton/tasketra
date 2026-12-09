@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth-context";
 import { ConfirmProvider } from "./components/ConfirmDialog";
-import { VerifyEmailGate } from "./components/VerifyEmailGate";
 import { TrialIntentRedirect } from "./components/TrialIntentRedirect";
 import { newProjectHref } from "./next/project";
 import { lazyPage } from "./lib/lazyPage";
@@ -12,10 +11,11 @@ import { lazyPage } from "./lib/lazyPage";
 // RAID, Budget, Meetings, ...) and was most of what pushed the single
 // bundled chunk past Vite's 500kB warning. Splitting per route means a
 // login or dashboard visit no longer pays for code it doesn't use yet.
-const Login = lazyPage(() => import("./pages/Login"));
-const ForgotPassword = lazyPage(() => import("./pages/ForgotPassword"));
-const ResetPassword = lazyPage(() => import("./pages/ResetPassword"));
-const VerifyEmail = lazyPage(() => import("./pages/VerifyEmail"));
+const SignIn = lazyPage(() => import("./next/pages/SignIn"));
+const ForgotPassword = lazyPage(() => import("./next/pages/ForgotPassword"));
+const ResetPassword = lazyPage(() => import("./next/pages/ResetPassword"));
+const VerifyEmail = lazyPage(() => import("./next/pages/ConfirmEmail"));
+const CheckEmailGate = lazyPage(() => import("./next/pages/ConfirmEmail").then((m) => ({ default: m.CheckEmailGate })));
 const WeeklySync = lazyPage(() => import("./pages/WeeklySync"));
 const ProjectHome = lazyPage(() => import("./pages/ProjectHome"));
 const DecisionPublic = lazyPage(() => import("./pages/DecisionPublic"));
@@ -28,7 +28,7 @@ const SnapshotPrint = lazyPage(() => import("./pages/SnapshotPrint"));
 const Resources = lazyPage(() => import("./pages/Resources"));
 const WhatsNew = lazyPage(() => import("./pages/WhatsNew"));
 const Checkout = lazyPage(() => import("./pages/Checkout"));
-const InvitePublic = lazyPage(() => import("./pages/InvitePublic"));
+const InvitePublic = lazyPage(() => import("./next/pages/Invite"));
 const Founding = lazyPage(() => import("./pages/Founding"));
 const MyActivity = lazyPage(() => import("./pages/MyActivity"));
 const AdminWaitlist = lazyPage(() => import("./pages/AdminWaitlist"));
@@ -86,7 +86,7 @@ function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading, sessionExpired } = useAuth();
   if (loading) return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
   if (!user) return <Navigate to={sessionExpired ? "/login?expired=1" : "/login"} replace />;
-  if (user.emailVerified === false) return <VerifyEmailGate />;
+  if (user.emailVerified === false) return <CheckEmailGate />;
   return <><TrialIntentRedirect />{children}</>;
 }
 
@@ -116,7 +116,7 @@ export default function App() {
         <Suspense fallback={<RouteLoading />}>
           <Routes>
             <Route path="/" element={<Root />} />
-            <Route path="/login" element={<Login />} />
+            <Route path="/login" element={<SignIn />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/verify-email" element={<VerifyEmail />} />

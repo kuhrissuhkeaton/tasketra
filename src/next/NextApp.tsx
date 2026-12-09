@@ -1,6 +1,6 @@
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
-import { VerifyEmailGate } from "../components/VerifyEmailGate";
+import { CheckEmailGate } from "./pages/ConfirmEmail";
 import { TrialIntentRedirect } from "../components/TrialIntentRedirect";
 import { Shell } from "./Shell";
 import { ALL_NAV, NEXT_BASE } from "./nav";
@@ -27,6 +27,8 @@ import Settings from "./pages/Settings";
 import Help from "./pages/Help";
 import Me from "./pages/Me";
 import Programs from "./pages/Programs";
+import Close from "./pages/Close";
+import Trash from "./pages/Trash";
 import OlderRecords from "./pages/OlderRecords";
 import Billing from "./pages/Billing";
 import { ProjectPicker } from "./ProjectPicker";
@@ -53,7 +55,7 @@ function Protected({ children }: { children: React.ReactNode }) {
   const rootAttrs = useRootAttrs();
   if (loading) return <div className="nx" {...rootAttrs}><p className="nx-sr-only" role="status">Loading</p></div>;
   if (!user) return <Navigate to={`${NEXT_BASE}/login`} replace />;
-  if (user.emailVerified === false) return <VerifyEmailGate />;
+  if (user.emailVerified === false) return <CheckEmailGate />;
   return <><TrialIntentRedirect />{children}</>;
 }
 
@@ -75,6 +77,8 @@ function Pages() {
         <Route path="projects/:id/team" element={<Team />} />
         <Route path="projects/:id/charter" element={<Charter />} />
         <Route path="projects/:id/older" element={<OlderRecords />} />
+        <Route path="projects/:id/close" element={<Close />} />
+        <Route path="projects/:id/trash" element={<Trash />} />
         <Route path="projects/:id/meetings/:meetingId" element={<Meetings />} />
         <Route path="my-work" element={<MyWork />} />
         <Route path="reports" element={<Reports />} />

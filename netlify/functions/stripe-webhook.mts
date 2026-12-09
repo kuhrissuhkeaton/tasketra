@@ -127,15 +127,15 @@ export default withSentry(async (req: Request) => {
       headline: "Sorry to see you go",
       intro: [
         "Looks like you canceled your Tasketra subscription -- it'll stay active through the end of your current billing period, no rush.",
-        "Mind telling me why? Not asking to talk you out of it, genuinely just want to know what didn't work. Hit reply, one line is plenty.",
+        "Would you tell us why? We're not trying to talk you out of it, we just want to know what didn't work. Hit reply, one line is plenty.",
       ],
     });
     await sendEmail(
       user.email,
       "Sorry to see you go",
       `Hi,\n\nLooks like you canceled your Tasketra subscription -- it'll stay active through the end of` +
-        ` your current billing period, no rush.\n\nMind telling me why? Not asking to talk you out of it,` +
-        ` genuinely just want to know what didn't work. Hit reply, one line is plenty.\n\n-- Karissa`,
+        ` your current billing period, no rush.\n\nWould you tell us why? We're not trying to talk you out of it,` +
+        ` we just want to know what didn't work. Hit reply, one line is plenty.\n\n-- The Tasketra team`,
       adminEmail || undefined,
       cancelHtml
     );
@@ -248,7 +248,7 @@ export default withSentry(async (req: Request) => {
         "Your Tasketra payment didn't go through",
         `Hi,\n\nWe couldn't charge your card for Tasketra. Nothing is lost: you keep full access for now while we retry,` +
           ` and all your projects stay exactly as they are.\n\nTo fix it, update your card here:\n${getSiteUrl()}/app/billing\n\n` +
-          `If it isn't fixed in about two weeks your workspace is paused (read-only) and your projects are kept.\n\n-- Karissa`,
+          `If it isn't fixed in about two weeks your workspace is paused (read-only) and your projects are kept.\n\n-- The Tasketra team`,
         adminEmail || undefined,
         failedHtml
       );
@@ -279,7 +279,7 @@ export default withSentry(async (req: Request) => {
         user.email,
         "Your Tasketra trial ends soon",
         `Hi,\n\nYour free trial ends on ${endsOn}. After that your card is charged ${amount} until you cancel.\n\n` +
-          `To keep it going, you don't need to do anything. To cancel or change your plan, use Manage billing:\n${getSiteUrl()}/app/billing\n\n-- Karissa`,
+          `To keep it going, you don't need to do anything. To cancel or change your plan, use Manage billing:\n${getSiteUrl()}/app/billing\n\n-- The Tasketra team`,
         getEnv("ADMIN_EMAIL") || undefined,
         trialEndHtml
       );

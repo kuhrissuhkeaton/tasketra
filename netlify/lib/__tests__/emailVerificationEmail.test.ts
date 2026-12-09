@@ -36,7 +36,8 @@ describe("sendVerificationEmail (v224 branded parts)", () => {
     expect(mail.text).toContain(SAMPLE_LINK);
     expect(mail.text).toContain("Confirm your email address to finish setting up your Tasketra account:");
     expect(mail.text).toContain("This link works for 24 hours.");
-    expect(mail.text).toContain("-- Karissa");
+    expect(mail.text).toContain("-- The Tasketra team");
+    expect(mail.text).not.toContain("Karissa");
   });
 
   it("html part: branded shell, the same link as the button, logo and footer", async () => {

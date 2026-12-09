@@ -44,7 +44,7 @@ export default withSentry(async () => {
         headline: "How's Tasketra working for you?",
         intro: [
           "Quick check-in since you're one of the first people actually using Tasketra: how's it going? Anything missing, confusing, or just annoying?",
-          "Hit reply and tell me -- I read every one, and it genuinely shapes what gets built next.",
+          "Hit reply and tell us -- we read every one, and it genuinely shapes what gets built next.",
         ],
         outro: [stopLine],
       });
@@ -52,8 +52,8 @@ export default withSentry(async () => {
         user.email,
         "How's Tasketra working for you?",
         `Hi,\n\nQuick check-in since you're one of the first people actually using Tasketra: how's it going?` +
-          ` Anything missing, confusing, or just annoying?\n\nHit reply and tell me -- I read every one, and it` +
-          ` genuinely shapes what gets built next.\n\n-- Karissa\n\n--\n${stopLine}`,
+          ` Anything missing, confusing, or just annoying?\n\nHit reply and tell us -- we read every one, and it` +
+          ` genuinely shapes what gets built next.\n\n-- The Tasketra team\n\n--\n${stopLine}`,
         adminEmail || undefined,
         pulseHtml
       );

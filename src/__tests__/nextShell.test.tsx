@@ -180,7 +180,7 @@ describe("Sign in", () => {
     expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false"]);
     expect(container.querySelector('button[type="submit"]')?.textContent).toBe("Sign in");
     await act(async () => { tabs[1].click(); });
-    expect(container.querySelector('button[type="submit"]')?.textContent).toBe("Create account");
+    expect(container.querySelector('button[type="submit"]')?.textContent).toBe("Create account and start trial");
     expect(container.textContent).toContain("14 days free, then $29 a month or $290 a year.");
     expect(container.textContent).not.toMatch(/\bPro\b/);
   });

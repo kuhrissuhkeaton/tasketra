@@ -43,7 +43,7 @@ export async function sendVerificationEmail(email: string, rawToken: string): Pr
     email,
     "Confirm your email for Tasketra",
     `Hi,\n\nConfirm your email address to finish setting up your Tasketra account:\n\n${link}\n\n` +
-      `This link works for ${TOKEN_HOURS} hours. If you didn't sign up for Tasketra, you can ignore this email and nothing will happen.\n\n-- Karissa`,
+      `This link works for ${TOKEN_HOURS} hours. If you didn't sign up for Tasketra, you can ignore this email and nothing will happen.\n\n-- The Tasketra team`,
     undefined,
     html
   );

@@ -10,17 +10,17 @@ import { useDocumentTitle } from "../lib/documentTitle";
 const DEFAULT_SUBJECT = "Thank you for being one of the first 100";
 const DEFAULT_BODY = `Hi {first_name},
 
-You're one of the first 100 people using Tasketra, and I want to say thank you. You picked up a brand-new tool from a solo builder and gave it a real try. That matters more than you probably know.
+You're one of the first 100 people using Tasketra, and we want to say thank you. You picked up a brand-new tool from a small team and gave it a real try. That matters more than you probably know.
 
-A heads-up on what to expect: Tasketra changes almost every day right now. I'm building it alongside the people who use it, so your feedback goes straight into what ships. When something breaks, I fix it as fast as I can. When someone says "I wish it did this," I check what the app does today, and if it's a real gap, it gets built. Founding member feedback has already led to tasks linked to roadmap phases, richer stakeholder tracking, project templates, a RACI chart, printable risk matrices, and read-only share links.
+A heads-up on what to expect: Tasketra changes almost every day right now. We're building it alongside the people who use it, so your feedback goes straight into what ships. When something breaks, we fix it as fast as we can. When someone says "I wish it did this," we check what the app does today, and if it's a real gap, it gets built. Founding member feedback has already led to tasks linked to roadmap phases, richer stakeholder tracking, project templates, a RACI chart, printable risk matrices, and read-only share links.
 
-So if something looks different next week, that's why. And if something breaks or bothers you, hit reply and tell me. One line is plenty. I read every one.
+So if something looks different next week, that's why. And if something breaks or bothers you, hit reply and tell us. One line is plenty. We read every one.
 
 Your founding spot is free Pro, forever. That doesn't change. No card, no catch.
 
-Thank you for building this with me.
+Thank you for building this with us.
 
--- Karissa`;
+-- The Tasketra team`;
 
 export default function AdminBroadcast() {
   useDocumentTitle("Email founding members");

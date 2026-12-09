@@ -320,7 +320,7 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 .nx-auth-tag { color: var(--nx-muted); margin: 10px 0 22px; }
 .nx-tabs { display: flex; gap: 4px; background: var(--nx-track); border-radius: 999px; padding: 4px; margin-bottom: 20px; }
 .nx-tab {
-  flex: 1; min-height: 40px; border: 0; border-radius: 999px; background: transparent;
+  flex: 1; min-height: 44px; border: 0; border-radius: 999px; background: transparent;
   font-weight: 600; font-size: 14px; color: var(--nx-muted);
 }
 .nx-tab[aria-selected="true"] { background: var(--nx-raised); color: var(--nx-ink); box-shadow: 0 1px 2px rgba(27, 36, 21, 0.12); }
@@ -336,6 +336,23 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 }
 .nx-link-muted { color: var(--nx-muted); font-size: 14px; }
 .nx-fine { color: var(--nx-muted); font-size: 13px; margin-top: 14px; }
+.nx-auth-wide { max-width: 520px; }
+.nx-auth-title { font-size: 24px; font-weight: 700; line-height: 1.25; margin-top: 18px; }
+.nx-auth-card > .nx-auth-tag:first-of-type { margin-top: 10px; }
+.nx-auth-note, .nx-ok.nx-auth-note { margin: 0 0 16px; }
+.nx-auth-info { padding: 12px 14px; border-radius: 12px; background: var(--nx-blue-soft); font-size: 14.5px; line-height: 1.5; }
+.nx-auth-submit { width: 100%; margin-top: 4px; }
+.nx-auth-fix { margin-bottom: 14px; }
+.nx-auth-foot { margin-top: 14px; text-align: center; }
+.nx-auth-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.nx-auth-founder { margin-top: 18px; padding: 12px 14px; border-left: 3px solid var(--nx-line); color: var(--nx-muted); font-size: 14px; line-height: 1.5; }
+.nx-field-hint { display: block; margin-top: 6px; }
+.nx-pw { display: flex; gap: 8px; align-items: stretch; }
+.nx-pw .nx-input { flex: 1; min-width: 0; }
+.nx-pw-toggle {
+  min-width: 64px; min-height: 44px; border-radius: 10px; border: 1.5px solid var(--nx-line);
+  background: var(--nx-card); color: var(--nx-ink); font-weight: 600; font-size: 14px; cursor: pointer;
+}
 
 /* ---------- Project sub-menu ---------- */
 .nx-subnav { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--nx-line); margin: -4px 0 20px; }
@@ -1202,3 +1219,35 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-bill-warn { margin: 0; line-height: 1.5; }
 .nx-bill-start { display: flex; gap: 10px; flex-wrap: wrap; }
 .nx-bill-start .nx-btn { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
+
+/* ---------- Close the project ---------- */
+.nx-close { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.nx-close > .nx-card { flex: 1 1 520px; min-width: 0; }
+.nx-close > .nx-stack { flex: 1 1 300px; max-width: 420px; min-width: 0; }
+.nx-close-row { align-items: flex-start; }
+.nx-close-box { width: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--nx-ink); cursor: pointer; }
+.nx-close-box:focus-visible { outline: 3px solid var(--nx-focus, #2563eb); outline-offset: 2px; }
+.nx-close-row label.nx-row-title { cursor: pointer; }
+.nx-close-row .nx-row-title { white-space: normal; overflow: visible; text-overflow: clip; }
+.nx-close-state { flex: none; min-width: 72px; font-size: 13px; font-weight: 600; color: var(--nx-muted); padding-top: 2px; }
+.nx-close-label { font-size: 13px; font-weight: 700; color: var(--nx-muted); margin: 14px 0 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+.nx-close-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.nx-close-notes { min-height: 120px; resize: vertical; font: inherit; }
+.nx-close-lesson { margin-top: 12px; }
+.nx-close-lesson-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.nx-close-lesson-row .nx-input { flex: 1 1 220px; }
+.nx-close-confirm { background: var(--nx-lime-wash); border: 1px solid var(--nx-line); margin-top: 12px; }
+.nx-close .nx-stack .nx-card > .nx-btn { margin-top: 12px; }
+.nx-rail-label a, a.nx-rail-label { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+@media print {
+  .nx-close > .nx-stack { max-width: none; }
+}
+
+/* ---------- Deleted items ---------- */
+.nx-trash-row { gap: 12px; }
+.nx-trash-title { white-space: normal; overflow-wrap: anywhere; }
+.nx-trash-row .nx-row-sub { white-space: normal; overflow: visible; text-overflow: clip; }
+.nx-trash-empty { margin-top: 20px; max-width: 640px; }
+.nx-trash-empty .nx-confirm { margin-top: 8px; }
+.nx-trash-empty > .nx-btn { margin-top: 12px; }
+.nx-deleted-note { margin: -4px 0 10px; }

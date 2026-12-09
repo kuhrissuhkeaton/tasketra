@@ -99,7 +99,7 @@ export default function ProjectHome() {
           <li key={s.key} className={`nx-rail-step nx-rail-${s.state}`} aria-current={s.state === "current" ? "step" : undefined}>
             <span className="nx-rail-num" aria-hidden="true">{i + 1}</span>
             <span className="nx-rail-text">
-              <span className="nx-rail-label">{s.label}</span>
+              {s.key === "close" ? <Link className="nx-rail-label" to={projectHref(id, "closure")}>{s.label}</Link> : <span className="nx-rail-label">{s.label}</span>}
               <span className="nx-rail-state">{RAIL_STATE_LABEL[s.state]}</span>
             </span>
           </li>
@@ -150,6 +150,10 @@ export default function ProjectHome() {
           )}
           <DueThisWeek tasks={tasks} projectId={id} />
           <OlderRecordsLink projectId={id} />
+          <p className="nx-older-link">
+            <Link to={`${NEXT_BASE}/projects/${id}/trash`}>Deleted items</Link>
+            <span className="nx-muted">Bring back anything removed from this project.</span>
+          </p>
         </div>
       </div>
     </>
