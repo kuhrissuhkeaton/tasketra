@@ -16,5 +16,5 @@ export const HELP_QUESTIONS: { q: string; a: string }[] = [
   { q: "How does Tasketra decide what \"today\" is?", a: "It uses the time zone in your settings. If due dates look a day off, check your time zone in Settings." },
   { q: "What happens when an account is paused?", a: "You can still see and copy everything. Adding and changing things comes back as soon as you subscribe. Your work is safe." },
   { q: "How do I add someone to my team?", a: "Go to People and invite them by email. Owners and admins can invite people and change roles." },
-  { q: "Can I still use the classic app?", a: "Yes. Everything you do here shows there too, and the other way round. Some settings, like billing, still live there." },
+  { q: "Can I still use the classic app?", a: "Yes. Everything you do here shows there too, and the other way round. A few older parts, like project closure, still live there." },
 ];

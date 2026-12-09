@@ -75,7 +75,7 @@ describe("Shell", () => {
     await render(<Shell><p>BODY</p></Shell>);
     expect(container.textContent).toContain("Your account is paused");
     expect(container.textContent).toContain("Your work is safe");
-    expect(container.querySelector('a[href="/app/billing"]')?.textContent).toBe("Subscribe now");
+    expect(container.querySelector('a[href="/next/billing"]')?.textContent).toBe("Subscribe now");
   });
 
   it("opens and closes the phone menu with the keyboard", async () => {

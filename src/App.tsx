@@ -31,7 +31,6 @@ const RiskPrint = lazyPage(() => import("./pages/RiskPrint"));
 const SnapshotPrint = lazyPage(() => import("./pages/SnapshotPrint"));
 const Resources = lazyPage(() => import("./pages/Resources"));
 const WhatsNew = lazyPage(() => import("./pages/WhatsNew"));
-const Billing = lazyPage(() => import("./pages/Billing"));
 const Checkout = lazyPage(() => import("./pages/Checkout"));
 const Account = lazyPage(() => import("./pages/Account"));
 const People = lazyPage(() => import("./pages/People"));
@@ -85,6 +84,13 @@ export function TrialIntentRedirect() {
   return null;
 }
 
+/** Billing lives in the new design now. Stripe still returns to /app/billing,
+ *  so that address forwards here with its ?billing=… or ?verified=1 note intact. */
+function ToNextBilling() {
+  const { search } = useLocation();
+  return <Navigate to={`/next/billing${search}`} replace />;
+}
+
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading, sessionExpired } = useAuth();
   if (loading) return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
@@ -135,7 +141,7 @@ export default function App() {
         <Route path="/app/risks" element={<Protected><PortfolioRisks /></Protected>} />
             <Route path="/app/resources" element={<Protected><Resources /></Protected>} />
             <Route path="/app/whats-new" element={<Protected><WhatsNew /></Protected>} />
-            <Route path="/app/billing" element={<Protected><Billing /></Protected>} />
+            <Route path="/app/billing" element={<ToNextBilling />} />
             <Route path="/app/billing/checkout" element={<Protected><Checkout /></Protected>} />
             <Route path="/app/account" element={<Protected><Account /></Protected>} />
             <Route path="/app/people" element={<Protected><People /></Protected>} />

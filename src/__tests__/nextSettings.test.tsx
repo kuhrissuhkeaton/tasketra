@@ -14,7 +14,11 @@ vi.mock("../lib/auth-context", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
 
-const mocks = { updateProfile: vi.fn(), changePassword: vi.fn(), signOutEverywhere: vi.fn(), getEmailPreferences: vi.fn(), updateEmailPreferences: vi.fn() };
+const mocks = {
+  updateProfile: vi.fn(), changePassword: vi.fn(), signOutEverywhere: vi.fn(), getEmailPreferences: vi.fn(), updateEmailPreferences: vi.fn(),
+  uploadAvatar: vi.fn(), deleteAvatar: vi.fn(), avatarUrl: vi.fn(), getReferrals: vi.fn(), getApiTokens: vi.fn(), createApiToken: vi.fn(),
+  revokeApiToken: vi.fn(), deleteMyAccount: vi.fn(),
+};
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
 }));
@@ -43,6 +47,12 @@ beforeEach(() => {
   mocks.signOutEverywhere.mockResolvedValue({ ok: true });
   mocks.getEmailPreferences.mockResolvedValue({ prefs: { decisionResponses: true, inviteAccepted: true, founderNews: true }, foundingMember: false });
   mocks.updateEmailPreferences.mockImplementation(async (patch: any) => ({ prefs: { decisionResponses: true, inviteAccepted: true, founderNews: true, ...patch } }));
+  mocks.avatarUrl.mockImplementation((id: string) => `/api/avatar?userId=${id}`);
+  mocks.uploadAvatar.mockResolvedValue({ ok: true });
+  mocks.deleteAvatar.mockResolvedValue({ ok: true });
+  mocks.getReferrals.mockResolvedValue({ link: "https://app.tasketra.com/?ref=abc", totalReferred: 0, totalRewarded: 0, referred: [] });
+  mocks.getApiTokens.mockResolvedValue({ tokens: [], founding: false });
+  mocks.deleteMyAccount.mockResolvedValue({ ok: true });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
@@ -159,10 +169,12 @@ describe("Settings page", () => {
     expect(text()).toContain("You stay signed in here.");
   });
 
-  it("links to billing and the rest of the account in the classic app", async () => {
+  it("links to the new Billing page; nothing opens the classic account page", async () => {
     await render();
-    expect(container.querySelector('a[href="/app/billing"]')?.textContent).toBe("Open billing");
-    expect(container.querySelectorAll('a[href="/app/account"]').length).toBe(2);
+    expect(container.querySelector('a[href="/next/billing"]')?.textContent).toBe("Open billing");
+    expect(container.querySelectorAll('a[href="/app/account"]').length).toBe(0);
+    const heads = [...container.querySelectorAll("h2")].map((h) => h.textContent);
+    expect(heads).toEqual(["Profile", "Profile photo", "Appearance", "Notifications", "Password", "Signed-in devices", "Your referral link", "Connect your AI", "Plan and billing", "Delete your account"]);
   });
 });
 
@@ -287,5 +299,101 @@ describe("dark mode (Settings, Appearance, Theme)", () => {
     for (const token of ["--nx-ink", "--nx-muted", "--nx-paper", "--nx-card", "--nx-line", "--nx-on-ink"]) {
       expect(dark).toContain(`${token}:`);
     }
+  });
+});
+
+describe("Settings > account pieces (photo, referral, AI, delete)", () => {
+  const card = (id: string) => container.querySelector(`[aria-labelledby="${id}"]`)!;
+  const within = (id: string) => (card(id).textContent ?? "");
+  async function choosePhoto(file: File) {
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+  }
+  const file = (name: string, type: string, size: number) => { const f = new File(["x"], name, { type }); Object.defineProperty(f, "size", { value: size }); return f; };
+
+  it("refuses a photo that is too big or the wrong kind, kindly and before uploading", async () => {
+    await render();
+    expect(within("nx-set-photo")).toContain("Add a photo");
+    expect(card("nx-set-photo").querySelector('[role="img"]')?.getAttribute("aria-label")).toContain("JL");
+    await choosePhoto(file("me.gif", "image/gif", 1000));
+    expect(within("nx-set-photo")).toContain('"me.gif" can\'t be used. Choose a JPG, PNG or WEBP picture.');
+    await choosePhoto(file("big.png", "image/png", 3 * 1024 * 1024));
+    expect(within("nx-set-photo")).toContain('"big.png" is 3.0 MB. Photos can be up to 2 MB.');
+    expect(mocks.uploadAvatar).not.toHaveBeenCalled();
+  });
+
+  it("uploads a good photo, and asks before removing it", async () => {
+    await render();
+    await choosePhoto(file("me.png", "image/png", 50_000));
+    expect(mocks.uploadAvatar).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalled();
+    expect(text()).toContain("Photo saved");
+    currentUser = { ...currentUser, has_avatar: true };
+    await render();
+    expect(card("nx-set-photo").querySelector("img")?.getAttribute("alt")).toBe("Your photo, Jordan Lee");
+    await click(button("Remove photo"));
+    expect(mocks.deleteAvatar).not.toHaveBeenCalled();
+    expect(within("nx-set-photo")).toContain("Your initials will show instead.");
+    await click([...card("nx-set-photo").querySelectorAll("button")].find((b) => b.textContent === "Remove photo" && b.className.includes("danger"))!);
+    expect(mocks.deleteAvatar).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the referral link with a copy button and counts in words, never anyone's email", async () => {
+    mocks.getReferrals.mockResolvedValue({ link: "https://app.tasketra.com/?ref=abc", totalReferred: 2, totalRewarded: 1, referred: [{ email: "pat@example.com", joinedAt: "2026-11-01", rewarded: true }] });
+    await render();
+    expect((card("nx-set-ref").querySelector("input") as HTMLInputElement).value).toBe("https://app.tasketra.com/?ref=abc");
+    expect(within("nx-set-ref")).toContain("2 people have joined through your link. 1 has subscribed.");
+    expect(text()).not.toContain("pat@example.com");
+    expect(button("Copy link")).toBeTruthy();
+  });
+
+  it("tells people who are not founding members that the AI connection is coming", async () => {
+    await render();
+    expect(within("nx-set-ai")).toContain("open to founding members first");
+    expect(card("nx-set-ai").querySelector("form")).toBeNull();
+  });
+
+  it("lets a founding member make a connection, shows the key once, and asks before turning one off", async () => {
+    const tok = { id: "t1", name: "My Claude", token_prefix: "tk_ab12", scope: "read", created_at: "2026-11-01T10:00:00Z", last_used_at: null, revoked_at: null };
+    mocks.getApiTokens.mockResolvedValue({ tokens: [tok], founding: true });
+    mocks.createApiToken.mockResolvedValue({ token: { ...tok, id: "t2" }, raw: "tk_secret_value" });
+    mocks.revokeApiToken.mockResolvedValue({ ok: true });
+    await render();
+    expect(within("nx-set-ai")).toContain("https://app.tasketra.com/api/mcp");
+    expect(within("nx-set-ai")).toContain("My Claude");
+    expect(within("nx-set-ai")).toContain("Read only");
+    expect(within("nx-set-ai")).toContain("Last used never");
+    // An empty name is explained, not sent.
+    await click(button("Make connection"));
+    expect(mocks.createApiToken).not.toHaveBeenCalled();
+    expect(within("nx-set-ai")).toContain("Give the connection a name");
+    await type(field("Name"), "Work laptop");
+    await click([...card("nx-set-ai").querySelectorAll('input[type="radio"]')][1] as HTMLInputElement);
+    await click(button("Make connection"));
+    expect(mocks.createApiToken).toHaveBeenCalledWith("Work laptop", "write");
+    expect((card("nx-set-ai").querySelector('input[aria-label="Your new key"]') as HTMLInputElement).value).toBe("tk_secret_value");
+    expect(within("nx-set-ai")).toContain("This is the only time it is shown.");
+    await click(button("Turn off My Claude"));
+    expect(mocks.revokeApiToken).not.toHaveBeenCalled();
+    await click([...card("nx-set-ai").querySelectorAll("button")].find((b) => b.textContent === "Turn off My Claude" && b.className.includes("danger"))!);
+    expect(mocks.revokeApiToken).toHaveBeenCalledWith("t1");
+  });
+
+  it("only deletes the account after the password and the exact email are given", async () => {
+    await render();
+    await click(button("Delete my account…"));
+    const del = button("Delete my account for good");
+    expect(del.disabled).toBe(true);
+    await type(field("Your password"), "pw");
+    await type(field("Type your email address to confirm"), "jordan@exampl.com");
+    expect(del.disabled).toBe(true);
+    await type(field("Type your email address to confirm"), "Jordan@Example.com ");
+    expect(button("Delete my account for good").disabled).toBe(false);
+    mocks.deleteMyAccount.mockRejectedValueOnce(new Error("That password isn't right."));
+    await click(button("Delete my account for good"));
+    expect(mocks.deleteMyAccount).toHaveBeenCalledWith("pw", "Jordan@Example.com");
+    expect(within("nx-set-delete")).toContain("That password isn't right.");
   });
 });

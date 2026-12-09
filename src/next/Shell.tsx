@@ -119,7 +119,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
 
         <main id="nx-main" className="nx-main" tabIndex={-1}>
-          {user?.plan === "paused" && <PausedNotice />}
+          {user?.plan === "paused" && pathname !== `${NEXT_BASE}/billing` && <PausedNotice />}
           {children}
         </main>
 
@@ -145,7 +145,7 @@ export function PausedNotice() {
         <p className="nx-paused-title" id="nx-paused-title">Your account is paused</p>
         <p>You can still view everything. To add or change things, subscribe. Your work is safe.</p>
       </div>
-      <Link to="/app/billing" className="nx-btn nx-btn-primary">Subscribe now</Link>
+      <Link to={`${NEXT_BASE}/billing`} className="nx-btn nx-btn-primary">Subscribe now</Link>
     </section>
   );
 }

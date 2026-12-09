@@ -1169,3 +1169,31 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-older-link { margin: 4px 2px 0; font-size: 14px; }
 .nx-older-link a { display: inline-block; padding: 10px 0 2px; font-weight: 600; }
 .nx-older-link .nx-muted { display: block; font-size: 13.5px; }
+
+/* ---------- Settings: account pieces (photo, referral, AI, delete) ---------- */
+.nx-photo-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.nx-photo { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; font-size: 22px; }
+.nx-photo-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.nx-copy-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.nx-copy-row .nx-input { flex: 1 1 260px; min-width: 0; }
+.nx-copy-row .nx-btn { min-height: 44px; }
+.nx-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+.nx-steps { margin: 10px 0 0; padding-left: 22px; line-height: 1.65; font-size: 14.5px; color: var(--nx-muted); }
+.nx-steps li { display: list-item; }
+.nx-steps code { overflow-wrap: anywhere; font-size: 13px; color: var(--nx-ink); }
+.nx-ai-list .nx-row { flex-wrap: wrap; }
+.nx-reveal { background: var(--nx-lime-soft); border: 1px solid var(--nx-line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.nx-reveal p { margin: 0; font-size: 14.5px; line-height: 1.5; }
+.nx-ai-form { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--nx-line); padding-top: 14px; }
+.nx-danger-card { border-color: var(--nx-red); }
+.nx-delete-notes { margin: 0; padding-left: 20px; line-height: 1.6; }
+.nx-confirm .nx-field { margin-bottom: 10px; }
+
+/* ---------- Billing ---------- */
+.nx-ok { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--nx-lime-soft); color: var(--nx-ink); font-size: 14.5px; line-height: 1.5; }
+.nx-ok::before { content: "✓ "; font-weight: 700; }
+.nx-bill-plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 22px; }
+.nx-bill-line { margin: 0; font-size: 15px; line-height: 1.55; }
+.nx-bill-warn { margin: 0; line-height: 1.5; }
+.nx-bill-start { display: flex; gap: 10px; flex-wrap: wrap; }
+.nx-bill-start .nx-btn { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { NEXT_BASE } from "../nav";
 import { api, type EmailPreferences } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
@@ -6,6 +8,7 @@ import { clearTimezoneFilled, wasTimezoneFilled } from "../../lib/timezoneNote";
 import { TEXT_SIZES, THEMES, chooseTheme, setAppearance, useAppearance, useTheme } from "../appearance";
 import { kindMessage } from "../people";
 import { useToast } from "../Toast";
+import { AiCard, DeleteCard, PhotoCard, ReferralCard } from "./SettingsAccount";
 
 const TIMEZONES: string[] = (() => {
   try {
@@ -24,16 +27,20 @@ export default function Settings() {
         <div>
           <p className="nx-crumb">Settings</p>
           <h1 className="nx-h1">Your settings</h1>
-          <p className="nx-lede">Your profile, how Tasketra looks to you, which emails you get, and how you sign in.</p>
+          <p className="nx-lede">Your profile, how Tasketra looks to you, which emails you get, how you sign in, and your account.</p>
         </div>
       </div>
       <div className="nx-settings">
         <ProfileCard />
+        <PhotoCard />
         <AppearanceCard />
         <NotificationsCard />
         <PasswordCard />
         <SignOutCard />
+        <ReferralCard />
+        <AiCard />
         <MoreCard />
+        <DeleteCard />
       </div>
     </>
   );
@@ -328,12 +335,10 @@ function SignOutCard() {
 function MoreCard() {
   return (
     <section className="nx-card nx-card-pad" aria-labelledby="nx-set-more">
-      <h2 className="nx-settings-title" id="nx-set-more">More settings</h2>
-      <p className="nx-muted">These still live in the classic app for now.</p>
+      <h2 className="nx-settings-title" id="nx-set-more">Plan and billing</h2>
+      <p className="nx-muted">Your plan, and where to change your card, see receipts or cancel.</p>
       <ul className="nx-settings-links">
-        <li><span>Plan and billing</span><a className="nx-btn nx-btn-outline" href="/app/billing">Open billing</a></li>
-        <li><span>Profile photo, referral link and AI connection</span><a className="nx-btn nx-btn-outline" href="/app/account">Open account</a></li>
-        <li><span>Delete your account</span><a className="nx-btn nx-btn-outline" href="/app/account">Open account</a></li>
+        <li><span>Plan and billing</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/billing`}>Open billing</Link></li>
       </ul>
     </section>
   );

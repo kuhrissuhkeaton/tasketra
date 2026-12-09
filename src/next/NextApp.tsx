@@ -27,6 +27,7 @@ import Help from "./pages/Help";
 import Me from "./pages/Me";
 import Programs from "./pages/Programs";
 import OlderRecords from "./pages/OlderRecords";
+import Billing from "./pages/Billing";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
 import { useRootAttrs } from "./appearance";
@@ -78,6 +79,7 @@ function Pages() {
         <Route path="reports" element={<Reports />} />
         <Route path="people" element={<People />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="billing" element={<Billing />} />
         <Route path="help" element={<Help />} />
         <Route path="me" element={<Me />} />
         <Route path="inbox" element={<Inbox />} />
