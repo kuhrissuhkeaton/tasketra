@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type ApiToken, type ReferralInfo } from "../../lib/api";
+import { api, type ApiToken, type FoundingMe, type ReferralInfo } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { fmtMoment } from "../../lib/format";
 import { kindMessage } from "../people";
@@ -117,7 +117,46 @@ export function PhotoCard() {
   );
 }
 
+/**
+ * Founding members only: their number and what it means. Replaces the
+ * classic Founder hub page. (The founders' wall was retired with it.)
+ */
+export function FoundingCard() {
+  const { user } = useAuth();
+  const isFounder = user?.plan === "founding";
+  const [me, setMe] = useState<FoundingMe | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  async function load() {
+    setFailed(false);
+    try { setMe(await api.getFoundingMe()); } catch { setFailed(true); }
+  }
+  useEffect(() => { if (isFounder) void load(); }, [isFounder]);
+  if (!isFounder) return null;
+
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-set-founding">
+      <h2 className="nx-settings-title" id="nx-set-founding">Founding member{me?.number ? ` #${me.number}` : ""}</h2>
+      {failed ? (
+        <div role="alert">
+          <p>We could not load your founding details.</p>
+          <button type="button" className="nx-btn nx-btn-outline" onClick={() => void load()}>Try again</button>
+        </div>
+      ) : !me ? (
+        <p className="nx-muted" role="status">Loading your founding details…</p>
+      ) : (
+        <p>
+          {me.number ? `One of the first ${me.cap} people on Tasketra. ` : ""}
+          {me.since ? `Member since ${fmtMoment(me.since, null, { dayOnly: true })}. ` : ""}
+          Tasketra is free for you, for good. Thank you for helping shape it.
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function ReferralCard() {
+  const { user } = useAuth();
   const [info, setInfo] = useState<ReferralInfo | null>(null);
   const [failed, setFailed] = useState(false);
   const [copied, copy] = useCopy();
@@ -130,7 +169,11 @@ export function ReferralCard() {
   return (
     <section className="nx-card nx-card-pad" aria-labelledby="nx-set-ref">
       <h2 className="nx-settings-title" id="nx-set-ref">Your referral link</h2>
-      <p className="nx-muted">Share it with a colleague. When they join through your link and subscribe, you both get a free month.</p>
+      <p className="nx-muted">
+        {user?.plan === "founding"
+          ? "Share it with a colleague. Tasketra is already free for you, so there's nothing to earn. It's simply the easiest way to bring someone along."
+          : "Share it with a colleague. When they join through your link and subscribe, you both get a free month."}
+      </p>
       {failed ? (
         <div role="alert">
           <p>We could not load your link.</p>

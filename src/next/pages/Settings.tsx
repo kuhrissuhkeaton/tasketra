@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { NEXT_BASE } from "../nav";
 import { api, type EmailPreferences } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -8,7 +8,7 @@ import { clearTimezoneFilled, wasTimezoneFilled } from "../../lib/timezoneNote";
 import { TEXT_SIZES, THEMES, chooseTheme, setAppearance, useAppearance, useTheme } from "../appearance";
 import { kindMessage } from "../people";
 import { useToast } from "../Toast";
-import { AiCard, DeleteCard, PhotoCard, ReferralCard } from "./SettingsAccount";
+import { AiCard, DeleteCard, FoundingCard, PhotoCard, ReferralCard } from "./SettingsAccount";
 
 const TIMEZONES: string[] = (() => {
   try {
@@ -21,6 +21,13 @@ const TIMEZONES: string[] = (() => {
 /** Your settings (mockup R33): profile, how it looks, and signing in. */
 export default function Settings() {
   useDocumentTitle("Settings");
+  const { hash } = useLocation();
+  // Arriving from an old address (the Founder hub) opens at that card.
+  useEffect(() => {
+    if (!hash) return;
+    const t = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }), 50);
+    return () => window.clearTimeout(t);
+  }, [hash]);
   return (
     <>
       <div className="nx-page-head">
@@ -37,6 +44,7 @@ export default function Settings() {
         <NotificationsCard />
         <PasswordCard />
         <SignOutCard />
+        <FoundingCard />
         <ReferralCard />
         <AiCard />
         <MoreCard />

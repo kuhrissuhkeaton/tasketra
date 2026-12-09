@@ -1251,3 +1251,38 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-trash-empty .nx-confirm { margin-top: 8px; }
 .nx-trash-empty > .nx-btn { margin-top: 12px; }
 .nx-deleted-note { margin: -4px 0 10px; }
+
+/* ---------- Project settings ---------- */
+.nx-psettings { max-width: 640px; }
+.nx-psettings .nx-settings-title { margin-bottom: 6px; }
+.nx-psettings-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.nx-psettings-row .nx-input { flex: 1 1 240px; min-width: 0; }
+.nx-psettings .nx-card > .nx-btn, .nx-psettings .nx-confirm { margin-top: 12px; }
+.nx-psettings-note { margin: 0 2px; }
+
+
+/* ---------- Guides and Recently added (Help) ---------- */
+.nx-guide-cards, .nx-recent, .nx-guide-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.nx-guide-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 20px; }
+.nx-guide-cards li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+.nx-guide-cards a { display: inline-block; padding: 4px 0; min-height: 28px; }
+.nx-recent li { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--nx-line); }
+.nx-recent li:first-child { border-top: 0; padding-top: 2px; }
+.nx-guide { display: flex; flex-direction: column; gap: 18px; max-width: 720px; }
+.nx-guide-body p { font-size: 16.5px; line-height: 1.65; margin: 0 0 14px; }
+.nx-guide-body p:last-child { margin-bottom: 0; }
+.nx-guide-list { columns: 2 220px; }
+.nx-guide-list li { break-inside: avoid; }
+.nx-guide-list a { display: inline-block; padding: 8px 0; }
+.nx-recent .nx-fine { margin: 0; }
+.nx-guide .nx-card > p + .nx-btn { margin-top: 10px; }
+
+/* ---------- Reports: all my projects ---------- */
+.nx-rb-help-top { margin: 0 0 10px; }
+.nx-rollup-note { min-height: 76px; resize: vertical; }
+.nx-rb-q .nx-field + .nx-field { margin-top: 10px; }
+.nx-rollup-group { margin-bottom: 16px; }
+.nx-rollup-group p { margin: 0 0 4px; }
+.nx-rollup-group h3 { margin-top: 10px; }
+.nx-rollup-group > p:first-child { font-weight: 600; }
+.nx-rollup-group ul { margin-bottom: 8px; }

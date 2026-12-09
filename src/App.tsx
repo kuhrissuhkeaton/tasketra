@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "./lib/auth-context";
 import { ConfirmProvider } from "./components/ConfirmDialog";
 import { TrialIntentRedirect } from "./components/TrialIntentRedirect";
 import { newProjectHref } from "./next/project";
+import { guideForClassicArticle } from "./next/guides";
 import { lazyPage } from "./lib/lazyPage";
 
 // Every route is loaded on demand rather than bundled into the initial
@@ -16,7 +17,6 @@ const ForgotPassword = lazyPage(() => import("./next/pages/ForgotPassword"));
 const ResetPassword = lazyPage(() => import("./next/pages/ResetPassword"));
 const VerifyEmail = lazyPage(() => import("./next/pages/ConfirmEmail"));
 const CheckEmailGate = lazyPage(() => import("./next/pages/ConfirmEmail").then((m) => ({ default: m.CheckEmailGate })));
-const WeeklySync = lazyPage(() => import("./pages/WeeklySync"));
 const ProjectHome = lazyPage(() => import("./pages/ProjectHome"));
 const DecisionPublic = lazyPage(() => import("./pages/DecisionPublic"));
 const RoadmapPublic = lazyPage(() => import("./pages/RoadmapPublic"));
@@ -25,12 +25,8 @@ const RaciPrint = lazyPage(() => import("./pages/RaciPrint"));
 const StakeholderPrint = lazyPage(() => import("./pages/StakeholderPrint"));
 const RiskPrint = lazyPage(() => import("./pages/RiskPrint"));
 const SnapshotPrint = lazyPage(() => import("./pages/SnapshotPrint"));
-const Resources = lazyPage(() => import("./pages/Resources"));
-const WhatsNew = lazyPage(() => import("./pages/WhatsNew"));
 const Checkout = lazyPage(() => import("./pages/Checkout"));
 const InvitePublic = lazyPage(() => import("./next/pages/Invite"));
-const Founding = lazyPage(() => import("./pages/Founding"));
-const MyActivity = lazyPage(() => import("./pages/MyActivity"));
 const AdminWaitlist = lazyPage(() => import("./pages/AdminWaitlist"));
 const AdminFeedback = lazyPage(() => import("./pages/AdminFeedback"));
 const AdminFoundingMembers = lazyPage(() => import("./pages/AdminFoundingMembers"));
@@ -73,6 +69,15 @@ export function ProjectRoute() {
   const to = newProjectHref(id, params.get("tab") || "home", params.get("highlight"));
   if (to) return <Navigate to={to} replace state={MOVED_STATE} />;
   return <Protected><ProjectHome /></Protected>;
+}
+
+/** Resources became Guides in Help. A link to one classic article
+ *  (?article=risks) opens its guide when there is one; anything else opens
+ *  the list of guides. */
+export function ToNextGuides() {
+  const { search } = useLocation();
+  const slug = guideForClassicArticle(new URLSearchParams(search).get("article"));
+  return <ToNext to={slug ? `/help/guides/${slug}` : "/help#nx-help-guides"} />;
 }
 
 /** Billing lives in the new design now. Stripe still returns to /app/billing,
@@ -126,18 +131,18 @@ export default function App() {
             <Route path="/app/projects" element={<ToNext to="/projects" />} />
             <Route path="/app/dashboard" element={<ToNext to="/projects" />} />
             <Route path="/app/today" element={<ToNext to="" />} />
-            <Route path="/app/sync" element={<Protected><WeeklySync /></Protected>} />
+            <Route path="/app/sync" element={<ToNext to="/reports?project=all" />} />
             <Route path="/app/workload" element={<ToNext to="/workload" />} />
         <Route path="/app/decisions" element={<ToNext to="/risks" />} />
         <Route path="/app/risks" element={<ToNext to="/risks" />} />
-            <Route path="/app/resources" element={<Protected><Resources /></Protected>} />
-            <Route path="/app/whats-new" element={<Protected><WhatsNew /></Protected>} />
+            <Route path="/app/resources" element={<ToNextGuides />} />
+            <Route path="/app/whats-new" element={<ToNext to="/help#nx-help-new" />} />
             <Route path="/app/billing" element={<ToNextBilling />} />
             <Route path="/app/billing/checkout" element={<Protected><Checkout /></Protected>} />
             <Route path="/app/account" element={<ToNext to="/settings" />} />
             <Route path="/app/people" element={<ToNext to="/people" />} />
-            <Route path="/app/founding" element={<Protected><Founding /></Protected>} />
-            <Route path="/app/activity" element={<Protected><MyActivity /></Protected>} />
+            <Route path="/app/founding" element={<ToNext to="/settings#nx-set-founding" />} />
+            <Route path="/app/activity" element={<ToNext to="/me" />} />
             <Route path="/admin/waitlist" element={<AdminProtected><AdminWaitlist /></AdminProtected>} />
             <Route path="/admin/feedback" element={<AdminProtected><AdminFeedback /></AdminProtected>} />
             <Route path="/admin/founding-members" element={<AdminProtected><AdminFoundingMembers /></AdminProtected>} />

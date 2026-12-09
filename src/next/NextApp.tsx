@@ -29,6 +29,8 @@ import Me from "./pages/Me";
 import Programs from "./pages/Programs";
 import Close from "./pages/Close";
 import Trash from "./pages/Trash";
+import ProjectSettings from "./pages/ProjectSettings";
+import Guide from "./pages/Guide";
 import OlderRecords from "./pages/OlderRecords";
 import Billing from "./pages/Billing";
 import { ProjectPicker } from "./ProjectPicker";
@@ -79,6 +81,7 @@ function Pages() {
         <Route path="projects/:id/older" element={<OlderRecords />} />
         <Route path="projects/:id/close" element={<Close />} />
         <Route path="projects/:id/trash" element={<Trash />} />
+        <Route path="projects/:id/settings" element={<ProjectSettings />} />
         <Route path="projects/:id/meetings/:meetingId" element={<Meetings />} />
         <Route path="my-work" element={<MyWork />} />
         <Route path="reports" element={<Reports />} />
@@ -86,6 +89,7 @@ function Pages() {
         <Route path="settings" element={<Settings />} />
         <Route path="billing" element={<Billing />} />
         <Route path="help" element={<Help />} />
+        <Route path="help/guides/:slug" element={<Guide />} />
         <Route path="me" element={<Me />} />
         <Route path="inbox" element={<Inbox />} />
         <Route path="workload" element={<Workload />} />

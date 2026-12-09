@@ -154,6 +154,12 @@ export default function ProjectHome() {
             <Link to={`${NEXT_BASE}/projects/${id}/trash`}>Deleted items</Link>
             <span className="nx-muted">Bring back anything removed from this project.</span>
           </p>
+          {project.can_manage === true && (
+            <p className="nx-older-link">
+              <Link to={`${NEXT_BASE}/projects/${id}/settings`}>Project settings</Link>
+              <span className="nx-muted">Rename the project, remove the example data, or delete it.</span>
+            </p>
+          )}
         </div>
       </div>
     </>

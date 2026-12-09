@@ -4,7 +4,7 @@ import { api, type PortfolioProjectSummary, type Project } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { NEXT_BASE } from "../nav";
-import { STAGE_LABEL, healthWords, progressPercent, progressWords, projectHref } from "../project";
+import { PROJECTS_CHANGED, STAGE_LABEL, healthWords, progressPercent, progressWords, projectHref } from "../project";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { fmtDay } from "../../lib/format";
@@ -21,7 +21,14 @@ export default function Projects() {
     setProjects(null);
     api.getPortfolio().then((d) => setProjects(d.projects)).catch(() => setFailed(true));
   }
+  const [deletedKey, setDeletedKey] = useState(0);
   useEffect(load, []);
+  // A project brought back from somewhere else (the Undo after deleting one).
+  useEffect(() => {
+    const again = () => { load(); setDeletedKey((k) => k + 1); };
+    window.addEventListener(PROJECTS_CHANGED, again);
+    return () => window.removeEventListener(PROJECTS_CHANGED, again);
+  }, []);
 
   const paused = user?.plan === "paused";
   const open = (projects ?? []).filter((p) => !p.closed_at);
@@ -49,7 +56,7 @@ export default function Projects() {
           <ProjectList projects={closed} label="Closed projects" />
         </>
       )}
-      {!failed && <RecentlyDeleted paused={paused} onRestored={load} />}
+      {!failed && <RecentlyDeleted key={deletedKey} paused={paused} onRestored={load} />}
     </>
   );
 }

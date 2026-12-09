@@ -3,6 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { HELP_QUESTIONS, HELP_STEPS, WHERE_MOVED } from "../help";
+import { GUIDES, RECENTLY_ADDED } from "../guides";
+import { NEXT_BASE } from "../nav";
 import { ShortcutList } from "../ShortcutsDialog";
 import { useToast } from "../Toast";
 
@@ -11,7 +13,7 @@ export default function Help() {
   useDocumentTitle("Help");
   const { hash } = useLocation();
   useEffect(() => {
-    if (hash === "#nx-help-moved") document.getElementById("nx-help-moved")?.scrollIntoView({ block: "start" });
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
   }, [hash]);
   return (
     <>
@@ -19,7 +21,7 @@ export default function Help() {
         <div>
           <p className="nx-crumb">Help</p>
           <h1 className="nx-h1">Help</h1>
-          <p className="nx-lede">A short path to follow, quick answers, and a way to reach us.</p>
+          <p className="nx-lede">A short path to follow, quick answers, guides, what's new, and a way to reach us.</p>
         </div>
       </div>
       <div className="nx-help">
@@ -30,7 +32,7 @@ export default function Help() {
             {WHERE_MOVED.map((m) => (
               <li key={m.was}>
                 <span>{m.was === m.now ? m.was : <>{m.was} {/ and /.test(m.was) ? "are" : "is"} now <b>{m.now}</b></>}</span>
-                <Link className="nx-btn nx-btn-outline" to={m.to} aria-label={`Open ${m.now}`}>Open</Link>
+                <Link className="nx-btn nx-btn-outline" to={m.to} aria-label={`Open ${m.now.replace(/^part of /, "")}`}>Open</Link>
               </li>
             ))}
           </ul>
@@ -73,11 +75,29 @@ export default function Help() {
 
         <AskCard />
 
-        <section className="nx-card nx-card-pad" aria-labelledby="nx-help-more">
-          <h2 className="nx-settings-title" id="nx-help-more">More help</h2>
-          <ul className="nx-settings-links">
-            <li><span>What changed lately</span><a className="nx-btn nx-btn-outline" href="/app/whats-new">What's new</a></li>
-            <li><span>Guides and templates to read</span><a className="nx-btn nx-btn-outline" href="/app/resources">Resources</a></li>
+        <section className="nx-card nx-card-pad" id="nx-help-guides" aria-labelledby="nx-help-guides-title" tabIndex={-1}>
+          <h2 className="nx-settings-title" id="nx-help-guides-title">Guides</h2>
+          <p className="nx-muted">Short reading on running a project well, a few minutes each.</p>
+          <ul className="nx-guide-cards">
+            {GUIDES.map((g) => (
+              <li key={g.slug}>
+                <Link to={`${NEXT_BASE}/help/guides/${g.slug}`}><b>{g.title}</b></Link>
+                <span className="nx-muted">{g.blurb}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="nx-card nx-card-pad" id="nx-help-new" aria-labelledby="nx-help-new-title" tabIndex={-1}>
+          <h2 className="nx-settings-title" id="nx-help-new-title">Recently added</h2>
+          <ul className="nx-recent">
+            {RECENTLY_ADDED.map((r) => (
+              <li key={r.title}>
+                <b>{r.title}</b>
+                <span>{r.text}</span>
+                <span className="nx-fine">{r.when}</span>
+              </li>
+            ))}
           </ul>
         </section>
       </div>

@@ -115,7 +115,10 @@ describe("Help page", () => {
     expect(container.querySelector('a[href="/next/projects/new"]')?.textContent).toBe("Pick a template");
     expect(text()).toContain("Go to My work");
     expect(container.querySelectorAll("details.nx-faq-item").length).toBeGreaterThan(3);
-    expect(container.querySelector('a[href="/app/whats-new"]')).not.toBeNull();
+    // Guides and Recently added live in Help now; nothing links to a classic page.
+    expect(container.querySelector('a[href^="/app/"]')).toBeNull();
+    expect(container.querySelector('a[href="/next/help/guides/risks"]')?.textContent).toBe("How risks work");
+    expect(container.querySelector("#nx-help-new")!.textContent).toContain("Recently added");
   });
 
   it("sends a message and says thanks", async () => {

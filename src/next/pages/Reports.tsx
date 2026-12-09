@@ -9,6 +9,8 @@ import { todayKeyInZone } from "../../lib/format";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { NEXT_BASE } from "../nav";
+import { ALL_PROJECTS } from "../weeklyRollup";
+import { AllProjectsReport } from "./AllProjectsReport";
 import { AUDIENCES, SECTIONS, buildReport, defaultSections, reportAsText, type Audience, type BoardReport, type Section } from "../boardReport";
 
 type ProjectData = { summary: PortfolioProjectSummary; stage: StageData; risks: Risk[]; decisions: Decision[]; tasks: Task[] };
@@ -42,7 +44,8 @@ export default function Reports() {
 
   const open = useMemo(() => (projects ?? []).filter((p) => !p.closed_at), [projects]);
   const asked = params.get("project");
-  const projectId = projects ? (projects.some((p) => p.id === asked) ? asked : open[0]?.id ?? projects[0]?.id ?? null) : null;
+  const allProjects = asked === ALL_PROJECTS;
+  const projectId = projects && !allProjects ? (projects.some((p) => p.id === asked) ? asked : open[0]?.id ?? projects[0]?.id ?? null) : null;
 
   async function loadProject(id: string) {
     setFailed(false);
@@ -92,6 +95,25 @@ export default function Reports() {
     );
   }
 
+  const picker = (
+    <div className="nx-field">
+      <label htmlFor="nx-rb-project" className="nx-field-label">Project</label>
+      <select id="nx-rb-project" className="nx-input" value={allProjects ? ALL_PROJECTS : projectId ?? ""} onChange={(e) => setParams({ project: e.target.value }, { replace: true })}>
+        <option value={ALL_PROJECTS}>All my projects (weekly summary)</option>
+        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.closed_at ? " (closed)" : ""}</option>)}
+      </select>
+    </div>
+  );
+
+  if (allProjects) {
+    return (
+      <>
+        <Head />
+        <AllProjectsReport picker={picker} />
+      </>
+    );
+  }
+
   function pickAudience(a: Audience) {
     setAudience(a);
     setSections(defaultSections(a));
@@ -119,12 +141,7 @@ export default function Reports() {
       <Head />
       <div className="nx-rb">
         <section className="nx-card nx-card-pad nx-rb-form nx-no-print" aria-label="Build a report">
-          <div className="nx-field">
-            <label htmlFor="nx-rb-project" className="nx-field-label">Project</label>
-            <select id="nx-rb-project" className="nx-input" value={projectId ?? ""} onChange={(e) => setParams({ project: e.target.value }, { replace: true })}>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.closed_at ? " (closed)" : ""}</option>)}
-            </select>
-          </div>
+          {picker}
 
           <fieldset className="nx-rb-q">
             <legend className="nx-rb-legend">1. Who is it for?</legend>

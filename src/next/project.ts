@@ -95,3 +95,6 @@ export const CHECK_STATE_LABEL: Record<StageData["checklist"]["items"][number]["
   partial: "Started",
   todo: "To do",
 };
+
+/** Sent when a project comes back from somewhere else (the Undo after deleting one), so the Projects page reloads. */
+export const PROJECTS_CHANGED = "nx-projects-changed";
