@@ -60,8 +60,8 @@ export function ToNext({ to }: { to: string }) {
 }
 
 /** A classic project page forwards to its new-design area when there is one.
- *  Areas still only in classic (closure, templates, export, connections,
- *  trash) stay here until their new pages are built. */
+ *  Areas still only in classic (connections) stay here until their new
+ *  pages are built. */
 export function ProjectRoute() {
   const { id = "" } = useParams();
   const { search } = useLocation();

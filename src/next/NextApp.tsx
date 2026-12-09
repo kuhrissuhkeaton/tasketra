@@ -32,6 +32,7 @@ import Trash from "./pages/Trash";
 import ProjectSettings from "./pages/ProjectSettings";
 import Guide from "./pages/Guide";
 import OlderRecords from "./pages/OlderRecords";
+import DecisionRecord from "./pages/DecisionRecord";
 import Billing from "./pages/Billing";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
@@ -79,6 +80,7 @@ function Pages() {
         <Route path="projects/:id/team" element={<Team />} />
         <Route path="projects/:id/charter" element={<Charter />} />
         <Route path="projects/:id/older" element={<OlderRecords />} />
+        <Route path="projects/:id/decision-record" element={<DecisionRecord />} />
         <Route path="projects/:id/close" element={<Close />} />
         <Route path="projects/:id/trash" element={<Trash />} />
         <Route path="projects/:id/settings" element={<ProjectSettings />} />

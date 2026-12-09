@@ -76,7 +76,8 @@ describe("project helpers", () => {
     expect(projectHref("p1", "stakeholders")).toBe("/next/projects/p1/team");
     expect(projectHref("p1", "closure")).toBe("/next/projects/p1/close");
     expect(projectHref("p1", "trash")).toBe("/next/projects/p1/trash");
-    expect(projectHref("p1", "export")).toBe("/app/projects/p1?tab=export");
+    expect(projectHref("p1", "export")).toBe("/next/projects/p1/decision-record");
+    expect(projectHref("p1", "connections")).toBe("/app/projects/p1?tab=connections");
   });
 
   it("offers the built-in templates, saved ones, then a blank start", () => {

@@ -397,6 +397,7 @@ function DecisionList({ decisions, decided, projectId }: { decisions: Decision[]
               </li>
             ))}
           </ul>
+          <p className="nx-drec-link"><Link to={`${NEXT_BASE}/projects/${projectId}/decision-record`}>See the full decision record</Link> <span className="nx-muted">Every settled decision, ready to print.</span></p>
         </section>
       )}
       <p className="nx-hint nx-log-foot">To ask for a decision or confirm an answer, <Link to={oldApp}>open Decisions in the current app</Link>. Decisions made in a meeting can be recorded from the meeting.</p>

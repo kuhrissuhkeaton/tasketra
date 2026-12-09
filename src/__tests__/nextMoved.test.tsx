@@ -73,7 +73,7 @@ describe("newProjectHref", () => {
     expect(newProjectHref("p1", "tasks")).toBe("/next/projects/p1/tasks");
   });
   it("leaves classic-only areas where they are", () => {
-    for (const area of ["templates", "export", "connections", "team"]) expect(newProjectHref("p1", area)).toBeNull();
+    for (const area of ["templates", "connections", "team"]) expect(newProjectHref("p1", area)).toBeNull();
     expect(newProjectHref("", "home")).toBeNull();
   });
 });

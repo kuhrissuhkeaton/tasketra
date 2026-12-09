@@ -8,6 +8,7 @@ import { PROJECTS_CHANGED } from "../project";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
+import { ProjectTemplatesCard } from "./ProjectTemplatesCard";
 
 /** "12 example items", in words, from the counts the server reports. */
 export function exampleSummary(c: ExampleDataCounts): string {
@@ -15,7 +16,7 @@ export function exampleSummary(c: ExampleDataCounts): string {
 }
 
 /**
- * One project's settings: its name, the example data we added to help
+ * One project's settings: its name, templates, the example data we added to help
  * people start, and deleting the project (which can be undone from
  * Recently deleted on the Projects page).
  */
@@ -50,13 +51,14 @@ export default function ProjectSettings() {
         <div>
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects/${id}`}>{project.name}</Link></p>
           <h1 className="nx-h1">Project settings</h1>
-          <p className="nx-lede">The project's name, the example data, and deleting the project.</p>
+          <p className="nx-lede">The project's name, templates, the example data, and deleting the project.</p>
         </div>
       </div>
       <ProjectTabs projectId={id} />
 
       <div className="nx-stack nx-psettings">
         <NameCard project={project} canEdit={canRename} onSaved={(name) => setProject({ ...project, name })} />
+        {canRename && <ProjectTemplatesCard projectId={id} />}
         {isOwner && <ExampleDataCard projectId={id} />}
         {isOwner ? (
           <DeleteCard project={project} />

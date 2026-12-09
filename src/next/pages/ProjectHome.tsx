@@ -157,7 +157,7 @@ export default function ProjectHome() {
           {project.can_manage === true && (
             <p className="nx-older-link">
               <Link to={`${NEXT_BASE}/projects/${id}/settings`}>Project settings</Link>
-              <span className="nx-muted">Rename the project, remove the example data, or delete it.</span>
+              <span className="nx-muted">Rename the project, save or add a template, or delete it.</span>
             </p>
           )}
         </div>

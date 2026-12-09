@@ -1259,6 +1259,17 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-psettings-row .nx-input { flex: 1 1 240px; min-width: 0; }
 .nx-psettings .nx-card > .nx-btn, .nx-psettings .nx-confirm { margin-top: 12px; }
 .nx-psettings-note { margin: 0 2px; }
+.nx-ptpl-part + .nx-ptpl-part { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--nx-line, #e5e7eb); }
+.nx-ptpl-sub { font-size: 15px; font-weight: 600; margin: 8px 0 4px; }
+.nx-ptpl-part > .nx-muted { margin: 0 0 10px; }
+.nx-ptpl-form, .nx-ptpl-plan { display: grid; gap: 6px; margin-top: 8px; }
+.nx-ptpl-form .nx-field-label { margin-top: 6px; }
+.nx-ptpl-part select.nx-input { min-height: 44px; max-width: 100%; }
+.nx-ptpl-plan { margin-top: 12px; }
+.nx-ptpl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.nx-ptpl-list li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.nx-ptpl-list li > div:first-child { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.nx-ptpl-list .nx-confirm { flex: 1 1 100%; }
 
 
 /* ---------- Guides and Recently added (Help) ---------- */
@@ -1286,3 +1297,20 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-rollup-group h3 { margin-top: 10px; }
 .nx-rollup-group > p:first-child { font-weight: 600; }
 .nx-rollup-group ul { margin-bottom: 8px; }
+
+/* ---------- Decision record ---------- */
+.nx-drec { max-width: 760px; }
+.nx-drec-actions { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.nx-drec-print-head { display: none; }
+.nx-drec-list { margin: 12px 0 0; padding-left: 22px; display: grid; gap: 18px; }
+.nx-drec-list li { padding-left: 4px; }
+.nx-drec-list p { margin: 4px 0 0; }
+.nx-drec-title { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.nx-drec-context { white-space: pre-wrap; }
+.nx-drec-link { margin: 10px 2px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+@media print {
+  .nx-drec { max-width: none; }
+  .nx-drec .nx-card { border: 0; box-shadow: none; padding: 0; }
+  .nx-drec-print-head { display: block; font-size: 20px; font-weight: 700; margin: 0 0 4px; }
+  .nx-drec-list li { break-inside: avoid; }
+}

@@ -67,7 +67,7 @@ const NEW_AREAS: Record<string, string> = {
   stakeholders: "team", dependencies: "risks?show=dependencies",
   okrs: "charter", documents: "",
   quality: "older", compliance: "older", raci: "older", procurement: "older", comms: "older",
-  closure: "close", lessons: "older", trash: "trash",
+  closure: "close", lessons: "older", trash: "trash", export: "decision-record",
 };
 
 export function projectHref(projectId: string, area = "home"): string {
