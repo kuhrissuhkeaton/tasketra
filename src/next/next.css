@@ -1351,3 +1351,54 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 /* v252: checkout. Room for Stripe's form so the page does not jump while it loads. */
 .nx-checkout-frame { min-height: 380px; margin-top: 8px; }
 .nx-checkout-frame:empty { min-height: 0; margin: 0; }
+
+/* ---------- Printable and shared documents (v253) ----------
+   The documents keep their classic layout classes; inside .nx-doc those
+   classes read the new design's colours, so the pages match the app in
+   light, dark and print. */
+.nx-doc {
+  --ink: var(--nx-ink);
+  --cream: var(--nx-card);
+  --card: var(--nx-card);
+  --paper: var(--nx-paper);
+  --page: var(--nx-paper);
+  --slate: var(--nx-muted);
+  --slate-text: var(--nx-muted);
+  --muted: var(--nx-muted);
+  --lime: var(--nx-lime);
+  --tint: var(--nx-lime-wash);
+  --tint-strong: var(--nx-lime-soft);
+  --surface-muted: var(--nx-paper);
+  --border-soft: var(--nx-line);
+  --radius: var(--nx-radius);
+  --radius-sm: var(--nx-radius-sm);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lift: none;
+  padding: 1px 16px;
+}
+/* Undo the app reset's zero margins: the documents space their own text. */
+.nx-doc :where(h1, h2, h3, h4) { margin: 0 0 8px; }
+.nx-doc :where(p) { margin: 1em 0; }
+.nx-doc :where(h1) { font-size: 30px; }
+.nx-doc :where(h4) { font-family: var(--nx-font); letter-spacing: -0.01em; }
+.nx-doc .public-roadmap, .nx-doc .public-decision {
+  max-width: 1100px; margin: 32px auto; padding: 32px;
+  background: var(--nx-card); border: 1px solid var(--nx-line); border-radius: var(--nx-radius); box-shadow: none;
+}
+.nx-doc .muted { color: var(--nx-muted); }
+/* The decision page's brand band stays the brand's dark green in both themes. */
+.nx-doc .public-decision-brand { background: #1B2415; }
+.nx-doc .public-decision-brand-name { color: var(--ivory); }
+.nx-doc .btn { min-height: 44px; padding: 8px 18px; border-radius: 999px; border: 1.5px solid transparent; font-weight: 700; box-shadow: none; }
+.nx-doc .btn:hover, .nx-doc .btn:active { transform: none; box-shadow: none; }
+.nx-doc .btn-primary, .nx-doc .btn-primary:hover { background: var(--nx-ink); color: var(--nx-on-ink); }
+.nx-doc .btn-ghost, .nx-doc .btn-ghost:hover { background: var(--nx-card); color: var(--nx-ink); border-color: var(--nx-ink); }
+@media (max-width: 600px) {
+  .nx-doc { padding: 1px 8px; }
+  .nx-doc .public-roadmap, .nx-doc .public-decision { margin: 16px auto; padding: 20px 16px; }
+}
+@media print {
+  .nx-doc { background: var(--nx-card); padding: 0; min-height: 0; }
+  .nx-doc .public-roadmap, .nx-doc .public-decision { border: 0; margin: 0; padding: 0; max-width: none; }
+}

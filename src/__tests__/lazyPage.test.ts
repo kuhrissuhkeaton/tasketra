@@ -73,7 +73,10 @@ describe("guardPageLoad (v196.1)", () => {
     const app = await readText("src/App.tsx");
     expect(app).toContain('from "./lib/lazyPage"');
     expect(app).not.toMatch(/(?<!lazyPage\()\blazy\(/);
-    const routes = app.match(/lazyPage\(\(\) => import\(/g) ?? [];
+    // v253: the printable and shared documents load through docPage,
+    // which wraps lazyPage with the new design's frame.
+    expect(app).toMatch(/function docPage[^]*?return lazyPage\(/);
+    const routes = app.match(/(?:lazyPage|docPage)\(\(\) => import\(/g) ?? [];
     // v244: seven classic pages now forward to the new design, so fewer routes load here.
     // v252: so does checkout. Cleanup 2: and the classic project page.
     expect(routes.length).toBeGreaterThanOrEqual(28);

@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ComponentType } from "react";
 import { Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth-context";
 import { ConfirmProvider } from "./components/ConfirmDialog";
@@ -10,18 +10,27 @@ import { lazyPage } from "./lib/lazyPage";
 
 // Every route is loaded on demand rather than bundled into the initial
 // chunk, so a visit to one page never pays for code it doesn't use yet.
+/** A printable or shared document, loaded with the new design's frame
+ *  (v253) so the frame's styles load only when such a page opens. */
+function docPage(load: () => Promise<{ default: ComponentType }>) {
+  return lazyPage(() => Promise.all([load(), import("./next/DocFrame")]).then(([page, frame]) => {
+    const Page = page.default;
+    return { default: () => <frame.DocFrame><Page /></frame.DocFrame> };
+  }));
+}
+
 const SignIn = lazyPage(() => import("./next/pages/SignIn"));
 const ForgotPassword = lazyPage(() => import("./next/pages/ForgotPassword"));
 const ResetPassword = lazyPage(() => import("./next/pages/ResetPassword"));
 const VerifyEmail = lazyPage(() => import("./next/pages/ConfirmEmail"));
 const CheckEmailGate = lazyPage(() => import("./next/pages/ConfirmEmail").then((m) => ({ default: m.CheckEmailGate })));
-const DecisionPublic = lazyPage(() => import("./pages/DecisionPublic"));
-const RoadmapPublic = lazyPage(() => import("./pages/RoadmapPublic"));
-const SharePublic = lazyPage(() => import("./pages/SharePublic"));
-const RaciPrint = lazyPage(() => import("./pages/RaciPrint"));
-const StakeholderPrint = lazyPage(() => import("./pages/StakeholderPrint"));
-const RiskPrint = lazyPage(() => import("./pages/RiskPrint"));
-const SnapshotPrint = lazyPage(() => import("./pages/SnapshotPrint"));
+const DecisionPublic = docPage(() => import("./pages/DecisionPublic"));
+const RoadmapPublic = docPage(() => import("./pages/RoadmapPublic"));
+const SharePublic = docPage(() => import("./pages/SharePublic"));
+const RaciPrint = docPage(() => import("./pages/RaciPrint"));
+const StakeholderPrint = docPage(() => import("./pages/StakeholderPrint"));
+const RiskPrint = docPage(() => import("./pages/RiskPrint"));
+const SnapshotPrint = docPage(() => import("./pages/SnapshotPrint"));
 const InvitePublic = lazyPage(() => import("./next/pages/Invite"));
 const AdminWaitlist = lazyPage(() => import("./pages/AdminWaitlist"));
 const AdminFeedback = lazyPage(() => import("./pages/AdminFeedback"));
