@@ -17,6 +17,7 @@ const mocks = {
   getPortfolio: vi.fn(), listUserTemplates: vi.fn(), createProject: vi.fn(), getProject: vi.fn(),
   getStage: vi.fn(), getToday: vi.fn(), listTasks: vi.fn(), updateProject: vi.fn(), getCharterApproval: vi.fn(),
   listDocuments: vi.fn(), uploadDocument: vi.fn(), deleteDocument: vi.fn(), restoreItem: vi.fn(), documentDownloadUrl: vi.fn(),
+  createStatusUpdate: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -235,6 +236,113 @@ describe("Project home", () => {
   });
 });
 
+describe("Quick check-in on the project Home (v250)", () => {
+  const stageData = { stage: "execute", gatesEnabled: false, band: { state: "quiet", message: "" }, checklist: { title: "", done: 0, total: 0, optionalNote: null, items: [] } };
+  // Tasks, dates and a stakeholder exist, so the next step is the check-in.
+  const dueForCheckIn = {
+    blockedTasks: [], staleTasks: [], awaitingDecisions: [], urgentIssues: [], urgentRisks: [],
+    totalTaskCount: 3, overdueTasks: [], datedTaskCount: 3, stakeholderCount: 1, lastCheckInAt: null, openTasks: [], openTaskCount: 3,
+  };
+  const justCheckedIn = { ...dueForCheckIn, lastCheckInAt: new Date().toISOString() };
+  function setup(project: any = {}) {
+    mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", stage: "execute", closed_at: null, ...project } });
+    mocks.getStage.mockResolvedValue(stageData);
+    mocks.getToday.mockResolvedValue(dueForCheckIn);
+    mocks.listTasks.mockResolvedValue({ tasks: [] });
+    mocks.getPortfolio.mockResolvedValue({ projects: [summary({ stage: "execute" })] });
+  }
+  const buttonNamed = (name: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === name) as HTMLButtonElement | undefined;
+  async function click(el: HTMLElement) {
+    await act(async () => { el.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  }
+  async function type(el: HTMLTextAreaElement, value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const open = () => render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+
+  it("writes the check-in right on the card, with no link to the classic app", async () => {
+    setup();
+    await open();
+    expect(text()).toContain("Post your first check-in");
+    expect(container.querySelector('a[href^="/app/"]')).toBeNull();
+    await click(buttonNamed("Write a check-in")!);
+    expect(container.querySelector("legend")?.textContent).toBe("How is it going?");
+    // Each status is a labelled choice in words; the first one takes focus.
+    const radios = [...container.querySelectorAll<HTMLInputElement>('input[name="nx-checkin-health"]')];
+    expect(radios.map((r) => r.closest("label")?.textContent)).toEqual(["On track", "At risk", "Off track"]);
+    expect(document.activeElement).toBe(radios[0]);
+    expect(container.querySelector('label[for="nx-checkin-note"]')?.textContent).toBe("A line or two");
+  });
+
+  it("posts the status and the note, says so, and moves the next step on", async () => {
+    setup();
+    mocks.createStatusUpdate.mockResolvedValue({ statusUpdate: {} });
+    await open();
+    await click(buttonNamed("Write a check-in")!);
+    mocks.getToday.mockResolvedValue(justCheckedIn);
+    await click(container.querySelectorAll<HTMLInputElement>('input[name="nx-checkin-health"]')[1]);
+    await type(container.querySelector("#nx-checkin-note") as HTMLTextAreaElement, "  Vendor is a week late.  ");
+    await click(buttonNamed("Post check-in")!);
+    expect(mocks.createStatusUpdate).toHaveBeenCalledWith("p1", "Vendor is a week late.", "at_risk");
+    expect(text()).toContain("Check-in posted");
+    expect(mocks.getToday).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("#nx-checkin-note")).toBeNull();
+    expect(text()).not.toContain("Post your first check-in");
+  });
+
+  it("a status alone is enough", async () => {
+    setup();
+    mocks.createStatusUpdate.mockResolvedValue({ statusUpdate: {} });
+    await open();
+    await click(buttonNamed("Write a check-in")!);
+    await click(container.querySelectorAll<HTMLInputElement>('input[name="nx-checkin-health"]')[0]);
+    await click(buttonNamed("Post check-in")!);
+    expect(mocks.createStatusUpdate).toHaveBeenCalledWith("p1", "", "on_track");
+  });
+
+  it("asks kindly for a status or a line before posting, and Cancel closes it", async () => {
+    setup();
+    await open();
+    await click(buttonNamed("Write a check-in")!);
+    await click(buttonNamed("Post check-in")!);
+    expect(mocks.createStatusUpdate).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Choose how it is going, or write a line or two.");
+    await click(buttonNamed("Cancel")!);
+    expect(container.querySelector("#nx-checkin-note")).toBeNull();
+    expect(buttonNamed("Write a check-in")).toBeDefined();
+  });
+
+  it("keeps what was written and passes on the server's plain reason when it does not post", async () => {
+    setup();
+    mocks.createStatusUpdate.mockRejectedValue(new Error("Stakeholders can look but not change anything here."));
+    await open();
+    await click(buttonNamed("Write a check-in")!);
+    await type(container.querySelector("#nx-checkin-note") as HTMLTextAreaElement, "Going fine.");
+    await click(buttonNamed("Post check-in")!);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Stakeholders can look but not change anything here.");
+    expect((container.querySelector("#nx-checkin-note") as HTMLTextAreaElement).value).toBe("Going fine.");
+    expect(buttonNamed("Post check-in")!.disabled).toBe(false);
+  });
+
+  it("offers no check-in while paused or once the project is closed", async () => {
+    setup();
+    currentUser = { ...currentUser, plan: "paused" };
+    await open();
+    expect(text()).toContain("Post your first check-in");
+    expect(buttonNamed("Write a check-in")).toBeUndefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    currentUser = { ...currentUser, plan: "active" };
+    setup({ closed_at: "2026-12-01T00:00:00Z" });
+    await open();
+    expect(buttonNamed("Write a check-in")).toBeUndefined();
+  });
+});
+
 describe("Files on the project Overview", () => {
   const stageData = { stage: "plan", gatesEnabled: false, band: { state: "quiet", message: "" }, checklist: { title: "", done: 0, total: 0, optionalNote: null, items: [] } };
   const todayData = { blockedTasks: [], staleTasks: [], awaitingDecisions: [], urgentIssues: [], urgentRisks: [], totalTaskCount: 0, overdueTasks: [], datedTaskCount: 0, stakeholderCount: 0, lastCheckInAt: null, openTasks: [], openTaskCount: 0 };
@@ -269,6 +377,12 @@ describe("Files on the project Overview", () => {
     expect(fileProblem({ name: "notes.txt", size: 10 })).toBe('"notes.txt" can\'t be added. Use a PDF, Word, Excel or image file.');
     expect(fileProblem({ name: "big.pdf", size: 6 * 1024 * 1024 })).toBe('"big.pdf" is 6.0 MB. Files can be up to 5 MB.');
     expect(fileProblem({ name: "ok.png", size: 1000 })).toBeNull();
+  });
+
+  it("v250: the Files card is the target of a task's Project files link", async () => {
+    setup();
+    await render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1#nx-files");
+    expect(container.querySelector("section#nx-files h2")?.textContent).toBe("Files (2)");
   });
 
   it("lists the files with kind, size and date, and keeps the charter original safe", async () => {

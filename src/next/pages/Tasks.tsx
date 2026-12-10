@@ -311,9 +311,12 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
       {!readOnly && task.status !== "done" && (
         <div className="nx-detail-actions">
           <button type="button" className="nx-btn nx-btn-primary" onClick={() => onChange(task, { status: "done" }, { title: "Marked done" })}>Mark done</button>
-          <Link to={`/app/projects/${data.project.id}?tab=tasks`} className="nx-link-muted">Comments and files: open in the current app</Link>
         </div>
       )}
+      <p className="nx-older-link">
+        <Link to={`${NEXT_BASE}/projects/${data.project.id}#nx-files`}>Project files</Link>
+        <span className="nx-muted">Files belong to the whole project and live on its Home.</span>
+      </p>
       {readOnly && <p className="nx-hint">Your account is paused, so this task is view only.</p>}
     </article>
   );

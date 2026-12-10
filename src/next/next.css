@@ -1337,3 +1337,13 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-dec-own { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .nx-dec-own .nx-field { flex: 1 1 200px; margin: 0; }
 .nx-dec-context { margin: 0; white-space: pre-wrap; }
+
+/* v250: the quick check-in on the project Home. Words carry the status; the dot only repeats it. */
+.nx-checkin { display: grid; gap: 8px; margin-top: 14px; }
+.nx-checkin-choices { border: 0; margin: 0; padding: 0; display: grid; }
+.nx-checkin-choices legend { margin-bottom: 2px; }
+.nx-checkin-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.nx-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.nx-dot-on_track { background: var(--nx-olive); }
+.nx-dot-at_risk { background: var(--nx-amber); }
+.nx-dot-off_track { background: var(--nx-red); }

@@ -65,7 +65,7 @@ export function ProjectFiles({ projectId, charterFileId, canEdit }: { projectId:
   }
 
   return (
-    <section className="nx-card nx-card-pad nx-files" aria-labelledby="nx-files-title">
+    <section id="nx-files" className="nx-card nx-card-pad nx-files" aria-labelledby="nx-files-title">
       <h2 className="nx-eyebrow" id="nx-files-title">Files{files && files.length > 0 ? ` (${files.length})` : ""}</h2>
       {failed ? (
         <>

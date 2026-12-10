@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { api, type CharterApproval, type PortfolioProjectSummary, type Project, type StageData, type Task, type TodayData } from "../../lib/api";
 import { approvalView, hasCharter } from "../charter";
 import { useAuth } from "../../lib/auth-context";
@@ -13,6 +13,7 @@ import { dueState } from "../today";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { ProjectFiles } from "./ProjectFiles";
+import { CheckInForm } from "./CheckIn";
 import { OlderRecordsLink } from "./OlderRecords";
 
 type Loaded = {
@@ -53,6 +54,15 @@ export default function ProjectHome() {
     }
   }
   useEffect(() => { setData(null); load(); }, [id]);
+
+  // v250: links such as a task's "Project files" land on their card.
+  const { hash } = useLocation();
+  const ready = !!data;
+  useEffect(() => {
+    if (!hash || !ready) return;
+    const t = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" }), 50);
+    return () => window.clearTimeout(t);
+  }, [hash, ready]);
 
   async function moveTo(next: NonNullable<ReturnType<typeof nextStage>>) {
     setMoving(true);
@@ -139,7 +149,7 @@ export default function ProjectHome() {
         </section>
 
         <div className="nx-stack nx-stack-first" style={{ flex: "1 1 300px", maxWidth: 380, minWidth: 0 }}>
-          <NextStepCard step={step} projectId={id} />
+          <NextStepCard step={step} projectId={id} readOnly={paused || closed} onCheckedIn={load} />
           <CharterCard project={project} />
           <ProjectFiles projectId={id} charterFileId={project.charter_original_document_id ?? null} canEdit={project.can_manage === true && !paused} />
           {guide && (
@@ -184,11 +194,14 @@ function nextStepFor(t: TodayData): NextStep {
   });
 }
 
-/** The one next step, in words, with one button. */
-function NextStepCard({ step, projectId }: { step: NextStep; projectId: string }) {
-  const href = !step.action ? null
-    : step.action.type === "checkin" ? `/app/projects/${projectId}?tab=home`
-    : projectHref(projectId, step.action.tab);
+/**
+ * The one next step, in words, with one button. A check-in is written right
+ * here (v250); every other step opens its page in the new design.
+ */
+function NextStepCard({ step, projectId, readOnly, onCheckedIn }: { step: NextStep; projectId: string; readOnly: boolean; onCheckedIn: () => Promise<void> }) {
+  const [writing, setWriting] = useState(false);
+  const isCheckIn = step.action?.type === "checkin";
+  const href = !step.action || step.action.type === "checkin" ? null : projectHref(projectId, step.action.tab);
   return (
     <section className="nx-card nx-card-pad nx-next" aria-labelledby="nx-next-title">
       <h2 className="nx-eyebrow" id="nx-next-title">Your next step</h2>
@@ -196,6 +209,10 @@ function NextStepCard({ step, projectId }: { step: NextStep; projectId: string }
       <p className="nx-muted" style={{ marginTop: 4 }}>{step.meta}</p>
       {href && step.action && (
         <Link to={href} className="nx-btn nx-btn-primary" style={{ marginTop: 14 }}>{step.action.button}</Link>
+      )}
+      {isCheckIn && step.action && !readOnly && (writing
+        ? <CheckInForm projectId={projectId} onCancel={() => setWriting(false)} onPosted={async () => { setWriting(false); await onCheckedIn(); }} />
+        : <button type="button" className="nx-btn nx-btn-primary" style={{ marginTop: 14 }} onClick={() => setWriting(true)}>{step.action.button}</button>
       )}
     </section>
   );

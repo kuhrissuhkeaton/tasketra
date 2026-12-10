@@ -246,6 +246,15 @@ describe("Tasks and task detail", () => {
     expect(text()).toContain("Name the task first.");
   });
 
+  it("v250: points to the project's files in the new design, never the classic app", async () => {
+    mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
+    await render(TASK_PATH, <Tasks />, TASK_URL);
+    const link = [...container.querySelectorAll("a")].find((a) => a.textContent === "Project files")!;
+    expect(link.getAttribute("href")).toBe("/next/projects/p1#nx-files");
+    expect(text()).not.toContain("Comments and files");
+    expect(container.querySelector('a[href^="/app/"]')).toBeNull();
+  });
+
   it("is view only while the account is paused", async () => {
     currentUser = { ...currentUser, plan: "paused" };
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
