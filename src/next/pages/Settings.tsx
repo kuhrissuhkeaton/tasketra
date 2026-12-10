@@ -357,7 +357,7 @@ export function AdminCard() {
         <li><span>Accounts and founding members</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/founding-members`}>Open accounts</Link></li>
         <li><span>Feedback inbox</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/feedback`}>Open feedback</Link></li>
         <li><span>Waitlist</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/waitlist`}>Open waitlist</Link></li>
-        <li><span>Email founding members</span><Link className="nx-btn nx-btn-outline" to="/admin/email-founding-members">Open email</Link></li>
+        <li><span>Email founding members</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/email-founding-members`}>Open email</Link></li>
       </ul>
     </section>
   );

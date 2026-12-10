@@ -3,7 +3,7 @@ import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/te
 import { asUser, createTestUser, jsonBody } from "./fixtures.ts";
 import handler from "../admin-broadcast.mts";
 import { db } from "../../lib/db.ts";
-import { renderBody, firstNameOf, sendNextBatch, createBroadcast } from "../../lib/broadcast.ts";
+import { renderBody, renderHtml, firstNameOf, sendNextBatch, createBroadcast } from "../../lib/broadcast.ts";
 
 const URL = "https://app.tasketra.com/api/admin-broadcast";
 const post = (u: { cookie: string }, body: unknown) => handler(asUser(u, { method: "POST", url: URL, body }));
@@ -170,5 +170,18 @@ describe("admin-broadcast", () => {
     expect(firstNameOf(null)).toBe("");
     expect(renderBody("Hi {{first_name}} and {first_name}", "Pat")).toContain("Hi Pat and Pat");
     expect(renderBody("Hi {first_name}", "")).toContain("Hi there");
+  });
+
+  it("v256: the HTML part fills the name, keeps paragraphs, escapes the message, and links Unsubscribe", () => {
+    const html = renderHtml("Big news", "Hi {first_name},\n\nWe shipped <b>timelines</b>.\nMore soon.", "Pat", "b".repeat(48));
+    expect(html).toContain("Hi Pat,");
+    expect(html).toContain("We shipped &lt;b&gt;timelines&lt;/b&gt;.<br>More soon.");
+    expect(html).toContain(">Big news</h1>");
+    expect(html).toContain(">Unsubscribe</a>");
+    expect(html).toContain("just reply and tell me");
+    const noToken = renderHtml("Big news", "Hi {first_name}", null, null);
+    expect(noToken).toContain("Hi there");
+    expect(noToken).not.toContain(">Unsubscribe</a>");
+    expect(noToken).toContain("Settings, Notifications");
   });
 });

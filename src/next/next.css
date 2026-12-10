@@ -1458,3 +1458,11 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-modal-close:focus-visible { outline: 3px solid var(--nx-olive); outline-offset: 2px; }
 .nx-modal p { margin: 0; }
 .nx-admin-row .nx-row-sub { white-space: normal; overflow: visible; text-overflow: clip; }
+/* v256: email founding members */
+.nx-admin-intro { max-width: 720px; margin: 0 0 14px; }
+.nx-admin-compose { max-width: 760px; margin-bottom: 16px; }
+.nx-admin-body { min-height: 360px; resize: vertical; font-family: inherit; line-height: 1.5; }
+.nx-admin-hold { margin: 2px 0 12px; align-items: flex-start; }
+.nx-admin-hold input { margin-top: 2px; }
+.nx-admin-progress { margin: 12px 0 0; font-weight: 600; }
+.nx-admin-past { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -11,8 +11,7 @@ import { ADMIN_BASE } from "./Admin";
 /**
  * Admin pages in the new look (v255, step 2): accounts and founding members,
  * the feedback inbox and the waitlist. Same actions and the same server
- * calls as the classic pages; only the look moved. Email broadcast stays on
- * its classic page for now.
+ * calls as the classic pages; only the look moved.
  */
 
 const day = (d: string) => fmtMoment(d, null, { dayOnly: true });
@@ -114,7 +113,7 @@ export function Accounts() {
           >
             Download list (CSV)
           </button>
-          <Link className="nx-btn nx-btn-outline" to="/admin/email-founding-members">Email all founding members</Link>
+          <Link className="nx-btn nx-btn-outline" to={`${ADMIN_BASE}/email-founding-members`}>Email all founding members</Link>
         </div>
         <p className="nx-fine">
           The download holds the names and email addresses of the {what} shown. Keep it private. To email founding

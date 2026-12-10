@@ -8,7 +8,7 @@ import { sendEmail } from "../lib/notify.ts";
 import { getStrictAdmin } from "../lib/adminGate.ts";
 import {
   broadcastProgress, countFoundingAudience, createBroadcast, DuplicateBroadcastError, firstNameOf,
-  recentBroadcasts, renderBody, retryFailed, sendNextBatch, validateBroadcast,
+  recentBroadcasts, renderBody, renderHtml, retryFailed, sendNextBatch, validateBroadcast,
 } from "../lib/broadcast.ts";
 
 // Admin-only: email all founding members (people with a confirmed address).
@@ -48,7 +48,12 @@ export default withSentry(async (req: Request) => {
     const problem = validateBroadcast(body?.subject, body?.body);
     if (problem) return json({ error: problem }, { status: 400 });
     const [me] = await database.sql`SELECT display_name FROM users WHERE id = ${admin.id}`;
-    const result = await sendEmail(admin.email, `[Test] ${body.subject}`, renderBody(body.body, firstNameOf(me?.display_name)), getEnv("ADMIN_EMAIL") || undefined);
+    // v256: the test looks like the real thing, HTML part included.
+    const firstName = firstNameOf(me?.display_name);
+    const result = await sendEmail(
+      admin.email, `[Test] ${body.subject}`, renderBody(body.body, firstName), getEnv("ADMIN_EMAIL") || undefined,
+      renderHtml(body.subject, body.body, firstName, null),
+    );
     if (!result.sent) return json({ error: "The test email couldn't be sent. Check that the email service is set up." }, { status: 502 });
     return json({ ok: true, sentTo: admin.email });
   }

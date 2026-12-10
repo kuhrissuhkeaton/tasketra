@@ -37,6 +37,7 @@ import Billing from "./pages/Billing";
 import Checkout from "./pages/Checkout";
 import { AdminOnly, FounderHub, SupportProject, SupportUser } from "./pages/Admin";
 import { Accounts, FeedbackInbox, Waitlist } from "./pages/AdminPeople";
+import Broadcast from "./pages/AdminBroadcast";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
 import { useRootAttrs } from "./appearance";
@@ -113,6 +114,7 @@ function Pages() {
         <Route path="admin/founding-members" element={<AdminOnly><Accounts /></AdminOnly>} />
         <Route path="admin/feedback" element={<AdminOnly><FeedbackInbox /></AdminOnly>} />
         <Route path="admin/waitlist" element={<AdminOnly><Waitlist /></AdminOnly>} />
+        <Route path="admin/email-founding-members" element={<AdminOnly><Broadcast /></AdminOnly>} />
         {ALL_NAV.filter((n) => n.path && !n.ready).map((n) => (
           <Route key={n.path} path={`${n.path}/*`} element={<Coming />} />
         ))}

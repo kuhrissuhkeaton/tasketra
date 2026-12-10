@@ -65,9 +65,18 @@ export function newsStopUrl(token: string): string {
   return `${getSiteUrl()}/api/news-unsubscribe?token=${encodeURIComponent(token)}`;
 }
 
-/** The last lines of every check-in and news email. */
+/** The last lines of every check-in and news email (the plain-text part).
+ *  v256: the address sits on its own line at the very end, so the sentence
+ *  reads cleanly; the HTML part shows a short "Unsubscribe" link instead. */
 export function newsFooterLine(token: string | null): string {
   return token
-    ? `To stop check-ins and news from Tasketra: ${newsStopUrl(token)} (or turn them off any time in Tasketra, under Settings, Notifications).`
+    ? `To stop check-ins and news from Tasketra, turn them off in Tasketra under Settings, Notifications, or open this link:\n${newsStopUrl(token)}`
     : "You can turn these off any time in Tasketra, under Settings, Notifications.";
+}
+
+/** v256: lets Gmail, Apple Mail and others show their own Unsubscribe
+ *  button. One click posts to the stop link, which news-unsubscribe accepts. */
+export function newsUnsubscribeHeaders(token: string | null): Record<string, string> | undefined {
+  if (!token) return undefined;
+  return { "List-Unsubscribe": `<${newsStopUrl(token)}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
 }

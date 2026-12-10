@@ -73,4 +73,14 @@ describe("brandedEmailHtml", () => {
     expect(html).toContain("&lt;b&gt;response&lt;/b&gt;");
     expect(html).toContain("Ann responded &quot;Yes&quot;");
   });
+
+  it("v256: a stop link shows as a short Unsubscribe link in the footer, never the long address", () => {
+    const url = "https://app.tasketra.com/api/news-unsubscribe?token=" + "a".repeat(48);
+    const html = brandedEmailHtml({ headline: "Hi", intro: ["Hello"], stopUrl: url });
+    expect(html).toContain(`<a href="${url}" style="color:#5C7020;">Unsubscribe</a>`);
+    expect(html).toContain("Don't want check-ins and news from Tasketra?");
+    expect(html.replace(/href="[^"]*"/g, "")).not.toContain("a".repeat(48));
+    // No stop link asked for: no footer line.
+    expect(brandedEmailHtml({ headline: "Hi" })).not.toContain("Unsubscribe");
+  });
 });

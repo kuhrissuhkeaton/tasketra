@@ -4,10 +4,10 @@ import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.
 import { db } from "../../lib/db.ts";
 
 // Every email goes to this stand-in: nothing is ever really sent.
-const outbox: { to: string; subject: string; text: string; replyTo?: string; html?: string }[] = [];
+const outbox: { to: string; subject: string; text: string; replyTo?: string; html?: string; headers?: Record<string, string> }[] = [];
 vi.mock("../../lib/notify.ts", () => ({
-  sendEmail: async (to: string, subject: string, text: string, replyTo?: string, html?: string) => {
-    outbox.push({ to, subject, text, replyTo, html });
+  sendEmail: async (to: string, subject: string, text: string, replyTo?: string, html?: string, headers?: Record<string, string>) => {
+    outbox.push({ to, subject, text, replyTo, html, headers });
     return { sent: true };
   },
 }));
@@ -100,8 +100,15 @@ describe("email choices (Settings > Notifications)", () => {
     expect(outbox.map((m) => m.to)).toEqual(["keen@example.com"]);
     const token = tokenFrom(outbox[0].text);
     expect(token).not.toBeNull();
-    expect(outbox[0].text).toContain("To stop check-ins and news from Tasketra:");
-    expect(outbox[0].html).toContain("To stop check-ins and news from Tasketra:");
+    expect(outbox[0].text).toContain("To stop check-ins and news from Tasketra");
+    // v256: the HTML shows a short "Unsubscribe" link, never the long address as text.
+    const html = outbox[0].html!;
+    expect(html).toContain(`>Unsubscribe</a>`);
+    expect(html).toContain(`href="https://`);
+    expect(html.replace(/href="[^"]*"/g, "")).not.toContain(token!);
+    // Mail apps get the one-click unsubscribe header for the same link.
+    expect(outbox[0].headers?.["List-Unsubscribe"]).toContain(`news-unsubscribe?token=${token}`);
+    expect(outbox[0].headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
   });
 
   it("news broadcasts leave out people who turned them off, even after it was queued", async () => {
@@ -120,6 +127,10 @@ describe("email choices (Settings > Notifications)", () => {
     expect(progress).toMatchObject({ total: 2, sent: 2, failed: 0, pending: 0 });
     const toB = outbox.find((m) => m.to === "b@example.com")!;
     expect(toB.text).toContain("just reply and tell me");
+    // v256: broadcasts get the branded HTML part, the short link and the header too.
+    expect(toB.html).toContain(">Unsubscribe</a>");
+    expect(toB.html!.replace(/href="[^"]*"/g, "")).not.toContain(tokenFrom(toB.text)!);
+    expect(toB.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     expect(tokenFrom(toB.text)).not.toBeNull();
     // The same person keeps the same link from one email to the next.
     const first = tokenFrom(toB.text);

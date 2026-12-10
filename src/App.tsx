@@ -32,7 +32,6 @@ const StakeholderPrint = docPage(() => import("./pages/StakeholderPrint"));
 const RiskPrint = docPage(() => import("./pages/RiskPrint"));
 const SnapshotPrint = docPage(() => import("./pages/SnapshotPrint"));
 const InvitePublic = lazyPage(() => import("./next/pages/Invite"));
-const AdminBroadcast = lazyPage(() => import("./pages/AdminBroadcast"));
 const LegalHub = docPage(() => import("./pages/legal/LegalHub"));
 const Terms = docPage(() => import("./pages/legal/Terms"));
 const Privacy = docPage(() => import("./pages/legal/Privacy"));
@@ -41,7 +40,6 @@ const Cookies = docPage(() => import("./pages/legal/Cookies"));
 const NotFound = lazyPage(() => import("./pages/NotFound"));
 // The new app built from the approved mockups, beside the current one until switch-over.
 const NextApp = lazyPage(() => import("./next/NextApp"));
-const Forbidden = lazyPage(() => import("./pages/Forbidden"));
 
 function RouteLoading() {
   return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
@@ -87,7 +85,7 @@ function ToNextBilling({ path = "" }: { path?: string }) {
   return <Navigate to={`/next/billing${path}${search}`} replace />;
 }
 
-/** v255: the admin pages (all but email broadcast) moved to the new look. Old
+/** v255-256: every admin page moved to the new look. Old
  *  addresses (bookmarks, the accounts page, inbox links) forward there. */
 export function ToNextAdmin() {
   const { pathname } = useLocation();
@@ -100,14 +98,6 @@ function Protected({ children }: { children: React.ReactNode }) {
   if (!user) return <Navigate to={sessionExpired ? "/login?expired=1" : "/login"} replace />;
   if (user.emailVerified === false) return <CheckEmailGate />;
   return <><TrialIntentRedirect />{children}</>;
-}
-
-function AdminProtected({ children }: { children: React.ReactNode }) {
-  const { user, loading, sessionExpired } = useAuth();
-  if (loading) return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
-  if (!user) return <Navigate to={sessionExpired ? "/login?expired=1" : "/login"} replace />;
-  if (!user.isAdmin) return <Forbidden />;
-  return <>{children}</>;
 }
 
 function Root() {
@@ -154,7 +144,7 @@ export default function App() {
             <Route path="/admin/feedback" element={<ToNextAdmin />} />
             <Route path="/admin/founding-members" element={<ToNextAdmin />} />
             <Route path="/admin/founder-hub" element={<ToNextAdmin />} />
-            <Route path="/admin/email-founding-members" element={<AdminProtected><AdminBroadcast /></AdminProtected>} />
+            <Route path="/admin/email-founding-members" element={<ToNextAdmin />} />
             <Route path="/admin/support/:userId" element={<ToNextAdmin />} />
             <Route path="/admin/support/project/:projectId" element={<ToNextAdmin />} />
             <Route path="/app/projects/:id" element={<ProjectRoute />} />

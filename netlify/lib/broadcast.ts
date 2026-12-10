@@ -6,7 +6,8 @@
 
 import { getEnv } from "./env.ts";
 import { sendEmail } from "./notify.ts";
-import { ensureNewsToken, newsFooterLine } from "./emailPrefs.ts";
+import { ensureNewsToken, newsFooterLine, newsStopUrl, newsUnsubscribeHeaders } from "./emailPrefs.ts";
+import { brandedEmailHtml } from "./emailTemplate.ts";
 
 export const MAX_SUBJECT = 150;
 export const MAX_BODY = 10000;
@@ -19,7 +20,7 @@ export const FOOTER =
   "\n\n--\nYou're getting this because you have a Tasketra founding member account. " +
   "If you'd rather not get updates like this, just reply and tell me.";
 
-export type Sender = (to: string, subject: string, text: string, replyTo?: string) => Promise<{ sent: boolean; reason?: string }>;
+export type Sender = (to: string, subject: string, text: string, replyTo?: string, html?: string, headers?: Record<string, string>) => Promise<{ sent: boolean; reason?: string }>;
 
 export function firstNameOf(displayName: string | null | undefined): string {
   const first = (displayName || "").trim().split(/\s+/)[0] || "";
@@ -34,6 +35,27 @@ export function firstNameOf(displayName: string | null | undefined): string {
 export function renderBody(body: string, firstName: string | null | undefined, stopLine?: string): string {
   const name = firstName && firstName.trim() ? firstName.trim() : "there";
   return body.replace(/\{\{\s*first_name\s*\}\}|\{\s*first_name\s*\}/g, name) + FOOTER + (stopLine ? `\n${stopLine}` : "");
+}
+
+/**
+ * v256: the HTML part of a founding-member email, in the same branded shell
+ * as every other Tasketra email. Paragraphs are the message's own blank-line
+ * breaks; the stop link shows as a short "Unsubscribe" in the footer rather
+ * than the long address (the plain-text part still carries the address).
+ */
+export function renderHtml(subject: string, body: string, firstName: string | null | undefined, token: string | null): string {
+  const name = firstName && firstName.trim() ? firstName.trim() : "there";
+  const filled = body.replace(/\{\{\s*first_name\s*\}\}|\{\s*first_name\s*\}/g, name).replace(/\r\n/g, "\n");
+  const paragraphs = filled.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return brandedEmailHtml({
+    headline: subject,
+    intro: paragraphs,
+    outro: [
+      "You're getting this because you have a Tasketra founding member account. If you'd rather not get updates like this, just reply and tell me.",
+      ...(token ? [] : [newsFooterLine(null)]),
+    ],
+    stopUrl: token ? newsStopUrl(token) : undefined,
+  });
 }
 
 export function validateBroadcast(subject: unknown, body: unknown): string | null {
@@ -163,7 +185,10 @@ export async function sendNextBatch(
     let result: { sent: boolean; reason?: string };
     try {
       const token = r.user_id ? await ensureNewsToken(database, r.user_id) : null;
-      result = await send(r.email, broadcast.subject, renderBody(broadcast.body, r.first_name, newsFooterLine(token)), replyTo);
+      result = await send(
+        r.email, broadcast.subject, renderBody(broadcast.body, r.first_name, newsFooterLine(token)), replyTo,
+        renderHtml(broadcast.subject, broadcast.body, r.first_name, token), newsUnsubscribeHeaders(token),
+      );
     } catch (err) {
       result = { sent: false, reason: err instanceof Error ? err.message : "send_error" };
     }

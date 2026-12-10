@@ -43,6 +43,9 @@ export interface BrandedEmailOptions {
   cta?: { label: string; url: string };
   /** Paragraphs after the button / fallback line. */
   outro?: string[];
+  /** v256: the person's one-click stop link, shown as a short "Unsubscribe"
+   *  link in the footer instead of the long address. */
+  stopUrl?: string;
 }
 
 function escapeHtml(value: string): string {
@@ -99,6 +102,9 @@ export function brandedEmailHtml(opts: BrandedEmailOptions): string {
     `<h1 style="margin:22px 0 10px;font-family:${SERIF};font-size:21px;font-weight:700;color:${INK};">${escapeHtml(opts.headline)}</h1>`,
     body.join(""),
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-top:1px solid ${BORDER};padding-top:14px;">`,
+    opts.stopUrl
+      ? `<p style="margin:0 0 10px;font-family:${SANS};font-size:12px;line-height:1.55;color:${FAINT};">Don't want check-ins and news from Tasketra? <a href="${escapeHtml(opts.stopUrl)}" style="color:${LINK};">Unsubscribe</a>. You can also turn them off in Tasketra under Settings, Notifications.</p>`
+      : "",
     `<p style="margin:0;font-family:${SANS};font-size:12px;line-height:1.55;color:${FAINT};">Tasketra — Your whole project. One place.<br><a href="https://tasketra.com" style="color:${FAINT};">tasketra.com</a></p>`,
     `</td></tr></table>`,
     `</td></tr></table>`,

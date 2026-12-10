@@ -79,7 +79,7 @@ describe("admin pages: who sees them", () => {
     expect(links).toContainEqual(["Open founder console", "/next/admin/founder-hub"]);
     expect(links).toContainEqual(["Open accounts", "/next/admin/founding-members"]);
     expect(links).toContainEqual(["Open waitlist", "/next/admin/waitlist"]);
-    expect(links).toContainEqual(["Open email", "/admin/email-founding-members"]);
+    expect(links).toContainEqual(["Open email", "/next/admin/email-founding-members"]);
     expect(links).toContainEqual(["Open feedback", "/next/admin/feedback"]);
     expect(host.querySelector("section")?.getAttribute("aria-labelledby")).toBe("nx-set-admin");
   });
@@ -91,6 +91,7 @@ describe("admin pages: who sees them", () => {
     ["/admin/founding-members", "/next/admin/founding-members"],
     ["/admin/feedback", "/next/admin/feedback"],
     ["/admin/waitlist", "/next/admin/waitlist"],
+    ["/admin/email-founding-members", "/next/admin/email-founding-members"],
   ])("the old address %s forwards to %s", async (from, to) => {
     auth.user = ADMIN;
     await show(
@@ -109,9 +110,10 @@ describe("admin pages: who sees them", () => {
       expect(appSrc).toContain(`<Route path="/admin/${r}" element={<ToNextAdmin />} />`);
     }
     expect(appSrc).not.toMatch(/pages\/Admin(FounderHub|ProjectView|Waitlist|Feedback|FoundingMembers)/);
-    // Email broadcast stays on its classic page, behind the admin check.
-    expect(appSrc).toContain('<Route path="/admin/email-founding-members" element={<AdminProtected><AdminBroadcast /></AdminProtected>} />');
-    for (const r of ["admin/founder-hub", "admin/support/:userId", "admin/support/project/:projectId", "admin/founding-members", "admin/feedback", "admin/waitlist"]) {
+    // v256: email founding members moved too; no classic admin page is left.
+    expect(appSrc).toContain('<Route path="/admin/email-founding-members" element={<ToNextAdmin />} />');
+    expect(appSrc).not.toContain("AdminProtected");
+    for (const r of ["admin/founder-hub", "admin/support/:userId", "admin/support/project/:projectId", "admin/founding-members", "admin/feedback", "admin/waitlist", "admin/email-founding-members"]) {
       expect(nextAppSrc).toMatch(new RegExp(`path="${r.replace(/[/:]/g, (c) => "\\" + c)}" element=\\{<AdminOnly>`));
     }
   });

@@ -79,8 +79,8 @@ describe("guardPageLoad (v196.1)", () => {
     const routes = app.match(/(?:lazyPage|docPage)\(\(\) => import\(/g) ?? [];
     // v244: seven classic pages now forward to the new design, so fewer routes load here.
     // v252: so does checkout. Cleanup 2: and the classic project page.
-    // v255: every admin page but email broadcast moved to the new look.
-    expect(routes.length).toBeGreaterThanOrEqual(22);
+    // v255-256: every admin page moved to the new look.
+    expect(routes.length).toBeGreaterThanOrEqual(20);
     const main = await readText("src/main.tsx");
     expect(main).toContain("__tasketraChunkReload = true");
     // The flag is raised before the reload is triggered.

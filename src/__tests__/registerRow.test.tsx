@@ -72,15 +72,9 @@ describe("public pages use the Today card look", () => {
   });
 });
 
-describe("admin pages use the shared header, rows and cards", () => {
-  it("no old page-head or tables; legal hub cards use the panel look", async () => {
-    // v255: the other admin pages moved to the new look; only broadcast stays classic.
-    for (const f of ["AdminBroadcast"]) {
-      const src = await readText(`src/pages/${f}.tsx`);
-      expect(src).toContain("<PageHeader");
-      expect(src).not.toContain('className="page-head"');
-      expect(src).not.toContain("<ResizableTable");
-    }
+describe("legal hub cards use the panel look", () => {
+  // v256: every admin page moved to the new look (their checks live in nextAdmin*.test).
+  it("legal hub cards use the panel look", async () => {
     const css = await readText("src/index.css");
     expect(css).toMatch(/\.legal-hub-card \{[^}]*background: var\(--panel\)/);
   });

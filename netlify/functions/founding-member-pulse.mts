@@ -4,7 +4,7 @@ import { getEnv } from "../lib/env.ts";
 import { sendEmail } from "../lib/notify.ts";
 import { brandedEmailHtml } from "../lib/emailTemplate.ts";
 import { withSentry } from "../lib/sentry.ts";
-import { ensureNewsToken, newsFooterLine } from "../lib/emailPrefs.ts";
+import { ensureNewsToken, newsFooterLine, newsStopUrl, newsUnsubscribeHeaders } from "../lib/emailPrefs.ts";
 
 // A short, personal check-in to founding members -- not a survey widget,
 // just a plain email inviting a reply. Runs weekly, but each person only
@@ -39,14 +39,17 @@ export default withSentry(async () => {
       // other user-facing email (no action link, so no button).
       // Redesign (Settings > Notifications): each ends with the person's own
       // one-click link to stop check-ins and news.
-      const stopLine = newsFooterLine(await ensureNewsToken(database, user.id));
+      // v256: the HTML part shows a short "Unsubscribe" link, not the address.
+      const token = await ensureNewsToken(database, user.id);
+      const stopLine = newsFooterLine(token);
       const pulseHtml = brandedEmailHtml({
         headline: "How's Tasketra working for you?",
         intro: [
           "Quick check-in since you're one of the first people actually using Tasketra: how's it going? Anything missing, confusing, or just annoying?",
           "Hit reply and tell us -- we read every one, and it genuinely shapes what gets built next.",
         ],
-        outro: [stopLine],
+        outro: token ? [] : [stopLine],
+        stopUrl: token ? newsStopUrl(token) : undefined,
       });
       const result = await sendEmail(
         user.email,
@@ -55,7 +58,8 @@ export default withSentry(async () => {
           ` Anything missing, confusing, or just annoying?\n\nHit reply and tell us -- we read every one, and it` +
           ` genuinely shapes what gets built next.\n\n-- The Tasketra team\n\n--\n${stopLine}`,
         adminEmail || undefined,
-        pulseHtml
+        pulseHtml,
+        newsUnsubscribeHeaders(token)
       );
       if (result.sent) {
         await database.sql`UPDATE users SET last_pulse_sent_at = now() WHERE id = ${user.id}`;
