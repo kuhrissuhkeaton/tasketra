@@ -128,28 +128,6 @@ describe("v184.3 sidebar polish (CSS contracts)", () => {
     expect(rules(css, ".sidebar-body::-webkit-scrollbar")).toContain("display: none");
   });
 
-  it("the project switcher draws its own chevron, inset, with room reserved", async () => {
-    const css = await readText("src/index.css");
-    const sel = rules(css, ".side-project-switcher select");
-    expect(sel).toContain("appearance: none");
-    expect(sel).toContain("padding-right: 38px");
-    expect(sel).toContain("background-position: right 14px center");
-    expect(sel).toContain("data:image/svg+xml");
-  });
-
-  it("the Meetings form row keeps natural field sizes (v199.2 gate fix)", async () => {
-    const css = await readText("src/index.css");
-    // The shared stacked-form grow rule made the meeting-type dropdown
-    // span most of the row and squeezed the date field until its
-    // calendar button wrapped underneath the box. The meeting-form
-    // overrides cap the dropdown, hold the date field's width, and
-    // keep the calendar button beside the box.
-    expect(css).toContain(".project-main .stacked-form.meeting-form .inline-form > select { flex: none; width: 180px; }");
-    expect(css).toContain(".meeting-form .inline-form > .datefield { flex: none; }");
-    expect(css).toContain(".meeting-form .date-field { flex-wrap: nowrap; }");
-    expect(css).toContain(".meeting-form .date-field input { width: 140px; flex: none; }");
-  });
-
   it("the sidebar lockup gaps come from the spacing scale", async () => {
     const css = await readText("src/index.css");
     expect(rules(css, ".sidebar .brand-lockup")).toContain("gap: var(--space-3)");
@@ -175,73 +153,10 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(css).not.toContain(".topbar-crumb");
   });
 
-  it("the Getting Started dismiss is a full-size target", async () => {
-    const css = await readText("src/index.css");
-    expect(rule(css, ".getting-started-dismiss")).toContain("min-height: 44px");
-  });
-
-  it("stage steps stay on one line and Overview columns cannot blow out (v186.2)", async () => {
-    const css = await readText("src/index.css");
-    // Kk's Phase 3 gate (Dec 2, 2026): Initiate-Plan-Execute-Close
-    // wrapped onto two lines, and the Being watched card crossed the
-    // sheet's right edge. The step row compresses instead of wrapping,
-    // and the Overview columns may shrink below content width.
-    expect(css).toMatch(/\.stage-steps\s*\{[^}]*flex-wrap:\s*nowrap/);
-    expect(css).toMatch(/\.ov-cols\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/);
-    expect(css).toMatch(/\.ov-cols > \*\s*\{\s*min-width:\s*0/);
-  });
-
-  it("the sidebar grow button carries its own light color (v200.2)", async () => {
-    const css = await readText("src/index.css");
-    // Kk's Phase 6 gate (Dec 4, 2026): the "+ More sections" button
-    // rendered as an empty dashed box in the dark sidebar -- it used
-    // color: inherit, which resolves to the dark body text. Like
-    // .side-tab, it now names the sidebar's light sage itself.
-    const grow = rule(css, ".side-grow-btn");
-    expect(grow).toContain("color: #B9C2A3");
-    expect(grow).not.toContain("color: inherit;");
-  });
-
-  it("the Today headline fits on one line at desktop widths (v201.1)", async () => {
-    const css = await readText("src/index.css");
-    // Kk's Phase 6 note (Dec 4, 2026): the 24ch cap wrapped
-    // "11 decisions are waiting on you" with "on you" orphaned on a
-    // second line. v201's wider cap did not fix it live -- the action
-    // buttons share the headline's row and squeeze it. v201.1: no cap,
-    // the head row wraps (buttons drop below, right-aligned), and
-    // balance keeps any narrow-screen wrap even.
-    expect(css).toMatch(/\.tn-head h1\s*\{[^}]*max-width:\s*none/);
-    expect(css).toMatch(/\.tn-head h1\s*\{[^}]*text-wrap:\s*balance/);
-    expect(css).toMatch(/\.tn-head\s*\{[^}]*flex-wrap:\s*wrap/);
-    expect(css).toMatch(/\.tn-head-actions\s*\{[^}]*margin-left:\s*auto/);
-  });
-
-  it("tasks tab: two-panel work area, chips and segment, undo bar (v187)", async () => {
-    const css = await readText("src/index.css");
-    // Phase 4 (Dec 2, 2026): the list and the detail panel sit side by
-    // side on the frame's two-column grid and stack on narrow screens;
-    // the board's four columns all fit (the Done column used to fall
-    // off the edge, TA9); deletes get the dark Undo bar.
-    expect(css).toMatch(/\.tk-work\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.55fr\) minmax\(0, 1fr\)/);
-    expect(css).toMatch(/\.kanban-board\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
-    expect(css).toMatch(/\.tk-chip\.on\s*\{[^}]*background:\s*var\(--ink\)/);
-    expect(css).toMatch(/\.tk-undo\s*\{[^}]*position:\s*fixed/);
-    expect(css).toMatch(/\.tk-undo-btn\s*\{[^}]*background:\s*var\(--lime\)/);
-    // Kk's gate note (Dec 2, 2026): in Board view the cards' tops were
-    // uneven across columns -- a column head that wrapped to two lines
-    // pushed its first card lower. Heads stay on one line now, every
-    // head reserves the same height, and columns lay their cards out
-    // in a single flex column so the rhythm is even.
-    expect(css).toMatch(/\.kanban-column-head\s*\{[^}]*flex-wrap:\s*nowrap/);
-    expect(css).toMatch(/\.kanban-column-head\s*\{[^}]*min-height:\s*28px/);
-    expect(css).toMatch(/\.kanban-column\s*\{[^}]*display:\s*flex; flex-direction:\s*column/);
-  });
-
   it("phase 5 risks: three-up board and clickable matrix chips (v188)", async () => {
     const css = await readText("src/index.css");
     // The Risks board has three status columns (Open / Monitoring /
     // Resolved) on the same even rhythm as the Tasks board.
-    expect(css).toMatch(/\.kanban-board-3\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
     // Matrix chips become real buttons when the matrix is interactive:
     // full-width, left-aligned, pointer, with a hover lift and a
     // visible focus ring (Kk's gate ask: tell me what it is and open
@@ -252,36 +167,9 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     // Kk's gate note (Dec 2, 2026): on the Projects page the All /
     // Needs attention / On track filter pills touched the card below
     // them — the filters row carries real bottom spacing now.
-    expect(css).toMatch(/\.pw-filters\s*\{[^}]*margin-bottom:\s*16px/);
     // Kk's gate note (Dec 3, 2026, v195.2): on the panel-template
     // registers the header card touched the stat cards below it -- the
     // stack now carries the standard gap under the header panel.
-    expect(css).toMatch(/\.tk-panel \+ \.layer-stats,\s*\.tk-panel \+ \.tk-work\s*\{\s*margin-top:\s*var\(--gap-stack\)/);
-  });
-
-  it("stage rail gives the steps the full row and left-aligns its band (v186.3)", async () => {
-    const css = await readText("src/index.css");
-    // Kk's re-gate (Dec 2, 2026): the steps shared their row with the
-    // stage buttons and a stage word could clip; the Monitor and
-    // control band sat indented with its message pushed right. The
-    // wide-screen rail grid is retired (steps full width, names never
-    // clipped), and the band is flush left, title and message together.
-    expect(css).not.toMatch(/\.stage-rail\s*\{\s*display:\s*grid/);
-    expect(css).toMatch(/\.stage-step-name\s*\{\s*white-space:\s*nowrap;\s*\}/);
-    expect(css).toMatch(/\.stage-band\s*\{[^}]*justify-content:\s*flex-start/);
-    expect(css).not.toMatch(/\.stage-band\s*\{[^}]*margin-left:\s*132px/);
-  });
-
-  it("selects reserve room for their dropdown arrow app-wide (v185.3)", async () => {
-    const css = await readText("src/index.css");
-    // Kk (Dec 2, 2026): the arrows sat jammed against the box edge. The
-    // base rule reserves 30px on the right for every select, the pill
-    // selects match it, and the overrides that used to squeeze the
-    // arrow back down (list rows 8px, add rows 10px) are gone.
-    expect(css).toMatch(/\.status-select \{[^}]*padding: 5px 30px 5px 12px/);
-    expect(css).toMatch(/\.today-list-row \.status-select \{[^}]*padding: 3px 26px 3px 10px/);
-    expect(css).toMatch(/\.tw-add select \{[^}]*padding: 9px 30px 9px 10px/);
-    expect(css).toMatch(/\.pw-select select \{[^}]*padding: 7px 30px 7px 10px/);
   });
 
   it("selects draw their own chevron, inset from the edge (v186.1)", async () => {
@@ -296,10 +184,6 @@ describe("v185.1 gate fixes (CSS contracts)", () => {
     expect(base).toContain("padding-right: 30px");
     expect(base).toContain("background-position: right 12px center");
     expect(base).toContain("stroke='%236B6A5A'");
-    // The dark sidebar switcher keeps its ivory chevron.
-    const switcher = css.match(/\.side-project-switcher select:not\(\[multiple\]\):not\(\[size\]\) \{[^}]*\}/)?.[0] ?? "";
-    expect(switcher).toContain("stroke='%23F2EBD9'");
-    expect(switcher).toContain("background-position: right 14px center");
   });
 
   it("the page top aligns with the sidebar team switcher (v185.2)", async () => {

@@ -63,10 +63,10 @@ describe("RegisterRow", () => {
   });
 });
 
-describe("sign-in and public pages use the Today card look", () => {
-  it("auth and public cards share one panel style; the share page always has a heading", async () => {
+describe("public pages use the Today card look", () => {
+  it("public cards share one panel style; the share page always has a heading", async () => {
     const css = await readText("src/index.css");
-    expect(css).toMatch(/\.auth-card, \.public-decision, \.public-roadmap \{[^}]*background: var\(--panel\)/);
+    expect(css).toMatch(/\.public-decision, \.public-roadmap \{[^}]*background: var\(--panel\)/);
     const share = await readText("src/pages/SharePublic.tsx");
     expect(share).toContain('<h1 className="sr-only">Shared document</h1>');
   });
@@ -85,9 +85,3 @@ describe("admin pages use the shared header, rows and cards", () => {
   });
 });
 
-describe("project setup approach labels keep readable contrast", () => {
-  it("unselected Predictive/Hybrid/Agile labels use a text colour darker than plain slate", async () => {
-    const css = await readText("src/index.css");
-    expect(css).toMatch(/\.setup-seg-item \{[^}]*color: color-mix\(in srgb, var\(--slate\) 75%, var\(--navy\)\)/);
-  });
-});

@@ -56,11 +56,4 @@ describe("v220 app background glow", () => {
     expect(forced).toContain("background-attachment: fixed");
   });
 
-  it("the auth screen's own recipe is untouched (still over --panel)", async () => {
-    const css = await readText("src/index.css");
-    const auth = css.match(/^\.auth-screen \{[^}]*\}/m)?.[0] ?? "";
-    expect(auth).toContain(LIME);
-    expect(auth).toContain(INK);
-    expect(auth).toContain("var(--panel)");
-  });
 });

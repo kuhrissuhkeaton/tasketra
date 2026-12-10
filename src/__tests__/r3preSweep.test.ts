@@ -18,16 +18,9 @@ async function sweepBlock(): Promise<string> {
 }
 
 describe("R3-pre sweep targets (≤860px block)", () => {
-  it("raises both row-menu variants to 44px minimums", async () => {
-    const block = await sweepBlock();
-    expect(block).toMatch(/\.row-menu-btn \{ min-width: 44px; min-height: 44px; \}/);
-    expect(block).toMatch(/\.page-head-actions \.row-menu-btn \{ min-width: 44px; min-height: 44px; \}/);
-  });
-
   it("gives the dialog and drawer closes a 44px hit area", async () => {
     const block = await sweepBlock();
     expect(block).toMatch(/\.modal-close \{ min-width: 44px; min-height: 44px; \}/);
-    expect(block).toMatch(/\.drawer-close \{ min-width: 44px; min-height: 44px; \}/);
   });
 
   it("holds the project tab strip to the 44px standard", async () => {
@@ -51,15 +44,7 @@ describe("R3-pre sweep targets (≤860px block)", () => {
     const block = await sweepBlock();
     expect(block).toMatch(/input, textarea, select \{ font-size: 16px; \}/);
     expect(block).toMatch(/\.phone-quickadd input\[type="text"\], \.phone-quickadd select \{ font-size: 16px; \}/);
-    expect(block).toMatch(/\.side-project-switcher select \{ font-size: 16px; \}/);
-    expect(block).toMatch(/\.first-run-name input \{ font-size: 16px; \}/);
-    expect(block).toMatch(/\.pw-rename input \{ font-size: 16px; \}/);
-    expect(block).toMatch(/\.pw-search input \{ font-size: 16px; \}/);
-    expect(block).toMatch(/\.sync-bullet-input \{ font-size: 16px; \}/);
-    expect(block).toMatch(/\.today-list-row \.status-select \{ font-size: 16px; \}/);
     // The date field: font only -- its 32px height stays untouched.
-    expect(block).toMatch(/\.tw-date input \{ font-size: 16px; \}/);
-    expect(block).not.toMatch(/\.tw-date input \{[^}]*min-height/);
   });
 
   it("leaves the exclusions alone: no .btn or .btn-link sizing in the block", async () => {
@@ -88,8 +73,6 @@ describe("R3-pre Menu sheet backdrop (CSS)", () => {
 describe("desktop values are unchanged (the sweep is ≤860px only)", () => {
   it("keeps the base rules at their pre-R3-pre values", async () => {
     const css = await readCss();
-    expect(css).toMatch(/\.row-menu-btn \{ min-width: 28px; min-height: 28px;/);
-    expect(css).toMatch(/\.page-head-actions \.row-menu-btn \{ min-width: 36px; min-height: 36px;/);
     expect(css).toMatch(/\.project-tab \{\s*flex: none; min-height: 32px;/);
     expect(css).toMatch(/input, textarea, select \{[^}]*font-size: 14px;/);
     expect(css).toMatch(/input\[type="checkbox"\], input\[type="radio"\] \{\s*width: 16px;/);

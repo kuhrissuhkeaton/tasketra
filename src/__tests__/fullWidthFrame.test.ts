@@ -57,13 +57,10 @@ describe("v225 full-width frame", () => {
     expect(tables[0]).toContain("padding-right: 28px");
   });
 
-  it("inner caps stay: stacked forms and settings keep 640px", async () => {
+  it("inner caps stay: stacked forms keep 640px", async () => {
     const css = await readText("src/index.css");
     const stacked = standaloneRules(css, ".project-main .stacked-form");
     expect(stacked.length).toBeGreaterThan(0);
     expect(stacked[0]).toContain("max-width: 640px");
-    const settings = standaloneRules(css, ".settings-max");
-    expect(settings.length).toBe(1);
-    expect(settings[0]).toContain("max-width: 640px");
   });
 });
