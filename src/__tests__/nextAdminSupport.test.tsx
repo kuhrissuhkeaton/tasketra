@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The admin support-view pages (v149): the per-user project list and the
+// The admin support-view pages (v149; new look v255): the per-user project list and the
 // read-only project snapshot. Mounts the real pages with the api answered
 // by stubs.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
@@ -35,7 +35,7 @@ vi.mock("../lib/api", async (importOriginal) => {
   };
 });
 
-import { AdminUserProjects, AdminProjectView } from "../pages/AdminProjectView";
+import { SupportUser as AdminUserProjects, SupportProject as AdminProjectView } from "../next/pages/Admin";
 
 const SNAPSHOT = {
   readOnly: true,
@@ -95,8 +95,8 @@ async function render(path: string) {
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/admin/support/:userId" element={<AdminUserProjects />} />
-          <Route path="/admin/support/project/:projectId" element={<AdminProjectView />} />
+          <Route path="/next/admin/support/:userId" element={<AdminUserProjects />} />
+          <Route path="/next/admin/support/project/:projectId" element={<AdminProjectView />} />
         </Routes>
       </MemoryRouter>
     );
@@ -110,18 +110,18 @@ describe("Admin support view", () => {
       owner: { id: "u-owner", email: "owner@example.com", display_name: "Olivia Owner" },
       projects: [{ id: "p-1", name: "Kitchen Reno", description: null, stage: "execute", archived: false, created_at: "2026-10-01T00:00:00Z", last_activity_at: "2026-11-01T00:00:00Z", task_count: 4, open_decisions: 1, document_count: 2 }],
     });
-    await render("/admin/support/u-owner");
+    await render("/next/admin/support/u-owner");
     expect(calls.listProjects).toHaveBeenCalledWith("u-owner");
     expect(host.textContent).toContain("owner@example.com");
     expect(host.textContent).toContain("Kitchen Reno");
     expect(host.textContent).toContain("4 tasks");
     const link = Array.from(host.querySelectorAll("a")).find((a) => a.textContent === "Kitchen Reno");
-    expect(link?.getAttribute("href")).toBe("/admin/support/project/p-1");
+    expect(link?.getAttribute("href")).toBe("/next/admin/support/project/p-1");
   });
 
   it("renders the snapshot with the read-only banner naming the owner", async () => {
     calls.snapshot.mockResolvedValue(SNAPSHOT);
-    await render("/admin/support/project/p-1");
+    await render("/next/admin/support/project/p-1");
     expect(calls.snapshot).toHaveBeenCalledWith("p-1");
     expect(host.textContent).toContain("Support view");
     expect(host.textContent).toContain("Olivia Owner (owner@example.com)");
@@ -132,17 +132,33 @@ describe("Admin support view", () => {
     expect(host.textContent).toContain("Created task Hang cabinets");
     const docLink = Array.from(host.querySelectorAll("a")).find((a) => a.textContent === "plan.pdf");
     expect(docLink?.getAttribute("href")).toContain("/admin-project-view?projectId=p-1&documentId=doc-1");
-    // No mutation controls anywhere in the page's main content (the sidebar
-    // has its own navigation buttons; the support view itself has none).
-    const main = host.querySelector("main")!;
-    expect(main.querySelectorAll("button").length).toBe(0);
-    expect(main.querySelectorAll("input, textarea, select").length).toBe(0);
+    // No mutation controls anywhere on the page: it is read-only.
+    expect(host.querySelectorAll("button").length).toBe(0);
+    expect(host.querySelectorAll("input, textarea, select").length).toBe(0);
+    // The way back names the owner's project list, and the banner is a status.
+    const back = Array.from(host.querySelectorAll("a")).find((a) => a.textContent === "Their projects");
+    expect(back?.getAttribute("href")).toBe("/next/admin/support/u-owner");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("This view is logged.");
   });
 
   it("makes an empty project obviously empty", async () => {
     calls.snapshot.mockResolvedValue(EMPTY_SNAPSHOT);
-    await render("/admin/support/project/p-2");
+    await render("/next/admin/support/project/p-2");
     expect(host.textContent).toContain("This project is empty");
     expect(host.textContent).toContain("No tasks yet.");
+  });
+
+  it("says kindly when a project cannot load, with no error code", async () => {
+    calls.snapshot.mockRejectedValue(new Error("Not authorized"));
+    await render("/next/admin/support/project/p-9");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("We could not load this project");
+    expect(host.textContent).not.toContain("Not authorized");
+  });
+
+  it("says when an account owns no projects", async () => {
+    calls.listProjects.mockResolvedValue({ owner: { id: "u-2", email: "new@example.com", display_name: null }, projects: [] });
+    await render("/next/admin/support/u-2");
+    expect(host.textContent).toContain("Projects owned by new@example.com — read-only.");
+    expect(host.textContent).toContain("This account owns no projects.");
   });
 });

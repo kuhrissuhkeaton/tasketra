@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The admin Founding members page: lists accounts, flags possible duplicates,
+// The admin Founding members page (new look v255): lists accounts, flags possible duplicates,
 // and removes an account or only its founding status. Mounts the real page
 // with the api calls answered by stubs.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
@@ -39,7 +39,7 @@ vi.mock("../lib/api", async (importOriginal) => {
   };
 });
 
-import AdminFoundingMembers from "../pages/AdminFoundingMembers";
+import { Accounts as AdminFoundingMembers, accountsCsv, accountsCsvName } from "../next/pages/AdminPeople";
 
 const base = {
   display_name: null, job_title: null, created_at: "2026-09-01T00:00:00Z", founding_member: true,
@@ -105,6 +105,14 @@ describe("Founding members admin page", () => {
     expect(calls.list).toHaveBeenCalledWith("founding");
   });
 
+  it("labels each row's buttons with the account, so a screen reader knows which one", () => {
+    const labels = Array.from(host.querySelectorAll("button[aria-label]")).map((b) => b.getAttribute("aria-label"));
+    expect(labels).toContain("Delete account: karissa+test@gmail.com");
+    expect(labels).toContain("Remove founding status: karissa@gmail.com");
+    const view = Array.from(host.querySelectorAll("a")).find((a) => a.getAttribute("aria-label") === "View projects: karissa@gmail.com");
+    expect(view?.getAttribute("href")).toBe("/next/admin/support/u-real");
+  });
+
   it("offers no remove buttons on your own row", () => {
     // two other accounts, each with a Delete button; none for the admin's own row
     expect(buttons("Delete account").length).toBe(2);
@@ -127,6 +135,7 @@ describe("Founding members admin page", () => {
     expect(confirm.disabled).toBe(true);
 
     const input = dialog.querySelector("input") as HTMLInputElement;
+    expect(document.activeElement).toBe(input); // the cursor is ready in the confirm box
     await type(input, "karissa@gmail.com");
     expect(confirm.disabled).toBe(true); // a different account's email is not enough
 
@@ -182,5 +191,44 @@ describe("Founding members admin page", () => {
     await act(async () => { confirm.click(); });
     await act(async () => {});
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Not authorized");
+  });
+
+  it("Download list (CSV) saves the accounts shown, with names and emails", async () => {
+    const saved: { name: string; text: string }[] = [];
+    const origCreate = URL.createObjectURL;
+    let lastBlob: Blob | null = null;
+    URL.createObjectURL = ((b: Blob) => { lastBlob = b; return "blob:x"; }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, text: "" });
+    });
+    await act(async () => { buttons("Download list (CSV)")[0].click(); });
+    click.mockRestore();
+    URL.createObjectURL = origCreate;
+    expect(saved).toHaveLength(1);
+    expect(saved[0].name).toMatch(/^tasketra-founding-members-\d{4}-\d{2}-\d{2}\.csv$/);
+    const text = await lastBlob!.text();
+    expect(text).toContain("Name,Email,Founding member,Email confirmed,Plan,Projects,Joined");
+    expect(text).toContain("Karissa,karissa@gmail.com,Yes");
+    expect(text).toContain("karissa+test@gmail.com");
+  });
+});
+
+describe("accounts CSV", () => {
+  const acct = { id: "a", email: "x@example.com", display_name: "Ann", job_title: null, created_at: "2026-09-01T10:00:00Z",
+    founding_member: false, project_count: 2, subscription_status: "active", is_you: false, possible_duplicates: [], email_verified: false };
+  it("writes one row per account with plain Yes/No and the plan", () => {
+    const csv = accountsCsv([acct]);
+    expect(csv.split("\r\n")[1]).toBe("Ann,x@example.com,No,No,Pro (active),2,2026-09-01");
+  });
+  it("guards against spreadsheet formulas and quotes commas", () => {
+    const csv = accountsCsv([{ ...acct, display_name: "=HYPERLINK(1)", email: "a,b@example.com" }]);
+    expect(csv).toContain("'=HYPERLINK(1)");
+    expect(csv).toContain('"a,b@example.com"');
+  });
+  it("names the file for what is shown", () => {
+    const d = new Date("2026-12-10T12:00:00Z");
+    expect(accountsCsvName(false, d)).toBe("tasketra-founding-members-2026-12-10.csv");
+    expect(accountsCsvName(true, d)).toBe("tasketra-all-accounts-2026-12-10.csv");
   });
 });

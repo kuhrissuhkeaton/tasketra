@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The admin Founder Hub page (v152): renders all five panels from a fixture
+// The admin Founder Hub page (v152; new look v255): renders all five panels from a fixture
 // response — milestone ladder, revenue, users & activation, feature usage,
 // friction — including the honesty notes (churn not measurable, verified
 // backfill, check-in ownership attribution, unlogged sections).
@@ -29,7 +29,7 @@ vi.mock("../lib/api", async (importOriginal) => {
   };
 });
 
-import AdminFounderHub from "../pages/AdminFounderHub";
+import { FounderHub as AdminFounderHub } from "../next/pages/Admin";
 
 const FIXTURE = {
   milestones: {
@@ -178,14 +178,14 @@ describe("Founder Hub admin page", () => {
     expect(text).toContain("Cancellations (30 days)");
     expect(text).toContain("Pulse emails sent (30 days)");
     expect(text).toContain("replies go to your inbox and aren't tracked here");
-    expect(host.querySelector('a[href="/admin/feedback"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/next/admin/feedback"]')).not.toBeNull();
     const hrefs = Array.from(host.querySelectorAll("a")).map((a) => a.getAttribute("href"));
     expect(hrefs).toContain("https://sentry.io");
     expect(hrefs).toContain("https://plausible.io");
     expect(hrefs).toContain("https://dashboard.stripe.com");
   });
 
-  it("shows the server error when the hub fails to load", async () => {
+  it("says kindly when the hub fails to load, with no error code, and can try again", async () => {
     calls.hub.mockRejectedValue(new Error("Not authorized"));
     await act(async () => { root.unmount(); });
     root = createRoot(host);
@@ -193,6 +193,24 @@ describe("Founder Hub admin page", () => {
       root.render(<MemoryRouter><AdminFounderHub /></MemoryRouter>);
     });
     await act(async () => {});
-    expect(host.textContent).toContain("Not authorized");
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("We could not load the founder console");
+    expect(host.textContent).not.toContain("Not authorized");
+    calls.hub.mockResolvedValue(FIXTURE);
+    const retry = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Try again")!;
+    await act(async () => { retry.click(); });
+    await act(async () => {});
+    expect(host.textContent).toContain("Milestones");
+  });
+
+  it("uses the new look: page heading, cards with headings, large stat values", () => {
+    expect(host.querySelector("h1.nx-h1")?.textContent).toBe("Founder console");
+    const heads = Array.from(host.querySelectorAll("section.nx-card h2")).map((h) => h.textContent);
+    expect(heads).toEqual(["Milestones", "Revenue", "Users and activation", "Feature usage (last 30 days)", "Friction"]);
+    for (const s of Array.from(host.querySelectorAll("section.nx-card"))) {
+      expect(s.getAttribute("aria-labelledby")).toBe(s.querySelector("h2")!.id);
+    }
+    expect(host.querySelectorAll(".nx-stat-value").length).toBeGreaterThan(10);
+    expect(host.querySelector(".project-shell, .admin-main")).toBeNull();
   });
 });

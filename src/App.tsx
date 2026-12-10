@@ -32,13 +32,7 @@ const StakeholderPrint = docPage(() => import("./pages/StakeholderPrint"));
 const RiskPrint = docPage(() => import("./pages/RiskPrint"));
 const SnapshotPrint = docPage(() => import("./pages/SnapshotPrint"));
 const InvitePublic = lazyPage(() => import("./next/pages/Invite"));
-const AdminWaitlist = lazyPage(() => import("./pages/AdminWaitlist"));
-const AdminFeedback = lazyPage(() => import("./pages/AdminFeedback"));
-const AdminFoundingMembers = lazyPage(() => import("./pages/AdminFoundingMembers"));
 const AdminBroadcast = lazyPage(() => import("./pages/AdminBroadcast"));
-const AdminFounderHub = lazyPage(() => import("./pages/AdminFounderHub"));
-const AdminUserProjects = lazyPage(() => import("./pages/AdminProjectView").then((m) => ({ default: m?.AdminUserProjects })));
-const AdminProjectView = lazyPage(() => import("./pages/AdminProjectView").then((m) => ({ default: m?.AdminProjectView })));
 const LegalHub = docPage(() => import("./pages/legal/LegalHub"));
 const Terms = docPage(() => import("./pages/legal/Terms"));
 const Privacy = docPage(() => import("./pages/legal/Privacy"));
@@ -91,6 +85,13 @@ export function ToNextGuides() {
 function ToNextBilling({ path = "" }: { path?: string }) {
   const { search } = useLocation();
   return <Navigate to={`/next/billing${path}${search}`} replace />;
+}
+
+/** v255: the admin pages (all but email broadcast) moved to the new look. Old
+ *  addresses (bookmarks, the accounts page, inbox links) forward there. */
+export function ToNextAdmin() {
+  const { pathname } = useLocation();
+  return <Navigate to={`${NEXT_BASE}${pathname}`} replace />;
 }
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -149,13 +150,13 @@ export default function App() {
             <Route path="/app/people" element={<ToNext to="/people" />} />
             <Route path="/app/founding" element={<ToNext to="/settings#nx-set-founding" />} />
             <Route path="/app/activity" element={<ToNext to="/me" />} />
-            <Route path="/admin/waitlist" element={<AdminProtected><AdminWaitlist /></AdminProtected>} />
-            <Route path="/admin/feedback" element={<AdminProtected><AdminFeedback /></AdminProtected>} />
-            <Route path="/admin/founding-members" element={<AdminProtected><AdminFoundingMembers /></AdminProtected>} />
-            <Route path="/admin/founder-hub" element={<AdminProtected><AdminFounderHub /></AdminProtected>} />
+            <Route path="/admin/waitlist" element={<ToNextAdmin />} />
+            <Route path="/admin/feedback" element={<ToNextAdmin />} />
+            <Route path="/admin/founding-members" element={<ToNextAdmin />} />
+            <Route path="/admin/founder-hub" element={<ToNextAdmin />} />
             <Route path="/admin/email-founding-members" element={<AdminProtected><AdminBroadcast /></AdminProtected>} />
-            <Route path="/admin/support/:userId" element={<AdminProtected><AdminUserProjects /></AdminProtected>} />
-            <Route path="/admin/support/project/:projectId" element={<AdminProtected><AdminProjectView /></AdminProtected>} />
+            <Route path="/admin/support/:userId" element={<ToNextAdmin />} />
+            <Route path="/admin/support/project/:projectId" element={<ToNextAdmin />} />
             <Route path="/app/projects/:id" element={<ProjectRoute />} />
             <Route path="/app/projects/:id/print/risks" element={<Protected><RiskPrint /></Protected>} />
             <Route path="/app/projects/:id/print/snapshot" element={<Protected><SnapshotPrint /></Protected>} />

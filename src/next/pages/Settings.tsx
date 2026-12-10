@@ -50,6 +50,7 @@ export default function Settings() {
         <AiCard />
         <WebhookCard />
         <MoreCard />
+        <AdminCard />
         <DeleteCard />
       </div>
     </>
@@ -338,6 +339,26 @@ function SignOutCard() {
           <button type="button" className="nx-btn nx-btn-outline" onClick={() => setConfirm(false)}>Cancel</button>
         </div>
       )}
+    </section>
+  );
+}
+
+/** v255: only the admin sees this card. The server still checks every admin
+ *  page on its own, so hiding it is tidiness, not the lock. */
+export function AdminCard() {
+  const { user } = useAuth();
+  if (!user?.isAdmin) return null;
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-set-admin">
+      <h2 className="nx-settings-title" id="nx-set-admin">Admin</h2>
+      <p className="nx-muted">Only you can see this. It's where you run Tasketra itself.</p>
+      <ul className="nx-settings-links">
+        <li><span>Founder console</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/founder-hub`}>Open founder console</Link></li>
+        <li><span>Accounts and founding members</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/founding-members`}>Open accounts</Link></li>
+        <li><span>Feedback inbox</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/feedback`}>Open feedback</Link></li>
+        <li><span>Waitlist</span><Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/admin/waitlist`}>Open waitlist</Link></li>
+        <li><span>Email founding members</span><Link className="nx-btn nx-btn-outline" to="/admin/email-founding-members">Open email</Link></li>
+      </ul>
     </section>
   );
 }

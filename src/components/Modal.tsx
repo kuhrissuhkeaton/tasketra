@@ -10,10 +10,14 @@ export function Modal({
   title,
   onClose,
   children,
+  look = "classic",
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  /** v255: "next" dresses the same dialog in the new look. Behaviour
+   *  (focus trap, Escape, focus return) is identical either way. */
+  look?: "classic" | "next";
 }) {
   const titleId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -77,18 +81,18 @@ export function Modal({
   }, []);
 
   return (
-    <div className="confirm-overlay modal-overlay" onClick={() => closeRef.current()}>
+    <div className={look === "next" ? "nx-dialog-backdrop" : "confirm-overlay modal-overlay"} onClick={() => closeRef.current()}>
       <div
         ref={cardRef}
-        className="confirm-card modal-card"
+        className={look === "next" ? "nx-dialog nx-card nx-card-pad nx-modal" : "confirm-card modal-card"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">
-          <h2 id={titleId}>{title}</h2>
-          <button type="button" className="modal-close" aria-label="Close" onClick={() => closeRef.current()}>×</button>
+        <div className={look === "next" ? "nx-modal-head" : "modal-head"}>
+          <h2 id={titleId} className={look === "next" ? "nx-settings-title" : undefined}>{title}</h2>
+          <button type="button" className={look === "next" ? "nx-modal-close" : "modal-close"} aria-label="Close" onClick={() => closeRef.current()}>×</button>
         </div>
         {children}
       </div>

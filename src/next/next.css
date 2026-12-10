@@ -1413,3 +1413,48 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
   .nx-doc { background: var(--nx-card); padding: 0; min-height: 0; }
   .nx-doc .public-roadmap, .nx-doc .public-decision { border: 0; margin: 0; padding: 0; max-width: none; }
 }
+
+/* v255: admin pages in the new look (Founder console, support view) */
+.nx-admin-stack { display: grid; gap: 16px; max-width: 900px; }
+.nx-admin-card p { margin: 10px 0 0; }
+.nx-admin-sub { font-size: 15px; font-weight: 700; margin: 18px 0 6px; }
+.nx-admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 12px 0 4px; }
+.nx-admin-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.nx-admin-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--nx-line); }
+.nx-admin-list li:first-child { border-top: 0; }
+.nx-admin-items { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.nx-admin-projects { list-style: none; margin: 0; padding: 0; max-width: 900px; }
+.nx-admin-projects .nx-row:first-child { border-top: 0; }
+.nx-admin-projects .nx-row-title { font-weight: 700; }
+.nx-admin-projects .nx-row-title:focus-visible { outline: 3px solid var(--nx-olive); outline-offset: 2px; }
+.nx-admin-banner { max-width: 900px; margin: 0 0 16px; padding: 12px 16px; border-radius: 12px; border: 1.5px solid var(--nx-amber); background: var(--nx-card); font-weight: 600; }
+.nx-admin-tools { max-width: 900px; margin-bottom: 16px; display: grid; gap: 10px; }
+.nx-admin-tools p { margin: 0; }
+.nx-admin-tool-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.nx-admin-notice, .nx-admin-summary { max-width: 900px; margin: 0 0 12px; }
+.nx-admin-rows { list-style: none; margin: 0; padding: 0; max-width: 900px; }
+.nx-admin-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-top: 1px solid var(--nx-line); }
+.nx-admin-row:first-child { border-top: 0; }
+.nx-admin-row .nx-row-main { flex: 1 1 320px; min-width: 0; }
+.nx-admin-row .nx-row-title { font-weight: 700; margin: 0; }
+.nx-admin-email { overflow-wrap: anywhere; }
+.nx-admin-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0; }
+.nx-admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-admin-actions .nx-btn-sm { min-height: 44px; }
+.nx-admin-danger { color: var(--nx-red); border-color: var(--nx-red); }
+.nx-admin-fb { display: grid; gap: 8px; }
+.nx-admin-fb p { margin: 0; }
+.nx-admin-fb-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.nx-admin-fb-msg { white-space: pre-wrap; flex: 1; overflow-wrap: anywhere; }
+.nx-admin-fb-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 4px; }
+.nx-admin-fb-tools .nx-field { margin: 0; }
+.nx-admin-fb-status { flex: 0 0 170px; }
+.nx-admin-fb-note { flex: 1 1 220px; }
+.nx-admin-fb-notify { min-height: 44px; display: flex; align-items: center; }
+.nx-admin-blockers { margin: 0; padding-left: 20px; }
+.nx-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.nx-modal-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 999px; background: transparent; color: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+.nx-modal-close:hover { background: var(--nx-track); }
+.nx-modal-close:focus-visible { outline: 3px solid var(--nx-olive); outline-offset: 2px; }
+.nx-modal p { margin: 0; }
+.nx-admin-row .nx-row-sub { white-space: normal; overflow: visible; text-overflow: clip; }
