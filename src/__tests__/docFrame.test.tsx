@@ -33,6 +33,10 @@ describe("document frame (v253)", () => {
     for (const page of ["DecisionPublic", "RoadmapPublic", "SharePublic", "RaciPrint", "StakeholderPrint", "RiskPrint", "SnapshotPrint"]) {
       expect(app, page).toContain(`const ${page} = docPage(() => import("./pages/${page}"));`);
     }
+    // v254: the legal pages ride along, with their dark top bar kept dark.
+    for (const page of ["LegalHub", "Terms", "Privacy", "AcceptableUse", "Cookies"]) {
+      expect(app, page).toContain(`const ${page} = docPage(() => import("./pages/legal/${page}"));`);
+    }
   });
 
   it("the document styles read the new design's colours and keep print plain", async () => {

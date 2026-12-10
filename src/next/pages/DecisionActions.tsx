@@ -215,6 +215,7 @@ export function WaitingDecision({ d, tag, readOnly, open, onToggle, onChanged }:
             )}
             {error && <p className="nx-error" role="alert" style={{ margin: 0 }}>{error}</p>}
             <CopyLink url={decisionLink(d.public_token)} id={`nx-dec-link-${d.id}`} />
+            {!readOnly && <DecisionManage d={d} canEdit onChanged={onChanged} />}
           </div>
         )}
       </div>
@@ -222,5 +223,116 @@ export function WaitingDecision({ d, tag, readOnly, open, onToggle, onChanged }:
         {open ? "Close" : "Open"}
       </button>
     </li>
+  );
+}
+
+/** Managing a decision once it is asked (v254): fix its wording, switch
+ *  off its public link, or delete it. Same server calls as the classic
+ *  Decisions tab. A settled decision can no longer be edited, but its
+ *  link can still be switched off and the decision deleted. */
+export function DecisionManage({ d, canEdit, onChanged }: { d: Decision; canEdit: boolean; onChanged: () => Promise<void> }) {
+  const toast = useToast();
+  const [mode, setMode] = useState<null | "edit" | "stop">(null);
+  const [title, setTitle] = useState(d.title);
+  const [context, setContext] = useState(d.context ?? "");
+  const [choices, setChoices] = useState(d.options.join(", "));
+  const [deadline, setDeadline] = useState(d.deadline ? d.deadline.slice(0, 10) : "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fid = (part: string) => `nx-dec-${part}-${d.id}`;
+
+  function openEdit() {
+    setTitle(d.title); setContext(d.context ?? ""); setChoices(d.options.join(", "));
+    setDeadline(d.deadline ? d.deadline.slice(0, 10) : "");
+    setError(null); setMode(mode === "edit" ? null : "edit");
+  }
+
+  async function run(work: () => Promise<void>, fallback: string) {
+    setBusy(true);
+    setError(null);
+    try { await work(); } catch (err) { setError(kindMessage(err, fallback)); } finally { setBusy(false); }
+  }
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    const opts = splitChoices(choices);
+    if (!title.trim()) { setError("Write what needs deciding."); document.getElementById(fid("title"))?.focus(); return; }
+    if (opts.length < 2) { setError("Add at least two choices, separated by commas."); document.getElementById(fid("options"))?.focus(); return; }
+    void run(async () => {
+      await api.updateDecision(d.id, { title: title.trim(), context: context.trim() || null, options: opts, deadline: deadline || null });
+      setMode(null);
+      toast.show({ title: "Decision updated", detail: "The link stays the same." });
+      await onChanged();
+    }, "That did not save. Nothing was lost. Try again in a moment.");
+  }
+
+  const stopSharing = () => run(async () => {
+    await api.rotateDecisionShareLink(d.id);
+    setMode(null);
+    toast.show({
+      title: "Old link switched off",
+      detail: canEdit ? "Anyone with it can no longer open it. Copy the new link below to share again." : "Anyone with it can no longer open it.",
+    });
+    await onChanged();
+  }, "We could not switch the link off. It still works. Try again in a moment.");
+
+  const remove = () => run(async () => {
+    await api.deleteDecision(d.id);
+    toast.show({
+      title: "Decision deleted",
+      detail: `${d.title}. Its link no longer works.`,
+      undo: async () => { try { await api.restoreDecision(d.id); } finally { await onChanged(); } },
+    });
+    await onChanged();
+  }, "We could not delete the decision. Nothing changed. Try again in a moment.");
+
+  return (
+    <div className="nx-dec-manage">
+      <div className="nx-dec-manage-btns">
+        {canEdit && (
+          <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" aria-expanded={mode === "edit"} aria-controls={fid("edit")} disabled={busy}
+            aria-label={`Edit: ${d.title}`} onClick={openEdit}>Edit</button>
+        )}
+        <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" aria-expanded={mode === "stop"} disabled={busy}
+          aria-label={`Stop sharing the link: ${d.title}`} onClick={() => { setError(null); setMode(mode === "stop" ? null : "stop"); }}>Stop sharing</button>
+        <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" disabled={busy}
+          aria-label={`Delete: ${d.title}`} onClick={() => void remove()}>Delete</button>
+      </div>
+      {mode === "stop" && (
+        <div className="nx-dec-stop" role="group" aria-label="Stop sharing the link">
+          <p>The link stops working at once, for anyone who has it.{canEdit ? " You get a new link to send instead." : ""}</p>
+          <div className="nx-dec-manage-btns">
+            <button type="button" className="nx-btn nx-btn-danger nx-btn-sm" disabled={busy} onClick={() => void stopSharing()}>Switch the link off</button>
+            <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" onClick={() => setMode(null)}>Keep sharing</button>
+          </div>
+        </div>
+      )}
+      {mode === "edit" && (
+        <form id={fid("edit")} className="nx-dec-form" noValidate onSubmit={save} aria-label={`Edit: ${d.title}`}>
+          <label className="nx-field">
+            <span className="nx-field-label">What needs deciding?</span>
+            <input id={fid("title")} className="nx-input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label className="nx-field">
+            <span className="nx-field-label">Background (optional)</span>
+            <textarea className="nx-input" rows={3} maxLength={2000} value={context} onChange={(e) => setContext(e.target.value)} />
+          </label>
+          <label className="nx-field">
+            <span className="nx-field-label">Choices</span>
+            <input id={fid("options")} className="nx-input" value={choices} maxLength={500} aria-describedby={fid("options-hint")} onChange={(e) => setChoices(e.target.value)} />
+            <span className="nx-hint" id={fid("options-hint")}>Separate them with commas. At least two.</span>
+          </label>
+          <label className="nx-field">
+            <span className="nx-field-label">Needed by (optional)</span>
+            <input className="nx-input" type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+          </label>
+          <div className="nx-dec-manage-btns">
+            <button type="submit" className="nx-btn nx-btn-primary nx-btn-sm" disabled={busy}>Save changes</button>
+            <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" onClick={() => setMode(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {error && <p className="nx-error" role="alert" style={{ margin: 0 }}>{error}</p>}
+    </div>
   );
 }

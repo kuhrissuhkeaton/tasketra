@@ -39,11 +39,11 @@ const AdminBroadcast = lazyPage(() => import("./pages/AdminBroadcast"));
 const AdminFounderHub = lazyPage(() => import("./pages/AdminFounderHub"));
 const AdminUserProjects = lazyPage(() => import("./pages/AdminProjectView").then((m) => ({ default: m?.AdminUserProjects })));
 const AdminProjectView = lazyPage(() => import("./pages/AdminProjectView").then((m) => ({ default: m?.AdminProjectView })));
-const LegalHub = lazyPage(() => import("./pages/legal/LegalHub"));
-const Terms = lazyPage(() => import("./pages/legal/Terms"));
-const Privacy = lazyPage(() => import("./pages/legal/Privacy"));
-const AcceptableUse = lazyPage(() => import("./pages/legal/AcceptableUse"));
-const Cookies = lazyPage(() => import("./pages/legal/Cookies"));
+const LegalHub = docPage(() => import("./pages/legal/LegalHub"));
+const Terms = docPage(() => import("./pages/legal/Terms"));
+const Privacy = docPage(() => import("./pages/legal/Privacy"));
+const AcceptableUse = docPage(() => import("./pages/legal/AcceptableUse"));
+const Cookies = docPage(() => import("./pages/legal/Cookies"));
 const NotFound = lazyPage(() => import("./pages/NotFound"));
 // The new app built from the approved mockups, beside the current one until switch-over.
 const NextApp = lazyPage(() => import("./next/NextApp"));

@@ -278,7 +278,8 @@ describe("decided items on the Decisions tab (Meetings, R30)", () => {
     await click(button("Decisions (1)"));
     const decided = container.querySelector(".nx-decided")!;
     expect(decided.querySelector("h3")?.textContent).toBe("Decided (2)");
-    const rows = [...decided.querySelectorAll(".nx-row")].map((r) => r.textContent);
+    // v254: each row also carries Stop sharing and Delete; read its words only.
+    const rows = [...decided.querySelectorAll(".nx-row")].map((r) => [...r.querySelectorAll(".nx-row-main > p")].map((p) => p.textContent).join(""));
     expect(rows[0]).toBe("Steering committee will meet on ThursdaysDecided at Steering committee, Dec 8");
     expect(rows[1]).toBe("Approve acquisition strategy: ApproveDecided by Dana Reyes");
     expect(decided.querySelector("a")?.getAttribute("href")).toBe("/next/projects/p1/meetings/m1");

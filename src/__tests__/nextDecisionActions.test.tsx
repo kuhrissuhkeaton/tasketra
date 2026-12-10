@@ -16,6 +16,7 @@ vi.mock("../lib/auth-context", () => ({
 const mocks = {
   getProject: vi.fn(), listRisks: vi.fn(), listIssues: vi.fn(), listAssumptions: vi.fn(), listDecisions: vi.fn(), getProjectPeople: vi.fn(),
   listDependencies: vi.fn(), listStakeholders: vi.fn(), createDecision: vi.fn(), confirmDecision: vi.fn(), reopenDecision: vi.fn(),
+  updateDecision: vi.fn(), rotateDecisionShareLink: vi.fn(), deleteDecision: vi.fn(), restoreDecision: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -52,6 +53,10 @@ beforeEach(() => {
   mocks.createDecision.mockResolvedValue({ decision: decision({ id: "d2", title: "Pick a launch date", public_token: "newtok" }), shareUrl: "/d/newtok" });
   mocks.confirmDecision.mockResolvedValue({ ok: true });
   mocks.reopenDecision.mockResolvedValue({ ok: true });
+  mocks.updateDecision.mockResolvedValue({ ok: true });
+  mocks.rotateDecisionShareLink.mockResolvedValue({ ok: true, public_token: "fresh", shareUrl: "/d/fresh" });
+  mocks.deleteDecision.mockResolvedValue({ ok: true });
+  mocks.restoreDecision.mockResolvedValue({ ok: true });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
@@ -177,5 +182,76 @@ describe("Confirming a decision", () => {
     expect(text()).toContain("Dana Ruiz chose Approve");
     expect(button("Confirm Dana Ruiz's answer: Approve")).toBeUndefined();
     expect(button("Record decision")).toBeUndefined();
+  });
+});
+
+describe("Managing a decision (v254)", () => {
+  it("edits the wording, choices and date in place, and the link stays the same", async () => {
+    await render();
+    await click(button("Open: Approve the shortlist"));
+    await click(button("Edit: Approve the shortlist"));
+    const title = container.querySelector<HTMLInputElement>("#nx-dec-title-d1")!;
+    expect(title.value).toBe("Approve the shortlist");
+    await type(title, "  ");
+    await click(button("Save changes"));
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe("Write what needs deciding.");
+    expect(mocks.updateDecision).not.toHaveBeenCalled();
+    await type(title, "Approve the final shortlist");
+    await type(container.querySelector<HTMLInputElement>("#nx-dec-options-d1")!, "Approve, Reject, Ask for more");
+    await click(button("Save changes"));
+    expect(mocks.updateDecision).toHaveBeenCalledWith("d1", { title: "Approve the final shortlist", context: "Three vendors made it through.", options: ["Approve", "Reject", "Ask for more"], deadline: null });
+    expect(text()).toContain("Decision updated");
+    expect(text()).toContain("The link stays the same.");
+  });
+
+  it("stops sharing only after saying what happens, and Keep sharing changes nothing", async () => {
+    await render();
+    await click(button("Open: Approve the shortlist"));
+    await click(button("Stop sharing the link: Approve the shortlist"));
+    expect(text()).toContain("The link stops working at once, for anyone who has it.");
+    await click(button("Keep sharing"));
+    expect(mocks.rotateDecisionShareLink).not.toHaveBeenCalled();
+    await click(button("Stop sharing the link: Approve the shortlist"));
+    await click(button("Switch the link off"));
+    expect(mocks.rotateDecisionShareLink).toHaveBeenCalledWith("d1");
+    expect(text()).toContain("Old link switched off");
+  });
+
+  it("says plainly when the link could not be switched off", async () => {
+    mocks.rotateDecisionShareLink.mockRejectedValue(new Error("boom"));
+    await render();
+    await click(button("Open: Approve the shortlist"));
+    await click(button("Stop sharing the link: Approve the shortlist"));
+    await click(button("Switch the link off"));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(text()).not.toContain("Old link switched off");
+  });
+
+  it("deletes a decision with Undo", async () => {
+    await render();
+    await click(button("Open: Approve the shortlist"));
+    mocks.listDecisions.mockResolvedValue({ decisions: [] });
+    await click(button("Delete: Approve the shortlist"));
+    expect(mocks.deleteDecision).toHaveBeenCalledWith("d1");
+    expect(text()).toContain("Decision deleted");
+    await click(button("Undo"));
+    expect(mocks.restoreDecision).toHaveBeenCalledWith("d1");
+  });
+
+  it("a settled decision can stop sharing and be deleted, but not edited", async () => {
+    mocks.listDecisions.mockResolvedValue({ decisions: [{ ...WAITING, status: "resolved", chosen_option: "Approve", responder_name: "Dana Ruiz", outcome_confirmed_at: "2026-12-04T00:00:00Z" }] });
+    await render();
+    expect(button("Edit: Approve the shortlist")).toBeUndefined();
+    expect(button("Stop sharing the link: Approve the shortlist")).toBeDefined();
+    expect(button("Delete: Approve the shortlist")).toBeDefined();
+  });
+
+  it("is not offered while paused", async () => {
+    currentUser = { ...currentUser, plan: "paused" };
+    await render();
+    await click(button("Open: Approve the shortlist"));
+    expect(button("Edit: Approve the shortlist")).toBeUndefined();
+    expect(button("Stop sharing the link: Approve the shortlist")).toBeUndefined();
+    expect(button("Delete: Approve the shortlist")).toBeUndefined();
   });
 });

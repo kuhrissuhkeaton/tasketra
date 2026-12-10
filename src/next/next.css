@@ -1326,6 +1326,12 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-dec-ask { margin: 14px 16px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .nx-dec-form { width: 100%; display: flex; flex-direction: column; gap: 12px; }
 .nx-dec-form .nx-field { margin: 0; }
+/* v254: edit, stop sharing and delete on a decision. */
+.nx-dec-manage { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.nx-dec-manage-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.nx-dec-manage .nx-btn-sm { min-height: 44px; }
+.nx-dec-stop { border: 1px solid var(--nx-red-line); background: var(--nx-red-soft); border-radius: var(--nx-radius-sm); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.nx-dec-stop p { margin: 0; color: var(--nx-ink); }
 .nx-dec-who { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
 .nx-dec-asked { width: 100%; padding: 12px 14px; border: 1px solid var(--nx-line); border-radius: 10px; }
 .nx-dec-asked p { margin: 0 0 8px; }
@@ -1394,6 +1400,11 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-doc .btn:hover, .nx-doc .btn:active { transform: none; box-shadow: none; }
 .nx-doc .btn-primary, .nx-doc .btn-primary:hover { background: var(--nx-ink); color: var(--nx-on-ink); }
 .nx-doc .btn-ghost, .nx-doc .btn-ghost:hover { background: var(--nx-card); color: var(--nx-ink); border-color: var(--nx-ink); }
+/* The legal pages run edge to edge under their own dark top bar, which
+   stays the brand's dark green in both themes. */
+.nx-doc:has(> .legal-page) { padding: 0; }
+.nx-doc .legal-page .topbar { background: #1B2415; }
+.nx-doc .legal-page .topbar .btn-ghost, .nx-doc .legal-page .topbar .btn-ghost:hover { background: transparent; color: var(--ivory); border-color: var(--nx-lime); }
 @media (max-width: 600px) {
   .nx-doc { padding: 1px 8px; }
   .nx-doc .public-roadmap, .nx-doc .public-decision { margin: 16px auto; padding: 20px 16px; }

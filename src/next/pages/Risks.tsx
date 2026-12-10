@@ -9,7 +9,7 @@ import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { decisionWords, meetingLabel } from "../meetings";
-import { AskDecision, WaitingDecision } from "./DecisionActions";
+import { AskDecision, DecisionManage, WaitingDecision } from "./DecisionActions";
 import {
   ASSUMPTION_STATUS_LABEL, ISSUE_STATUS_LABEL, LEVELS, LEVEL_LABEL, RISK_STATUS_LABEL, SEVERITY_LABEL,
   DEP_DIRECTION_LABEL, DEP_STATUS_LABEL, activeAssumptions, activeDependencies, activeIssues, activeRisks, dependencyLate,
@@ -405,6 +405,7 @@ function DecisionList({ decisions, decided, projectId, readOnly, openId, setOpen
                       <>Decided{d.responder_name ? ` by ${d.responder_name}` : ""}</>
                     )}
                   </p>
+                  {!readOnly && <DecisionManage d={d} canEdit={false} onChanged={onChanged} />}
                 </div>
               </li>
             ))}
