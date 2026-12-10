@@ -34,6 +34,7 @@ import Guide from "./pages/Guide";
 import OlderRecords from "./pages/OlderRecords";
 import DecisionRecord from "./pages/DecisionRecord";
 import Billing from "./pages/Billing";
+import Checkout from "./pages/Checkout";
 import { ProjectPicker } from "./ProjectPicker";
 import { ToastProvider } from "./Toast";
 import { useRootAttrs } from "./appearance";
@@ -90,6 +91,7 @@ function Pages() {
         <Route path="people" element={<People />} />
         <Route path="settings" element={<Settings />} />
         <Route path="billing" element={<Billing />} />
+        <Route path="billing/checkout" element={<Checkout />} />
         <Route path="help" element={<Help />} />
         <Route path="help/guides/:slug" element={<Guide />} />
         <Route path="me" element={<Me />} />

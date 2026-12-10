@@ -72,8 +72,9 @@ describe("newProjectHref", () => {
     expect(newProjectHref("p1", "tasks", "t9")).toBe("/next/projects/p1/tasks/t9");
     expect(newProjectHref("p1", "tasks")).toBe("/next/projects/p1/tasks");
   });
-  it("leaves classic-only areas where they are", () => {
-    for (const area of ["team"]) expect(newProjectHref("p1", area)).toBeNull();
+  it("v251: every classic project area now has a new home, the old settings tab included", () => {
+    expect(newProjectHref("p1", "team")).toBe("/next/projects/p1/team");
+    expect(newProjectHref("p1", "not-an-area")).toBeNull();
     expect(newProjectHref("", "home")).toBeNull();
   });
 });
@@ -91,6 +92,8 @@ describe("classic addresses", () => {
     expect(where()).toBe("/next/projects/p1/risks?show=decisions|moved");
     await renderAt("/app/projects/p1?tab=home", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
     expect(where()).toBe("/next/projects/p1|moved");
+    await renderAt("/app/projects/p1?tab=team", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
+    expect(where()).toBe("/next/projects/p1/team|moved");
   });
 });
 

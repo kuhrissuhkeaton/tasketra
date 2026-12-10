@@ -1347,3 +1347,7 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-dot-on_track { background: var(--nx-olive); }
 .nx-dot-at_risk { background: var(--nx-amber); }
 .nx-dot-off_track { background: var(--nx-red); }
+
+/* v252: checkout. Room for Stripe's form so the page does not jump while it loads. */
+.nx-checkout-frame { min-height: 380px; margin-top: 8px; }
+.nx-checkout-frame:empty { min-height: 0; margin: 0; }

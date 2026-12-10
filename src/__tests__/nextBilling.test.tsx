@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // The new app (src/next): Billing. It reads /api/billing-status and opens
-// the Stripe portal exactly as the classic page did; paying still happens on
-// the existing checkout page, and /app/billing forwards here.
+// the Stripe portal exactly as the classic page did; paying happens on the
+// checkout page in the new design (v252), and /app/billing forwards here.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -101,14 +101,14 @@ describe("Billing page", () => {
     expect(went).toEqual([]);
   });
 
-  it("offers the trial to someone with no plan, through the existing checkout page", async () => {
+  it("offers the trial to someone with no plan, through the checkout page", async () => {
     currentUser = { ...currentUser, plan: "free" };
     mocks.billingStatus.mockResolvedValue(status({ plan: "free", canStartTrial: true, hasBillingAccount: false }));
     await render("/next/billing?verified=1");
     expect(text()).toContain("Your email is confirmed. Next, start your 14-day free trial below.");
     const links = [...container.querySelectorAll(".nx-bill-start a")].map((a) => [a.textContent, a.getAttribute("href")]);
     expect(links).toEqual([["Start free trial, $29 a month", checkoutHref("month")], ["Start free trial, $290 a year", checkoutHref("year")]]);
-    expect(checkoutHref("year")).toBe("/app/billing/checkout?interval=year");
+    expect(checkoutHref("year")).toBe("/next/billing/checkout?interval=year");
     expect(button("Manage billing")).toBeUndefined();
   });
 
@@ -177,7 +177,10 @@ describe("the old /app/billing address", () => {
     const { readFileSync } = await import("node:fs");
     const app: string = readFileSync("src/App.tsx", "utf8");
     expect(app).toContain('<Route path="/app/billing" element={<ToNextBilling />} />');
-    expect(app).toContain("<Navigate to={`/next/billing${search}`} replace />");
+    expect(app).toContain("<Navigate to={`/next/billing${path}${search}`} replace />");
+    // v252: the old checkout address forwards to the new checkout, keeping ?interval=…
+    expect(app).toContain('<Route path="/app/billing/checkout" element={<ToNextBilling path="/checkout" />} />');
+    expect(app).not.toContain('import("./pages/Checkout")');
     // The servers that Stripe calls are unchanged: they still return to /app/billing.
     expect(readFileSync("netlify/functions/create-checkout-session.mts", "utf8")).toContain("/app/billing?billing=success");
     expect(readFileSync("netlify/functions/create-portal-session.mts", "utf8")).toContain("/app/billing`");

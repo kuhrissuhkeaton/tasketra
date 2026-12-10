@@ -25,7 +25,6 @@ const RaciPrint = lazyPage(() => import("./pages/RaciPrint"));
 const StakeholderPrint = lazyPage(() => import("./pages/StakeholderPrint"));
 const RiskPrint = lazyPage(() => import("./pages/RiskPrint"));
 const SnapshotPrint = lazyPage(() => import("./pages/SnapshotPrint"));
-const Checkout = lazyPage(() => import("./pages/Checkout"));
 const InvitePublic = lazyPage(() => import("./next/pages/Invite"));
 const AdminWaitlist = lazyPage(() => import("./pages/AdminWaitlist"));
 const AdminFeedback = lazyPage(() => import("./pages/AdminFeedback"));
@@ -80,10 +79,11 @@ export function ToNextGuides() {
 }
 
 /** Billing lives in the new design now. Stripe still returns to /app/billing,
- *  so that address forwards here with its ?billing=… or ?verified=1 note intact. */
-function ToNextBilling() {
+ *  so that address forwards here with its ?billing=… or ?verified=1 note intact.
+ *  v252: so does the old checkout address, keeping ?interval=… */
+function ToNextBilling({ path = "" }: { path?: string }) {
   const { search } = useLocation();
-  return <Navigate to={`/next/billing${search}`} replace />;
+  return <Navigate to={`/next/billing${path}${search}`} replace />;
 }
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -137,7 +137,7 @@ export default function App() {
             <Route path="/app/resources" element={<ToNextGuides />} />
             <Route path="/app/whats-new" element={<ToNext to="/help#nx-help-new" />} />
             <Route path="/app/billing" element={<ToNextBilling />} />
-            <Route path="/app/billing/checkout" element={<Protected><Checkout /></Protected>} />
+            <Route path="/app/billing/checkout" element={<ToNextBilling path="/checkout" />} />
             <Route path="/app/account" element={<ToNext to="/settings" />} />
             <Route path="/app/people" element={<ToNext to="/people" />} />
             <Route path="/app/founding" element={<ToNext to="/settings#nx-set-founding" />} />

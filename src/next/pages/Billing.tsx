@@ -9,12 +9,13 @@ import { kindMessage } from "../people";
 import { clearBillingCache } from "../useBilling";
 
 // Billing in the new design. It reads the same /api/billing-status as the
-// classic page and opens the same Stripe portal; paying still happens on the
-// existing in-app checkout page. Stripe sends people back to /app/billing,
-// which now forwards here with its ?billing=… note intact.
+// classic page and opens the same Stripe portal; paying happens on the new
+// checkout page (v252), which makes the same server calls as the classic one.
+// Stripe sends people back to /app/billing, which forwards here with its
+// ?billing=… note intact.
 
-/** Where the start buttons go: the existing checkout page, unchanged. */
-export const checkoutHref = (interval: "month" | "year") => `/app/billing/checkout?interval=${interval}`;
+/** Where the start buttons go: the checkout page in the new design. */
+export const checkoutHref = (interval: "month" | "year") => `/next/billing/checkout?interval=${interval}`;
 
 export default function Billing({ go = (url: string) => window.location.assign(url) }: { go?: (url: string) => void }) {
   useDocumentTitle("Billing");

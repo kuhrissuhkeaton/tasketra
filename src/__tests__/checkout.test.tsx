@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 //
-// The embedded Checkout page (v148): mounts Stripe's form from the
-// embedded session, shows the plan facts, and falls back to the hosted
-// page (or the portal, on a 409) when the embedded path can't start.
+// The embedded Checkout page (v148, in the new design since v252): mounts
+// Stripe's form from the embedded session, shows the plan facts, and falls
+// back to the hosted page (or the portal, on a 409) when the embedded path
+// can't start. The server calls are the classic page's, unchanged.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -12,7 +13,6 @@ vi.mock("../lib/auth-context", () => ({
   useAuth: () => ({ user: { id: "u1", email: "t@x.co", plan: "free" }, loading: false, refresh: async () => {}, logout: async () => {} }),
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
-vi.mock("../components/AppSidebar", () => ({ AppSidebar: () => null }));
 
 const m = vi.hoisted(() => ({
   embedded: vi.fn(), hosted: vi.fn(), portal: vi.fn(),
@@ -32,7 +32,8 @@ vi.mock("../lib/api", async (importOriginal) => {
 });
 vi.mock("../lib/stripeJs", () => ({ loadStripeJs: () => m.loadStripeJs() }));
 
-import Checkout from "../pages/Checkout";
+import Checkout from "../next/pages/Checkout";
+import { checkoutHref } from "../next/pages/Billing";
 import { ApiError } from "../lib/api";
 
 let container: HTMLDivElement;
@@ -51,7 +52,7 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-async function renderPage(url = "/app/billing/checkout") {
+async function renderPage(url = "/next/billing/checkout") {
   await act(async () => { root.render(<MemoryRouter initialEntries={[url]}><Checkout /></MemoryRouter>); });
   await flush(); await flush();
 }
@@ -64,7 +65,8 @@ describe("Checkout page", () => {
     expect(m.factory).toHaveBeenCalledWith("pk_test_1");
     expect(m.init).toHaveBeenCalledWith({ clientSecret: "cs_test_1" });
     expect(m.mount).toHaveBeenCalledTimes(1);
-    expect(container.querySelector(".billing-plan-name")?.textContent).toBe("Tasketra");
+    expect(container.querySelector("#nx-co-plan")?.textContent).toBe("Tasketra");
+    expect(container.querySelector("h1")?.textContent).toBe("Checkout");
     expect(container.textContent).not.toContain("Tasketra Pro");
     expect(container.textContent).toContain("$29 per month");
     expect(container.textContent).toContain("Renews automatically until you cancel. Cancel any time from Billing.");
@@ -73,7 +75,7 @@ describe("Checkout page", () => {
   });
 
   it("shows the yearly price and asks for a yearly session when ?interval=year", async () => {
-    await renderPage("/app/billing/checkout?interval=year");
+    await renderPage("/next/billing/checkout?interval=year");
     expect(m.embedded).toHaveBeenCalledWith("year");
     expect(container.textContent).toContain("$290 per year");
     expect(container.textContent).not.toContain("$29 per month");
@@ -99,11 +101,25 @@ describe("Checkout page", () => {
     expect(m.portal).toHaveBeenCalledTimes(1);
   });
 
+  it("v252: says kindly when checkout cannot start for an unclear reason, and leads back to Billing", async () => {
+    m.embedded.mockRejectedValue(new Error("Something went wrong"));
+    await renderPage();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("We could not start checkout just now. Nothing was charged.");
+    const back = [...container.querySelectorAll("a")].find((a) => a.textContent === "Back to Billing")!;
+    expect(back.getAttribute("href")).toBe("/next/billing");
+    expect(container.querySelector('a[href^="/app/"]')).toBeNull();
+  });
+
+  it("v252: Billing's start buttons open this page in the new design", () => {
+    expect(checkoutHref("month")).toBe("/next/billing/checkout?interval=month");
+    expect(checkoutHref("year")).toBe("/next/billing/checkout?interval=year");
+  });
+
   it("offers the hosted fallback when Stripe.js itself can't load", async () => {
     m.loadStripeJs.mockResolvedValue(null);
     await renderPage();
     expect(m.mount).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("couldn't load");
+    expect(container.textContent).toContain("The secure payment form could not load.");
     expect(button("Use standard checkout instead")).toBeTruthy();
   });
 });

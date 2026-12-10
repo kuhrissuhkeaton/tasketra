@@ -60,9 +60,20 @@ function runMigrations(pool: pg.Pool) {
  *  test file in beforeAll(). */
 export async function setupTestDb(): Promise<void> {
   db = new PGlite({ extensions: { pgcrypto } });
-  port = await findFreePort();
-  socketServer = new PGLiteSocketServer({ db, port, host: "127.0.0.1", maxConnections: 20 });
-  await socketServer.start();
+  // Test files run side by side. Another file can take the port between
+  // finding it free and starting on it ("address already in use"), so try
+  // a fresh port a few times before giving up.
+  for (let attempt = 1; ; attempt++) {
+    port = await findFreePort();
+    socketServer = new PGLiteSocketServer({ db, port, host: "127.0.0.1", maxConnections: 20 });
+    try {
+      await socketServer.start();
+      break;
+    } catch (err) {
+      socketServer = null;
+      if ((err as NodeJS.ErrnoException)?.code !== "EADDRINUSE" || attempt >= 5) throw err;
+    }
+  }
 
   const connectionString = `postgres://postgres:postgres@127.0.0.1:${port}/postgres`;
   const pool = new pg.Pool({ connectionString });

@@ -70,6 +70,10 @@ const NEW_AREAS: Record<string, string> = {
   closure: "close", lessons: "older", trash: "trash", export: "decision-record",
   connections: "settings#nx-ps-webhook-card",
   templates: "settings#nx-ps-tpl-card",
+  // v251: the classic "Project settings" tab. People are on Team; workload,
+  // name and delete have their own new pages. Size and the change board stay
+  // saved on the server but are not offered (change requests are read-only now).
+  team: "team",
 };
 
 export function projectHref(projectId: string, area = "home"): string {
