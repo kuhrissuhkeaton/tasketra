@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/auth-context", () => ({
   useAuth: () => ({
@@ -20,11 +20,6 @@ vi.mock("../lib/auth-context", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
 }));
 
-import Dashboard from "../pages/Dashboard";
-import Resources from "../pages/Resources";
-import WhatsNew from "../pages/WhatsNew";
-import Account from "../pages/Account";
-import Billing from "../pages/Billing";
 import { ApplyTemplateDrawer } from "../components/ApplyTemplateDrawer";
 import { SaveTemplateDrawer } from "../components/SaveTemplateDrawer";
 import { ConfirmProvider } from "../components/ConfirmDialog";
@@ -80,61 +75,6 @@ function newRoot() {
     onCaughtError: (e) => { errors.push(`caught: ${e instanceof Error ? e.message : String(e)}`); },
   });
 }
-
-async function mountPage(element: React.ReactNode, path = "/", routePath = "/") {
-  newRoot();
-  await act(async () => {
-    root.render(
-      <MemoryRouter initialEntries={[path]}>
-        <ConfirmProvider>
-          <Routes><Route path={routePath} element={element} /></Routes>
-        </ConfirmProvider>
-      </MemoryRouter>
-    );
-  });
-  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-}
-
-describe("signed-in pages render without errors", () => {
-  const pages: [string, () => React.ReactNode, string, string][] = [
-    ["Projects page", () => <Dashboard />, "/app/projects", "/app/projects"],
-    ["Resource hub", () => <Resources />, "/app/resources", "/app/resources"],
-    ["Resource hub at a section link", () => <Resources />, "/app/resources#how-it-works", "/app/resources"],
-    ["What's new", () => <WhatsNew />, "/app/whats-new", "/app/whats-new"],
-    ["Account", () => <Account />, "/app/account", "/app/account"],
-    ["Billing", () => <Billing />, "/app/billing", "/app/billing"],
-  ];
-  for (const [name, el, path, routePath] of pages) {
-    it(`${name}`, async () => {
-      vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-      await mountPage(el(), path, routePath);
-      expect(errors, errors.join("\n---\n")).toEqual([]);
-      expect(host.textContent!.length).toBeGreaterThan(20);
-    });
-  }
-
-  it("Resource hub: the Forms section and template cards are there", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-    await mountPage(<Resources />, "/app/resources", "/app/resources");
-    expect(host.textContent).toContain("Forms & downloads");
-    expect(host.textContent).toContain("Add to an existing project");
-    expect(errors).toEqual([]);
-  });
-
-  it("Resource hub: the new meeting agendas and Quality / Compliance guide entries are there", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-    await mountPage(<Resources />, "/app/resources", "/app/resources");
-    for (const name of ["Sprint planning", "Risk review", "Stage-gate / phase review", "Sponsor update", "Change control review", "Project closeout"]) {
-      expect(host.textContent, name).toContain(name);
-    }
-    // v166: sections live inside a collapsible shell; the RAID section
-    // element holds the header and the (mounted, possibly closed) body.
-    const raid = host.querySelector("#raid")!.closest("section")!;
-    expect(raid.textContent).toContain("Quality");
-    expect(raid.textContent).toContain("Compliance");
-    expect(errors).toEqual([]);
-  });
-});
 
 describe("ApplyTemplateDrawer", () => {
   const summary = (add: number) => ({

@@ -23,22 +23,3 @@ describe("every register's quick-add starts collapsed when empty", () => {
     }
   });
 });
-
-describe("Dashboard polish", () => {
-  it("header shows decisions only; overdue stays as a KPI tile", async () => {
-    const src = await read("src/pages/Dashboard.tsx");
-    // v151 (Part F10): the header's decision fragment converged on
-    // "awaiting a response" everywhere.
-    expect(src).toContain("awaiting a response");
-    expect(src).not.toMatch(/overdue tasks<\/div>/);
-    expect(src).toContain("Overdue");
-  });
-  it("Summary tiles use a four-column grid, pills never wrap, dark-mode colours use --navy", async () => {
-    const css = await read("src/index.css");
-    expect(css).toMatch(/\.kp-grid \{ display: grid; grid-template-columns: repeat\(4/);
-    expect(css).toMatch(/\.pill \{ display: inline-block; white-space: nowrap;/);
-    expect(css).toMatch(/\.stage-chip-dot \{[^}]*background: var\(--navy\)/);
-    expect(css).toMatch(/\.gantt-bar-in_progress \{ background: var\(--navy\)/);
-    expect(css).toContain(".dashboard-filters .roadmap-filter-group");
-  });
-});

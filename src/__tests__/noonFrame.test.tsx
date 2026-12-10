@@ -7,7 +7,7 @@
 // red badge), and the TopBar breadcrumb. v184.2 adds the top bar's
 // dark-mode CSS contract (jsdom cannot run the cascade, so -- like
 // navFixPass's D1/D3 -- it reads the stylesheet and pins the rules).
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
 
 // @ts-ignore node types are not in the app tsconfig
 const readText = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8") as string;
@@ -17,7 +17,6 @@ import { MemoryRouter } from "react-router-dom";
 import { CountBadge, countBadgeText } from "../components/CountBadge";
 import { HelpCircle } from "../components/HelpCircle";
 import { StatCard, StatCardRow } from "../components/StatCard";
-import { TabsSearchRow } from "../components/TabsSearchRow";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -100,35 +99,6 @@ describe("StatCardRow", () => {
     expect(container.textContent).not.toContain("must be dropped");
     expect(cards[0].querySelector(".stat-card-value")?.textContent).toBe("22");
     expect(cards[0].querySelector(".stat-card-context")?.textContent).toBe("none done yet");
-  });
-});
-
-describe("TabsSearchRow", () => {
-  it("renders the views of one list as tabs; counts are neutral, never a red badge", () => {
-    const onTab = vi.fn();
-    render(
-      <TabsSearchRow
-        tabs={[
-          { id: "all", label: "All", count: 22 },
-          { id: "noowner", label: "No owner", count: 22 },
-          { id: "blocked", label: "Blocked", count: 0 },
-          { id: "done", label: "Done" },
-        ]}
-        activeId="all"
-        onTab={onTab}
-        tabsLabel="Task views"
-        searchValue=""
-        onSearch={() => {}}
-        searchPlaceholder="Search tasks…"
-      />,
-    );
-    const tabs = [...container.querySelectorAll<HTMLButtonElement>(".tabs-search-tab")];
-    expect(tabs.map((t) => t.textContent)).toEqual(["All22", "No owner22", "Blocked0", "Done"]);
-    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-    expect(container.querySelector(".count-badge")).toBeNull();
-    expect(container.querySelector(".tabs-search-count")?.textContent).toBe("22");
-    act(() => { tabs[2].click(); });
-    expect(onTab).toHaveBeenCalledWith("blocked");
   });
 });
 

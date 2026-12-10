@@ -10,7 +10,6 @@ import { act } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { Gauge } from "../components/charts/Gauge";
 import { Donut } from "../components/charts/Donut";
-import { VarianceBars } from "../components/charts/VarianceBars";
 import { categoricalColor, CATEGORICAL_PALETTE } from "../components/charts/palette";
 
 let container: HTMLDivElement;
@@ -69,41 +68,5 @@ describe("Donut", () => {
       expect(["#0ca30c", "#fab219", "#d03b3b"]).not.toContain(c.toLowerCase());
     }
     expect(categoricalColor(CATEGORICAL_PALETTE.length)).toBe(CATEGORICAL_PALETTE[0]);
-  });
-});
-
-describe("VarianceBars", () => {
-  const money = (n: number) => `$${n.toLocaleString("en-US")}`;
-
-  it("words carry planned, actual and the over amount; only over rows get the warning colors", async () => {
-    await render(
-      <VarianceBars
-        formatValue={money}
-        actualWord="Spent"
-        rows={[
-          { id: "a", label: "Under project", planned: 1000, actual: 900, href: "/app/projects/a?tab=budget" },
-          { id: "b", label: "Slightly over", planned: 1000, actual: 1050 },
-          { id: "c", label: "Well over", planned: 1000, actual: 1300 },
-        ]}
-      />
-    );
-    expect(container.textContent).toContain("Planned $1,000 · Spent $900");
-    expect(container.textContent).toContain("Planned $1,000 · Spent $1,050 · $50 over");
-    expect(container.textContent).toContain("Planned $1,000 · Spent $1,300 · $300 over");
-    const bars = [...container.querySelectorAll(".kit-variance-bar-actual")];
-    expect(bars[0].className).not.toContain("kit-variance-over");
-    expect(bars[1].className).toContain("kit-variance-over");
-    expect(bars[1].className).not.toContain("over-hard");
-    expect(bars[2].className).toContain("kit-variance-over-hard");
-  });
-
-  it("a row with an href links through to the owning surface", async () => {
-    await render(
-      <VarianceBars formatValue={money} rows={[{ id: "a", label: "Website", planned: 100, actual: 90, href: "/app/projects/a?tab=budget" }]} />
-    );
-    const link = container.querySelector('a[href="/app/projects/a?tab=budget"]');
-    expect(link).not.toBeNull();
-    expect(link?.getAttribute("aria-label")).toContain("Website");
-    expect(link?.getAttribute("aria-label")).toContain("Planned $100");
   });
 });

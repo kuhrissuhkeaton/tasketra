@@ -76,7 +76,7 @@ describe("R3 guardrails — the v156 policy cannot creep back", () => {
     expect(offenders).toEqual([]);
     // And the three files that carried duplicates stay clean of the
     // literal three-value map shape in any naming.
-    for (const f of ["src/pages/WeeklySync.tsx", "src/lib/syncRecap.ts", "src/lib/needsALook.ts"]) {
+    for (const f of ["src/lib/syncRecap.ts"]) {
       const text = await read(f);
       expect(text).not.toMatch(/on_track:\s*"(?:On track|on track)"/);
     }

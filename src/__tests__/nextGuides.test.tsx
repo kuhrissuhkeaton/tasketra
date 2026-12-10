@@ -16,7 +16,6 @@ vi.mock("../lib/api", () => ({ api: new Proxy({}, { get: () => async () => ({}) 
 import { ToNext, ToNextGuides } from "../App";
 import Guide from "../next/pages/Guide";
 import { GUIDES, RECENTLY_ADDED, guideBySlug, guideForClassicArticle } from "../next/guides";
-import { LEARN_ARTICLES } from "../lib/learnArticles";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -54,8 +53,10 @@ describe("guides", () => {
     expect(guideForClassicArticle("documents")).toBe("files");
     expect(guideForClassicArticle("risks")).toBe("risks");
     expect(guideForClassicArticle("okrs")).toBeNull();
-    for (const a of LEARN_ARTICLES) {
-      const slug = guideForClassicArticle(a.slug);
+    // The classic Resources articles, by slug (the classic page is gone; its links may live on in old emails).
+    const classic = ["risks", "issues", "assumptions", "dependencies", "quality", "compliance", "budget", "vendors", "documents", "stakeholders", "decisions", "meetings", "comms", "change-requests", "okrs", "lessons"];
+    for (const a of classic) {
+      const slug = guideForClassicArticle(a);
       if (slug) expect(guideBySlug(slug)).not.toBeNull();
     }
   });

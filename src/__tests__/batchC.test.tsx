@@ -8,7 +8,6 @@ import { act } from "react";
 import { ConfirmProvider, useConfirm } from "../components/ConfirmDialog";
 import { Modal } from "../components/Modal";
 import { breakable } from "../lib/breakable";
-import { hasVisibleLabel } from "../components/ResizableTable";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -93,18 +92,6 @@ describe("row actions pattern (static)", () => {
   it("sub-task and decision forms mark their required fields", () => {
     expect(projectHome).toContain('aria-label="Sub-task title" aria-required="true"');
     expect(projectHome).toContain("Add at least two options, separated by commas.");
-  });
-});
-
-describe("hasVisibleLabel (Actions column detection)", () => {
-  const th = (html: string) => { const e = document.createElement("th"); e.innerHTML = html; return e; };
-  it("treats a header with only sr-only text as unlabelled, so its width floor still applies", () => {
-    expect(hasVisibleLabel(th('<span class="sr-only">Actions</span>'))).toBe(false);
-    expect(hasVisibleLabel(th(""))).toBe(false);
-  });
-  it("counts real header text", () => {
-    expect(hasVisibleLabel(th("Status"))).toBe(true);
-    expect(hasVisibleLabel(th('Owner <span class="sr-only">(sortable)</span>'))).toBe(true);
   });
 });
 

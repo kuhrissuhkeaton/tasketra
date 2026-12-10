@@ -2,11 +2,9 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act, type ReactElement } from "react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider, useAuth } from "../lib/auth-context";
 import { api } from "../lib/api";
 import { SESSION_EXPIRED_EVENT } from "../lib/sessionEvents";
-import Login from "../pages/Login";
 
 let container: HTMLDivElement;
 let root: Root | null = null;
@@ -67,20 +65,4 @@ describe("session expiry", () => {
     expect(container.querySelector("#probe")?.textContent).toBe("out-ok");
   });
 
-  it("sign-in page shows the note only after an expiry redirect", async () => {
-    stubFetch(200, { user: null });
-    const page = (url: string) => (
-      <AuthProvider>
-        <MemoryRouter initialEntries={[url]}>
-          <Routes><Route path="/login" element={<Login />} /></Routes>
-        </MemoryRouter>
-      </AuthProvider>
-    );
-    await mount(page("/login?expired=1"));
-    expect(container.textContent).toContain("Time for a quick re-baseline.");
-    act(() => root!.unmount());
-    container.remove();
-    await mount(page("/login"));
-    expect(container.textContent).not.toContain("Time for a quick re-baseline.");
-  });
 });
