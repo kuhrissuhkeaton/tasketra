@@ -95,6 +95,13 @@ describe("classic addresses", () => {
     await renderAt("/app/projects/p1?tab=team", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
     expect(where()).toBe("/next/projects/p1/team|moved");
   });
+
+  it("cleanup 2: an old link with a tab the new design does not know opens the project's Overview", async () => {
+    await renderAt("/app/projects/p1?tab=not-an-area", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
+    expect(where()).toBe("/next/projects/p1|moved");
+    await renderAt("/app/projects/p1?tab=decisions&highlight=d1", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
+    expect(where()).toBe("/next/projects/p1/risks?show=decisions|moved");
+  });
 });
 
 function NoteHarness() {

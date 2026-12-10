@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 //
 // v175: the public decision page becomes a branded record with one quiet
-// footer CTA, the responder copy tells the truth about who will see a
-// name and choice (Marshall's condition 2), and the Decisions tab gains
-// the Stop sharing off switch with its one-line exposure notice
-// (condition 3). Mounts the real DecisionPublic and the real ProjectHome
-// decisions tab with the api answered at the fetch layer.
+// footer CTA, and the responder copy tells the truth about who will see a
+// name and choice (Marshall's condition 2). Mounts the real DecisionPublic
+// with the api answered at the fetch layer.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
@@ -22,8 +20,6 @@ vi.mock("../lib/auth-context", () => ({
 }));
 
 import DecisionPublic from "../pages/DecisionPublic";
-import ProjectHome from "../pages/ProjectHome";
-import { ConfirmProvider } from "../components/ConfirmDialog";
 import { clearApiCache } from "../lib/api";
 
 const OPEN_DECISION = {
@@ -221,71 +217,6 @@ describe("the public decision page (v175)", () => {
     await settle(() => (host.textContent || "").includes("Thanks, your response was recorded."));
 
     expect(plausible).toHaveBeenCalledWith("decision_link_responded", undefined);
-    expect(errors).toEqual([]);
-  });
-});
-
-describe("the Decisions tab off switch (v175)", () => {
-  const PROJECT = {
-    id: "p1", name: "Share Control Project", description: "A project", is_owner: true,
-    size: "full", approach: "hybrid", show_all_tabs: true, stage: "plan",
-    created_at: "2026-09-01T00:00:00Z",
-  };
-  const OPEN = {
-    id: "d1", title: "Approve the baseline", context: "", options: ["Approve", "Reject"],
-    status: "open", deadline: null, created_at: "2026-11-10T10:00:00Z", public_token: "tok1",
-    recipients: [], records: [], owner_stakeholder_id: null, owner: null,
-    chosen_option: null, responder_name: null, responded_at: null, outcome_confirmed_at: null,
-  };
-
-  it("shows the exposure notice by the share field, and Stop sharing swaps in the new link", async () => {
-    const patches: any[] = [];
-    vi.stubGlobal("fetch", vi.fn((input: unknown, init?: { method?: string; body?: string }) => {
-      const url = String(input);
-      const method = init?.method || "GET";
-      let body: any = undefined;
-      try { body = init?.body ? JSON.parse(init.body) : undefined; } catch { /* not JSON */ }
-      if (/\/api\/project\?id=/.test(url)) return jsonResponse({ project: PROJECT });
-      if (/\/api\/decisions\?projectId=/.test(url)) return jsonResponse({ decisions: [OPEN] });
-      if (/\/api\/stakeholders\?projectId=/.test(url)) return jsonResponse({ stakeholders: [] });
-      if (/\/api\/decisions$/.test(url) && method === "PATCH") {
-        patches.push(body);
-        return jsonResponse({ ok: true, public_token: "tok2", shareUrl: "/d/tok2" });
-      }
-      return new Promise(() => {});
-    }));
-    root = createRoot(host, {
-      onUncaughtError: (e) => { errors.push(`uncaught: ${e instanceof Error ? e.message + "\n" + e.stack : String(e)}`); },
-      onCaughtError: (e) => { errors.push(`caught: ${e instanceof Error ? e.message : String(e)}`); },
-    });
-    await act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={["/app/projects/p1?tab=decisions"]}>
-          <ConfirmProvider>
-            <Routes>
-              <Route path="/app/projects/:id" element={<ProjectHome />} />
-            </Routes>
-          </ConfirmProvider>
-        </MemoryRouter>
-      );
-    });
-    await settle(() => !!host.querySelector(".tk-detail"));
-
-    const card = host.querySelector(".tk-detail")!;
-    expect(card.textContent).toContain("Anyone with this link can see the decision's title, context, and options, and the decider's name once it's decided.");
-    const shareInput = card.querySelector('input[aria-label="Decision share link"]') as HTMLInputElement;
-    expect(shareInput.value).toContain("/d/tok1");
-
-    const stopBtn = [...card.querySelectorAll("button")].find((b) => b.textContent === "Stop sharing")!;
-    expect(stopBtn).toBeTruthy();
-    await act(async () => { stopBtn.click(); });
-    await settle(() => !!document.querySelector('[role="alertdialog"]'));
-    const confirmBtn = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find((b) => b.textContent === "Stop sharing")!;
-    await act(async () => { confirmBtn.click(); });
-    await settle(() => shareInput.value.includes("/d/tok2"));
-
-    expect(patches).toEqual([{ id: "d1", action: "rotate-share" }]);
-    expect(shareInput.value).toContain("/d/tok2");
     expect(errors).toEqual([]);
   });
 });

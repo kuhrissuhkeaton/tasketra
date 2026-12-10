@@ -63,40 +63,6 @@ describe("RegisterRow", () => {
   });
 });
 
-describe("the six registers, Tasks and the Overview use the shared rows", () => {
-  it("no register or Tasks list is a table any more, and each keeps its edit and delete actions", async () => {
-    // v153: the Quality and Compliance registers live in their own files
-    // now; their labels are asserted against the combined source.
-    // v186: the Overview (and its Next step panel) lives in
-    // components/ProjectOverview.tsx; it joins the combined source.
-    const src = (await readText("src/pages/ProjectHome.tsx"))
-      + (await readText("src/components/ProjectOverview.tsx"))
-      + (await readText("src/pages/project/QualityTab.tsx"))
-      + (await readText("src/pages/project/ComplianceTab.tsx"));
-    for (const id of ["raid-issues", "raid-risks", "raid-assumptions", "raid-dependencies", "raid-quality", "raid-compliance"]) {
-      expect(src).not.toContain(`ResizableTable id="${id}"`);
-    }
-    expect(src).not.toContain('ResizableTable id="tasks"');
-    for (const id of ["stakeholders", "procurement-vendors", "comms-plan", "budget-costs", "meetings", "documents", "trash", "roadmap-list", "change-requests", "team-workload", "lessons-learned"]) {
-      expect(src).not.toContain(`ResizableTable id="${id}"`);
-    }
-    for (const label of ["Stakeholders", "Vendors", "Communications plan", "Logged costs", "Meetings", "Documents", "Deleted items", "Roadmap items", "Change requests", "Workload by owner", "Lessons learned"]) {
-      expect(src).toContain(`aria-label="${label}"`);
-    }
-    for (const label of ["Issues", "Risks", "Assumptions", "Dependencies", "Quality items", "Compliance items"]) {
-      expect(src).toContain(`aria-label="${label}"`);
-    }
-    expect(src).toContain('aria-label="Sort tasks by"');
-    expect(src).toContain('aria-label="Next step"');
-  });
-
-  it("the RACI legend sits above the grid and keeps all four letters", async () => {
-    const src = await readText("src/components/RaciTab.tsx");
-    expect(src.indexOf('aria-label="RACI legend"')).toBeGreaterThan(-1);
-    expect(src.indexOf('aria-label="RACI legend"')).toBeLessThan(src.indexOf('className="raci-scroll"'));
-  });
-});
-
 describe("sign-in and public pages use the Today card look", () => {
   it("auth and public cards share one panel style; the share page always has a heading", async () => {
     const css = await readText("src/index.css");

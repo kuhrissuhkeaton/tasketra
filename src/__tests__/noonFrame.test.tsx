@@ -15,8 +15,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { CountBadge, countBadgeText } from "../components/CountBadge";
-import { HelpCircle } from "../components/HelpCircle";
-import { StatCard, StatCardRow } from "../components/StatCard";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -54,51 +52,6 @@ describe("CountBadge", () => {
     expect(countBadgeText(0)).toBe("");
     expect(countBadgeText(9)).toBe("9");
     expect(countBadgeText(10)).toBe("9+");
-  });
-});
-
-describe("HelpCircle", () => {
-  it("opens its tip card on tap, closes on a tap elsewhere, and only one opens at a time", () => {
-    render(
-      <>
-        <HelpCircle label="Help: No owner" what="These tasks have nobody responsible." tip="Assign in People." />
-        <HelpCircle label="Help: Baseline" what="The approved plan." tip="Lock it after the charter." />
-      </>,
-    );
-    const buttons = [...container.querySelectorAll<HTMLButtonElement>(".help-circle-btn")];
-    expect(container.querySelector(".help-tip-card")).toBeNull();
-    act(() => { buttons[0].click(); });
-    expect(container.querySelector(".help-tip-card")?.textContent).toContain("nobody responsible");
-    expect(container.querySelector(".help-tip-label")?.textContent).toBe("Quick tip");
-    // Opening the second closes the first.
-    act(() => { buttons[1].click(); });
-    const cards = container.querySelectorAll(".help-tip-card");
-    expect(cards).toHaveLength(1);
-    expect(cards[0].textContent).toContain("approved plan");
-    // A tap elsewhere closes it.
-    act(() => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
-    expect(container.querySelector(".help-tip-card")).toBeNull();
-  });
-});
-
-describe("StatCardRow", () => {
-  it("renders at most four cards, each with label, value and context", () => {
-    render(
-      <StatCardRow
-        cards={[
-          <StatCard key="1" label="Open tasks" value={22} context="none done yet" />,
-          <StatCard key="2" label="Due this week" value={1} context="Initiation · Fri, Dec 4" />,
-          <StatCard key="3" label="No owner" value={22} context="every task" />,
-          <StatCard key="4" label="Overdue" value={0} context="nothing late" />,
-          <StatCard key="5" label="Extra" value={99} context="must be dropped" />,
-        ]}
-      />,
-    );
-    const cards = container.querySelectorAll(".stat-card");
-    expect(cards).toHaveLength(4);
-    expect(container.textContent).not.toContain("must be dropped");
-    expect(cards[0].querySelector(".stat-card-value")?.textContent).toBe("22");
-    expect(cards[0].querySelector(".stat-card-context")?.textContent).toBe("none done yet");
   });
 });
 

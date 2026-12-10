@@ -8,11 +8,15 @@ import { hiddenTabIds } from "../lib/projectView";
 // @ts-ignore node builtin: the app tsconfig has no node types, vitest runs in node
 const read = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8") as string;
 
-const TAB_TYPE = async () => {
-  const src = await read("src/pages/ProjectHome.tsx");
-  const m = src.match(/export type Tab =([^;]+);/);
-  return [...m![1].matchAll(/"([a-z]+)"/g)].map((x) => x[1]);
-};
+// The 26 tab ids the classic project page used (its `Tab` type), kept so
+// old ?tab= links keep their meaning now that the page itself is gone.
+const TAB_TYPE = async () => [
+  "home", "roadmap", "charter", "budget", "meetings", "okrs",
+  "tasks", "issues", "risks", "assumptions", "dependencies", "quality", "compliance",
+  "stakeholders", "decisions", "raci", "procurement", "comms",
+  "documents", "report", "closure", "templates", "export", "trash",
+  "team", "connections",
+];
 
 describe("group map", () => {
   it("there are six groups, in order, named by the job", () => {

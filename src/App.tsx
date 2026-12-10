@@ -4,20 +4,17 @@ import { AuthProvider, useAuth } from "./lib/auth-context";
 import { ConfirmProvider } from "./components/ConfirmDialog";
 import { TrialIntentRedirect } from "./components/TrialIntentRedirect";
 import { newProjectHref } from "./next/project";
+import { NEXT_BASE } from "./next/nav";
 import { guideForClassicArticle } from "./next/guides";
 import { lazyPage } from "./lib/lazyPage";
 
 // Every route is loaded on demand rather than bundled into the initial
-// chunk -- ProjectHome in particular carries every tab's logic (Tasks,
-// RAID, Budget, Meetings, ...) and was most of what pushed the single
-// bundled chunk past Vite's 500kB warning. Splitting per route means a
-// login or dashboard visit no longer pays for code it doesn't use yet.
+// chunk, so a visit to one page never pays for code it doesn't use yet.
 const SignIn = lazyPage(() => import("./next/pages/SignIn"));
 const ForgotPassword = lazyPage(() => import("./next/pages/ForgotPassword"));
 const ResetPassword = lazyPage(() => import("./next/pages/ResetPassword"));
 const VerifyEmail = lazyPage(() => import("./next/pages/ConfirmEmail"));
 const CheckEmailGate = lazyPage(() => import("./next/pages/ConfirmEmail").then((m) => ({ default: m.CheckEmailGate })));
-const ProjectHome = lazyPage(() => import("./pages/ProjectHome"));
 const DecisionPublic = lazyPage(() => import("./pages/DecisionPublic"));
 const RoadmapPublic = lazyPage(() => import("./pages/RoadmapPublic"));
 const SharePublic = lazyPage(() => import("./pages/SharePublic"));
@@ -58,15 +55,16 @@ export function ToNext({ to }: { to: string }) {
   return <Navigate to={`/next${to}`} replace state={MOVED_STATE} />;
 }
 
-/** A classic project page forwards to its new-design area when there is one.
- *  Every area now has a new-design home; anything unknown stays classic. */
+/** A classic project page forwards to its new-design area. A tab the new
+ *  design does not know (an old bookmark) opens the project's Overview. */
 export function ProjectRoute() {
   const { id = "" } = useParams();
   const { search } = useLocation();
   const params = new URLSearchParams(search);
-  const to = newProjectHref(id, params.get("tab") || "home", params.get("highlight"));
-  if (to) return <Navigate to={to} replace state={MOVED_STATE} />;
-  return <Protected><ProjectHome /></Protected>;
+  const to = newProjectHref(id, params.get("tab") || "home", params.get("highlight"))
+    ?? newProjectHref(id, "home")
+    ?? `${NEXT_BASE}/projects`;
+  return <Navigate to={to} replace state={MOVED_STATE} />;
 }
 
 /** Resources became Guides in Help. A link to one classic article

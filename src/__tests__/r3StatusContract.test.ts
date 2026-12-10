@@ -95,12 +95,6 @@ describe("R3 guardrails — the v156 policy cannot creep back", () => {
     }
     expect(offenders).toEqual([]);
   });
-
-  it("the capacity rename holds: the lightest load label is 'Has room'", async () => {
-    const text = await read("src/lib/capacity.ts");
-    expect(text).not.toMatch(/ok:\s*"On track"/);
-    expect(text).toMatch(/ok:\s*"Has room"/);
-  });
 });
 
 describe("R3 accessibility gate — target sizes (D-1, D-2, D-3)", () => {
@@ -108,12 +102,6 @@ describe("R3 accessibility gate — target sizes (D-1, D-2, D-3)", () => {
     const css = await read("src/index.css");
     expect(css).toMatch(/\.action-check \{[^}]*min-height: 44px;[^}]*min-width: 44px;/);
     expect(css).toMatch(/\.action-check input\[type="checkbox"\] \{ width: 16px; height: 16px;/);
-    // And the Meetings checkbox is actually wrapped in that label —
-    // the label (not a pseudo-element, not an appearance restyle) is
-    // the hit area, per the R3-pre checkbox decision Kk made.
-    const home = await read("src/pages/ProjectHome.tsx");
-    expect(home).toContain('<label className="action-check">');
-    expect(home).toMatch(/<label className="action-check">\s*<input aria-label=\{`Mark done:/);
   });
 
   it("D-2: .btn and .btn-link reach 44px only under the three changed-page hooks", async () => {
