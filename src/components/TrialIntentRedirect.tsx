@@ -18,7 +18,7 @@ export function TrialIntentRedirect() {
   const location = useLocation();
   useEffect(() => {
     if (!user || user.emailVerified === false) return;
-    const onBilling = location.pathname.startsWith("/app/billing") || location.pathname.startsWith("/next/billing");
+    const onBilling = location.pathname.startsWith("/app/billing") || location.pathname.startsWith("/billing");
     if (takeTrialIntent(user) && !onBilling) {
       // ?verified=1 tells Billing this arrival came straight from the email
       // confirmation, so it can say the address is confirmed and name the

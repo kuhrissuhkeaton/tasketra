@@ -150,7 +150,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/my-work"]}><ToastProvider><Routes><Route path="/next/my-work" element={<MyWork />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/my-work"]}><ToastProvider><Routes><Route path="/my-work" element={<MyWork />} /></Routes></ToastProvider></MemoryRouter>);
   });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
@@ -169,7 +169,7 @@ describe("My work page", () => {
     expect(text()).toContain("2 tasks of yours need you today.");
     expect(text()).toContain("1 closed across your projects today.");
     expect(text()).toContain("1 open task in your projects has no owner");
-    expect(container.querySelector('a[href="/next/projects/p1/tasks/late"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/projects/p1/tasks/late"]')).not.toBeNull();
   });
 
   it("keeps later work folded until you ask", async () => {

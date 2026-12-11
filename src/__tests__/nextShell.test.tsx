@@ -44,11 +44,11 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
-async function render(node: React.ReactNode, url = "/next") {
+async function render(node: React.ReactNode, url = "/") {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[url]}>
-        <Routes><Route path="/next/*" element={node} /></Routes>
+        <Routes><Route path="/*" element={node} /></Routes>
       </MemoryRouter>
     );
   });
@@ -59,7 +59,7 @@ const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n)
 
 describe("Shell", () => {
   it("shows the mockup navigation with the current page marked", async () => {
-    await render(<Shell><p>BODY</p></Shell>, "/next/projects");
+    await render(<Shell><p>BODY</p></Shell>, "/projects");
     const nav = container.querySelector('nav[aria-label="Main"]')!;
     expect(nav.textContent).toContain("Risks and decisions");
     const current = nav.querySelector('[aria-current="page"]');
@@ -75,7 +75,7 @@ describe("Shell", () => {
     await render(<Shell><p>BODY</p></Shell>);
     expect(container.textContent).toContain("Your account is paused");
     expect(container.textContent).toContain("Your work is safe");
-    expect(container.querySelector('a[href="/next/billing"]')?.textContent).toBe("Subscribe now");
+    expect(container.querySelector('a[href="/billing"]')?.textContent).toBe("Subscribe now");
   });
 
   it("opens and closes the phone menu with the keyboard", async () => {
@@ -93,31 +93,31 @@ describe("Phone tab bar", () => {
   const tabs = () => container.querySelector('nav[aria-label="Tabs"]')!;
 
   it("has Today, Projects, Inbox and Me, with the current one marked", async () => {
-    await render(<Shell><p>BODY</p></Shell>, "/next/inbox");
+    await render(<Shell><p>BODY</p></Shell>, "/inbox");
     expect([...tabs().querySelectorAll(".nx-phonebar-tab")].map((t) => t.textContent)).toEqual(["Today", "Projects", "Inbox", "Me"]);
-    expect(tabs().querySelector('a[href="/next/my-work"]')?.textContent).toBe("Today");
-    expect(tabs().querySelector('a[href="/next/me"]')?.textContent).toBe("Me");
+    expect(tabs().querySelector('a[href="/my-work"]')?.textContent).toBe("Today");
+    expect(tabs().querySelector('a[href="/me"]')?.textContent).toBe("Me");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Inbox");
   });
 
   it("marks Projects for pages inside a project, even a project's meetings", async () => {
-    await render(<Shell><p>BODY</p></Shell>, "/next/projects/p1/tasks");
+    await render(<Shell><p>BODY</p></Shell>, "/projects/p1/tasks");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Projects");
-    await render(<Shell><p>BODY</p></Shell>, "/next/projects/p1/meetings");
+    await render(<Shell><p>BODY</p></Shell>, "/projects/p1/meetings");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Projects");
   });
 
   it("marks Me on the Me page and for pages that are only in the menu", async () => {
-    await render(<Shell><p>BODY</p></Shell>, "/next/me");
+    await render(<Shell><p>BODY</p></Shell>, "/me");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Me");
-    await render(<Shell><p>BODY</p></Shell>, "/next/workload");
+    await render(<Shell><p>BODY</p></Shell>, "/workload");
     expect(tabs().querySelector('[aria-current="page"]')?.textContent).toBe("Me");
   });
 
   it("links your name in the menu to Me", async () => {
-    await render(<Shell><p>BODY</p></Shell>, "/next/me");
+    await render(<Shell><p>BODY</p></Shell>, "/me");
     const name = container.querySelector<HTMLAnchorElement>("a.nx-side-user")!;
-    expect(name.getAttribute("href")).toBe("/next/me");
+    expect(name.getAttribute("href")).toBe("/me");
     expect(name.textContent).toBe("Jordan Lee");
     expect(name.getAttribute("aria-current")).toBe("page");
   });
@@ -174,7 +174,7 @@ describe("Home", () => {
 describe("Sign in", () => {
   it("shows the tagline and switches between sign in and create account", async () => {
     currentUser = null;
-    await render(<SignIn />, "/next/login");
+    await render(<SignIn />, "/login");
     expect(container.textContent).toContain("Project management built for project managers.");
     const tabs = [...container.querySelectorAll('[role="tab"]')] as HTMLButtonElement[];
     expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false"]);

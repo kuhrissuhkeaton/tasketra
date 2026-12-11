@@ -173,7 +173,7 @@ export default function MyWork() {
               <p>
                 {groups.unowned} open {groups.unowned === 1 ? "task" : "tasks"} in your projects {groups.unowned === 1 ? "has" : "have"} no owner, so {groups.unowned === 1 ? "it is" : "they are"} not on this list.
               </p>
-              <Link to="/next/projects" className="nx-btn nx-btn-outline">Go to projects</Link>
+              <Link to="/projects" className="nx-btn nx-btn-outline">Go to projects</Link>
             </section>
           )}
         </aside>

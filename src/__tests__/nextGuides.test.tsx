@@ -33,7 +33,7 @@ const Where = () => {
 };
 async function renderAt(path: string, routes: React.ReactNode) {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={[path]}><Routes>{routes}<Route path="/next/*" element={<Where />} /></Routes></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={[path]}><Routes>{routes}<Route path="/*" element={<Where />} /></Routes></MemoryRouter>);
   });
 }
 const where = () => container.querySelector("[data-where]")?.textContent;
@@ -43,7 +43,7 @@ describe("guides", () => {
     expect(GUIDES.map((g) => g.slug)).toEqual(["stakeholders", "risks", "issues", "decisions", "meetings", "budget", "files", "lessons"]);
     for (const g of GUIDES) {
       expect(g.body.length).toBeGreaterThanOrEqual(2);
-      expect(g.to.startsWith("/next")).toBe(true);
+      expect(g.to.startsWith("/")).toBe(true);
       // Written for the new screens: no classic words left behind.
       expect(g.body.join(" ")).not.toMatch(/\bregister\b|1 to 5|Learn\b|tab\b.*Closure/);
     }
@@ -70,32 +70,32 @@ describe("guides", () => {
 
 describe("a guide page", () => {
   it("reads the guide, says where to find it, and lists the others", async () => {
-    await renderAt("/next/help/guides/risks", <Route path="/next/help/guides/:slug" element={<Guide />} />);
+    await renderAt("/help/guides/risks", <Route path="/help/guides/:slug" element={<Guide />} />);
     expect(container.querySelector("h1")!.textContent).toBe("How risks work");
     expect(container.textContent).toContain("Where to find it");
-    expect(container.querySelector('a[href="/next/risks"]')!.textContent).toBe("Open risks and decisions");
+    expect(container.querySelector('a[href="/risks"]')!.textContent).toBe("Open risks and decisions");
     const more = [...container.querySelectorAll(".nx-guide-list a")].map((a) => a.textContent);
     expect(more).toHaveLength(GUIDES.length - 1);
     expect(more).not.toContain("How risks work");
   });
 
   it("says kindly when a guide doesn't exist", async () => {
-    await renderAt("/next/help/guides/okrs", <Route path="/next/help/guides/:slug" element={<Guide />} />);
+    await renderAt("/help/guides/okrs", <Route path="/help/guides/:slug" element={<Guide />} />);
     expect(container.querySelector("h1")!.textContent).toBe("We couldn't find that guide");
-    expect(container.querySelector('a[href="/next/help#nx-help-guides"]')!.textContent).toBe("See all guides");
+    expect(container.querySelector('a[href="/help#nx-help-guides"]')!.textContent).toBe("See all guides");
   });
 });
 
 describe("classic Resources and What's new addresses", () => {
   it("open the matching guide, or the guides in Help", async () => {
     await renderAt("/app/resources?article=documents", <Route path="/app/resources" element={<ToNextGuides />} />);
-    expect(where()).toBe("/next/help/guides/files");
+    expect(where()).toBe("/help/guides/files");
     act(() => root.unmount()); root = createRoot(container);
     await renderAt("/app/resources?article=okrs", <Route path="/app/resources" element={<ToNextGuides />} />);
-    expect(where()).toBe("/next/help#nx-help-guides");
+    expect(where()).toBe("/help#nx-help-guides");
     act(() => root.unmount()); root = createRoot(container);
     await renderAt("/app/resources", <Route path="/app/resources" element={<ToNextGuides />} />);
-    expect(where()).toBe("/next/help#nx-help-guides");
+    expect(where()).toBe("/help#nx-help-guides");
   });
 
   it("What's new opens Recently added in Help", async () => {
@@ -103,6 +103,6 @@ describe("classic Resources and What's new addresses", () => {
     expect(app).toContain('<Route path="/app/whats-new" element={<ToNext to="/help#nx-help-new" />} />');
     expect(app).toContain('<Route path="/app/resources" element={<ToNextGuides />} />');
     await renderAt("/app/whats-new", <Route path="/app/whats-new" element={<ToNext to="/help#nx-help-new" />} />);
-    expect(where()).toBe("/next/help#nx-help-new");
+    expect(where()).toBe("/help#nx-help-new");
   });
 });

@@ -21,16 +21,16 @@ export const HELP_QUESTIONS: { q: string; a: string }[] = [
 
 /** Where each page from the older design lives now (Help, and the welcome note's link). */
 export const WHERE_MOVED: { was: string; now: string; to: string }[] = [
-  { was: "Today", now: "Home", to: "/next" },
-  { was: "Projects and Dashboard", now: "Projects", to: "/next/projects" },
-  { was: "Risks & Issues and Decisions", now: "Risks and decisions", to: "/next/risks" },
-  { was: "Workload", now: "Workload", to: "/next/workload" },
-  { was: "People", now: "People", to: "/next/people" },
-  { was: "Account", now: "Settings", to: "/next/settings" },
-  { was: "Billing", now: "Plan and billing", to: "/next/billing" },
-  { was: "Weekly sync", now: "part of Reports", to: "/next/reports?project=all" },
-  { was: "My activity", now: "part of Me", to: "/next/me" },
-  { was: "What's new", now: "part of Help", to: "/next/help#nx-help-new" },
-  { was: "Resources", now: "Guides in Help", to: "/next/help#nx-help-guides" },
-  { was: "Founder hub", now: "part of Settings", to: "/next/settings#nx-set-founding" },
+  { was: "Today", now: "Home", to: "/" },
+  { was: "Projects and Dashboard", now: "Projects", to: "/projects" },
+  { was: "Risks & Issues and Decisions", now: "Risks and decisions", to: "/risks" },
+  { was: "Workload", now: "Workload", to: "/workload" },
+  { was: "People", now: "People", to: "/people" },
+  { was: "Account", now: "Settings", to: "/settings" },
+  { was: "Billing", now: "Plan and billing", to: "/billing" },
+  { was: "Weekly sync", now: "part of Reports", to: "/reports?project=all" },
+  { was: "My activity", now: "part of Me", to: "/me" },
+  { was: "What's new", now: "part of Help", to: "/help#nx-help-new" },
+  { was: "Resources", now: "Guides in Help", to: "/help#nx-help-guides" },
+  { was: "Founder hub", now: "part of Settings", to: "/settings#nx-set-founding" },
 ];

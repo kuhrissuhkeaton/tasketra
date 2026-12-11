@@ -4,7 +4,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { AuthFrame, PasswordInput } from "../AuthFrame";
-import { NEXT_BASE } from "../nav";
+import { HOME_PATH } from "../nav";
 
 /** Choose a new password from the emailed link (/reset-password?token=…).
  *  A successful reset signs the person in and opens Tasketra. */
@@ -30,7 +30,7 @@ export default function ResetPassword() {
     try {
       await api.resetPassword(token, password);
       await refresh();
-      navigate(NEXT_BASE, { replace: true });
+      navigate(HOME_PATH, { replace: true });
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.");
     } finally {

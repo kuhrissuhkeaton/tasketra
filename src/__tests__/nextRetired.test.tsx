@@ -56,15 +56,15 @@ describe("classic My activity and Founder hub", () => {
     await act(async () => {
       root.render(<MemoryRouter initialEntries={["/app/founding"]}><Routes>
         <Route path="/app/founding" element={<ToNext to="/settings#nx-set-founding" />} />
-        <Route path="/next/*" element={<Where />} />
+        <Route path="/*" element={<Where />} />
       </Routes></MemoryRouter>);
     });
-    expect(container.querySelector("[data-where]")!.textContent).toBe("/next/settings#nx-set-founding");
+    expect(container.querySelector("[data-where]")!.textContent).toBe("/settings#nx-set-founding");
   });
 
   it("are listed in Help's Where things moved", () => {
-    expect(WHERE_MOVED.find((m) => m.was === "My activity")).toEqual({ was: "My activity", now: "part of Me", to: "/next/me" });
-    expect(WHERE_MOVED.find((m) => m.was === "Founder hub")?.to).toBe("/next/settings#nx-set-founding");
+    expect(WHERE_MOVED.find((m) => m.was === "My activity")).toEqual({ was: "My activity", now: "part of Me", to: "/me" });
+    expect(WHERE_MOVED.find((m) => m.was === "Founder hub")?.to).toBe("/settings#nx-set-founding");
   });
 });
 

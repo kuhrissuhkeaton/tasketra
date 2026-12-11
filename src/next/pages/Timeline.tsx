@@ -24,7 +24,7 @@ const SLIPS = [
 ];
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** /next/timeline: pick which project's timeline to open. */
+/** /timeline: pick which project's timeline to open. */
 export function TimelinePicker() {
   return <ProjectPicker title="Timeline" area="timeline" />;
 }

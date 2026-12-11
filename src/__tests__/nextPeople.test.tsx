@@ -97,7 +97,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/people"]}><ToastProvider><Routes><Route path="/next/people" element={<People />} /><Route path="/next" element={<p>home</p>} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/people"]}><ToastProvider><Routes><Route path="/people" element={<People />} /><Route path="/" element={<p>home</p>} /></Routes></ToastProvider></MemoryRouter>);
   });
   for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }

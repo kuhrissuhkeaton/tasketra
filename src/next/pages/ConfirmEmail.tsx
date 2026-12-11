@@ -5,7 +5,7 @@ import { api, ApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { AuthFrame } from "../AuthFrame";
-import { NEXT_BASE } from "../nav";
+import { HOME_PATH } from "../nav";
 
 /** The link in the confirmation email lands here (/verify-email?token=…).
  *  Works whether or not the person is signed in on this device. */
@@ -29,7 +29,7 @@ export default function ConfirmEmail() {
   }, [token]);
 
   const next = user
-    ? <Link className="nx-btn nx-btn-primary nx-auth-submit" to={NEXT_BASE}>Go to Tasketra</Link>
+    ? <Link className="nx-btn nx-btn-primary nx-auth-submit" to={HOME_PATH}>Go to Tasketra</Link>
     : <Link className="nx-btn nx-btn-primary nx-auth-submit" to="/login">Sign in</Link>;
 
   return (

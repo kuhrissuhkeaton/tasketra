@@ -51,14 +51,14 @@ describe("inbox helpers", () => {
     expect(late.when).toBe("2 days late");
     expect(late.dayKey).toBe(TODAY); // late work needs you today
     expect(items.find((i) => i.id === "task:today")!.when).toBe("Today");
-    expect(late.to).toBe("/next/projects/p1/tasks/late");
+    expect(late.to).toBe("/projects/p1/tasks/late");
   });
 
   it("turns feed items into updates, answers into things that need you, and drops the admin queue", () => {
     const items = buildInbox(NOTES as any, [], TODAY, "UTC");
     expect(items.map((i) => i.id)).toEqual(["decision:1", "activity:1"]);
-    expect(items[0]).toMatchObject({ label: "Decision answered", needsMe: true, unread: true, to: "/next/projects/p1/risks?show=decisions" });
-    expect(items[1]).toMatchObject({ title: "Samira: updated charter", project: "Case system", needsMe: false, when: "Sat", to: "/next/projects/p1" });
+    expect(items[0]).toMatchObject({ label: "Decision answered", needsMe: true, unread: true, to: "/projects/p1/risks?show=decisions" });
+    expect(items[1]).toMatchObject({ title: "Samira: updated charter", project: "Case system", needsMe: false, when: "Sat", to: "/projects/p1" });
   });
 
   it("filters and groups", () => {
@@ -70,10 +70,10 @@ describe("inbox helpers", () => {
   });
 
   it("sends old-app links into the new app where it can", () => {
-    expect(inboxLink("/app/projects/p9?tab=decisions")).toBe("/next/projects/p9/risks?show=decisions");
-    expect(inboxLink("/app/projects/p9?tab=budget")).toBe("/next/projects/p9/budget");
-    expect(inboxLink("/app/projects/p9?tab=stakeholders")).toBe("/next/projects/p9/team");
-    expect(inboxLink("/app/projects/p9?tab=charter")).toBe("/next/projects/p9/charter");
+    expect(inboxLink("/app/projects/p9?tab=decisions")).toBe("/projects/p9/risks?show=decisions");
+    expect(inboxLink("/app/projects/p9?tab=budget")).toBe("/projects/p9/budget");
+    expect(inboxLink("/app/projects/p9?tab=stakeholders")).toBe("/projects/p9/team");
+    expect(inboxLink("/app/projects/p9?tab=charter")).toBe("/projects/p9/charter");
     expect(inboxLink("/app/whats-new")).toBe("/app/whats-new");
   });
 });
@@ -103,7 +103,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/inbox"]}><ToastProvider><Routes><Route path="/next/inbox" element={<Inbox />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/inbox"]}><ToastProvider><Routes><Route path="/inbox" element={<Inbox />} /></Routes></ToastProvider></MemoryRouter>);
   });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
@@ -134,7 +134,7 @@ describe("Inbox page", () => {
     await render();
     await click(button("Send site access list"));
     expect(text()).toContain("This task is past its date.");
-    expect(container.querySelector('a[href="/next/projects/p1/tasks/late"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/projects/p1/tasks/late"]')).not.toBeNull();
     await click(button("Mark done"));
     expect(mocks.updateTask).toHaveBeenCalledWith("late", { status: "done" });
     expect(text()).not.toContain("2 days late");

@@ -138,32 +138,32 @@ describe("Workload page", () => {
   it("shows each person's weeks in a real table, and tasks with no owner", async () => {
     const today = todayKeyInZone();
     mocks.getWorkload.mockResolvedValue({ windowStart: addDays(today, -1), milestones: [], tasks: [W("Maria", addDays(today, 1)), W("Maria", addDays(today, -3)), W("Unassigned", addDays(today, 2))] });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     const row = [...container.querySelectorAll("tbody tr")][0];
     expect(row.querySelector("th")?.textContent).toContain("Maria");
     expect(row.textContent).toContain("1task due");
     expect(row.querySelector(".nx-load-late")?.textContent).toBe("1late");
     expect(container.querySelector("caption")?.textContent).toBe("Open tasks due for each person, by week");
     expect(text()).toContain("Tasks with no owner");
-    expect(container.querySelector('a[href="/next/projects/p1/tasks"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/projects/p1/tasks"]')).not.toBeNull();
   });
 
   it("says so when there is nothing to show", async () => {
     mocks.getWorkload.mockResolvedValue({ windowStart: "2026-12-06", milestones: [], tasks: [] });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(text()).toContain("No open work to show");
   });
 
   it("shows a kind message when it will not load", async () => {
     mocks.getWorkload.mockRejectedValue(new Error("down"));
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(button("Try again")).toBeDefined();
   });
 });
 
 describe("Budget page", () => {
-  const PATH = "/next/projects/:id/budget";
-  const URL = "/next/projects/p1/budget";
+  const PATH = "/projects/:id/budget";
+  const URL = "/projects/p1/budget";
 
   it("shows the totals and the spending, newest first", async () => {
     await render(URL, PATH, <Budget />);
@@ -334,7 +334,7 @@ describe("Workload page, hours", () => {
       capacity: [{ person: "Maria", hoursPerWeek: 4 }, { person: "Lee", hoursPerWeek: 40 }],
       tasks: [H("Maria", day, 6, { id: "t1", title: "Review draft", startDate: day }), H("Lee", day, 2, { startDate: day }), H("Lee", null, null)],
     });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(container.querySelector("caption")?.textContent).toBe("Hours planned for each person, by week, against their hours a week");
     const over = container.querySelector(".nx-fit-over")!;
     expect(over.textContent).toBe("6h of 4hOver by 2h");
@@ -342,14 +342,14 @@ describe("Workload page, hours", () => {
     expect(text()).toContain("1 task has no hours yet");
     expect(text()).toContain("Maria is over by 2h the week of");
     expect(text()).toContain('Move "Review draft" (6h) to Lee, who has 38h free that week.');
-    expect(container.querySelector('a[href="/next/projects/p1/tasks/t1"]')?.textContent).toBe("Open the task to move it");
+    expect(container.querySelector('a[href="/projects/p1/tasks/t1"]')?.textContent).toBe("Open the task to move it");
     await click(button("Not now"));
     expect(text()).not.toContain("Suggested fix");
   });
 
   it("starts on task counts until anyone records hours, and can switch", async () => {
     mocks.getWorkload.mockResolvedValue({ windowStart: "2026-12-06", milestones: [], tasks: [W("Maria", "2026-12-09")] });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe("Tasks due");
     await click([...container.querySelectorAll('[role="radio"]')].find((b) => b.textContent === "Hours") as HTMLElement);
     expect(text()).toContain("No task has hours yet");
@@ -358,7 +358,7 @@ describe("Workload page, hours", () => {
   it("sets someone's hours a week, with Undo", async () => {
     mocks.setCapacity.mockResolvedValue({});
     mocks.getWorkload.mockResolvedValue({ windowStart: "2026-12-06", milestones: [], capacity: [], tasks: [H("Maria", null, 3)] });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(text()).toContain("Hours a week not set");
     await click(button("Set hours a week for Maria"));
     const field = container.querySelector("#nx-cap-maria") as HTMLInputElement;
@@ -377,14 +377,14 @@ describe("Workload page, hours", () => {
   it("is view only while paused", async () => {
     currentUser = { ...currentUser, plan: "paused" };
     mocks.getWorkload.mockResolvedValue({ windowStart: "2026-12-06", milestones: [], capacity: [], tasks: [H("Maria", null, 3)] });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(button("Set hours a week for Maria")).toBeUndefined();
   });
 });
 
 describe("Budget page, categories", () => {
-  const PATH = "/next/projects/:id/budget";
-  const URL = "/next/projects/p1/budget";
+  const PATH = "/projects/:id/budget";
+  const URL = "/projects/p1/budget";
   const WITH_LINES = () => BUDGET({
     fiscalYearStartMonth: 10,
     budgetLines: [
@@ -511,7 +511,7 @@ describe("Workload page on phones (R10)", () => {
 
   it("shows one week at a time, in words, and steps through the weeks", async () => {
     mocks.getWorkload.mockResolvedValue(data());
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(phone().querySelector("h2")?.textContent).toBe(labels[0]);
     expect(phoneButton("Previous week").disabled).toBe(true);
     expect(cards().find((c) => c?.includes("Lee"))).toContain("3h of 40h37h free");
@@ -531,7 +531,7 @@ describe("Workload page on phones (R10)", () => {
   it("sets hours a week from a card, with its own field", async () => {
     mocks.setCapacity.mockResolvedValue({});
     mocks.getWorkload.mockResolvedValue(data());
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     await click(phoneButton("Set hours a week for Sam"));
     const field = phone().querySelector("#nx-cap-sam-phone") as HTMLInputElement;
     expect(phone().querySelector('label[for="nx-cap-sam-phone"]')?.textContent).toBe("Hours a week for Sam");
@@ -543,7 +543,7 @@ describe("Workload page on phones (R10)", () => {
 
   it("counts tasks due by week when that view is chosen", async () => {
     mocks.getWorkload.mockResolvedValue({ windowStart: start, milestones: [], tasks: [W("Maria", sat), W("Maria", sat), W("Maria", "2020-01-01")] });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(cards()[0]).toContain("2 tasks due");
     expect(cards()[0]).toContain("1 late");
   });
@@ -551,7 +551,7 @@ describe("Workload page on phones (R10)", () => {
   it("has no hours controls while paused", async () => {
     currentUser = { ...currentUser, plan: "paused" };
     mocks.getWorkload.mockResolvedValue(data());
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(phoneButton("Set hours a week for Sam")).toBeUndefined();
     expect(phoneButton("Next week")).toBeDefined();
   });
@@ -619,7 +619,7 @@ describe("Workload page, time off", () => {
       { id: "o1", person: null, startDate: fri, endDate: fri, note: "Holiday" },
       { id: "o2", person: "Maria", startDate: addDays(sunday, 9), endDate: addDays(sunday, 9), note: "Dentist" },
     ]));
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     const heads = [...container.querySelectorAll(".nx-wl-desk thead th")].map((th) => th.textContent);
     expect(heads[2]).toBe(`${labels[1]}Holiday: ${fmtDayNoYear(fri)}`);
     const maria = [...container.querySelectorAll(".nx-wl-desk tbody tr")].find((r) => r.textContent?.includes("Maria"))!;
@@ -633,7 +633,7 @@ describe("Workload page, time off", () => {
     mocks.getWorkload.mockResolvedValue(data());
     mocks.addTimeOff.mockResolvedValue({ timeOff: { id: "n1", person: "Maria", startDate: fri, endDate: fri, note: null } });
     mocks.deleteTimeOff.mockResolvedValue({ ok: true });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(card().textContent).toContain("No time off in these weeks");
     await click(button("Add time off"));
     expect(text()).toContain("Choose the first day off.");
@@ -656,7 +656,7 @@ describe("Workload page, time off", () => {
     mocks.getWorkload.mockResolvedValue(data([entry]));
     mocks.deleteTimeOff.mockResolvedValue({ ok: true });
     mocks.addTimeOff.mockResolvedValue({ timeOff: { ...entry, id: "o9" } });
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     await click(button(`Remove time off: Everyone, ${fmtDayNoYear(fri)}`));
     expect(mocks.deleteTimeOff).toHaveBeenCalledWith("o1");
     const listed = () => card().querySelector(".nx-list")?.textContent ?? "";
@@ -669,7 +669,7 @@ describe("Workload page, time off", () => {
   it("shows time off but cannot change it while paused", async () => {
     currentUser = { ...currentUser, plan: "paused" };
     mocks.getWorkload.mockResolvedValue(data([{ id: "o1", person: null, startDate: fri, endDate: fri, note: null }]));
-    await render("/next/workload", "/next/workload", <Workload />);
+    await render("/workload", "/workload", <Workload />);
     expect(card().textContent).toContain("Everyone (holiday)");
     expect(card().querySelector("form")).toBeNull();
     expect(card().querySelector("button")).toBeNull();

@@ -105,7 +105,7 @@ describe("task helpers", () => {
   });
 
   it("links a task inside the new app", () => {
-    expect(taskHref("p1", "t9")).toBe("/next/projects/p1/tasks/t9");
+    expect(taskHref("p1", "t9")).toBe("/projects/p1/tasks/t9");
   });
 });
 
@@ -152,12 +152,12 @@ async function click(el: HTMLElement) {
 }
 
 describe("Tasks and task detail", () => {
-  const TASK_URL = "/next/projects/p1/tasks/a";
-  const TASK_PATH = "/next/projects/:id/tasks/:taskId";
+  const TASK_URL = "/projects/p1/tasks/a";
+  const TASK_PATH = "/projects/:id/tasks/:taskId";
 
   it("lists tasks and opens the detail with one owner, one date and what it waits on", async () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
-    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/b");
+    await render(TASK_PATH, <Tasks />, "/projects/p1/tasks/b");
     expect(text()).toContain("Write the plan");
     expect(text()).toContain("Book the room");
     expect(text()).toContain("Who is doing it");
@@ -227,7 +227,7 @@ describe("Tasks and task detail", () => {
   it("adds a task and opens it", async () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A] });
     mocks.createTask.mockResolvedValue({ task: task({ id: "n", title: "Order badges" }) });
-    await render("/next/projects/:id/tasks/*", <Tasks />, "/next/projects/p1/tasks");
+    await render("/projects/:id/tasks/*", <Tasks />, "/projects/p1/tasks");
     const input = container.querySelector("#nx-new-task") as HTMLInputElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Order badges");
@@ -240,7 +240,7 @@ describe("Tasks and task detail", () => {
 
   it("asks for a name before adding", async () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A] });
-    await render("/next/projects/:id/tasks/*", <Tasks />, "/next/projects/p1/tasks");
+    await render("/projects/:id/tasks/*", <Tasks />, "/projects/p1/tasks");
     await click(button("Add"));
     expect(mocks.createTask).not.toHaveBeenCalled();
     expect(text()).toContain("Name the task first.");
@@ -250,7 +250,7 @@ describe("Tasks and task detail", () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
     await render(TASK_PATH, <Tasks />, TASK_URL);
     const link = [...container.querySelectorAll("a")].find((a) => a.textContent === "Project files")!;
-    expect(link.getAttribute("href")).toBe("/next/projects/p1#nx-files");
+    expect(link.getAttribute("href")).toBe("/projects/p1#nx-files");
     expect(text()).not.toContain("Comments and files");
     expect(container.querySelector('a[href^="/app/"]')).toBeNull();
   });
@@ -274,8 +274,8 @@ describe("Tasks and task detail", () => {
 });
 
 describe("Timeline", () => {
-  const PATH = "/next/projects/:id/timeline";
-  const URL = "/next/projects/p1/timeline";
+  const PATH = "/projects/:id/timeline";
+  const URL = "/projects/p1/timeline";
 
   it("draws bars, marks the critical path in words, and shows gates", async () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
@@ -379,8 +379,8 @@ describe("plan helpers", () => {
 });
 
 describe("Timeline: phases and milestones", () => {
-  const PATH = "/next/projects/:id/timeline";
-  const URL = "/next/projects/p1/timeline";
+  const PATH = "/projects/:id/timeline";
+  const URL = "/projects/p1/timeline";
   const PHASE = { id: "ph1", type: "phase", title: "Build", description: null, swimlane: "General", start_date: "2027-01-01", end_date: "2027-01-31", status: "in_progress", task_total: 2, task_done: 1 };
   const MS = { id: "m1", type: "milestone", title: "Plan approved", description: null, swimlane: "General", start_date: "2027-01-10", end_date: null, status: "not_started" };
   const manager = () => mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: true } });
@@ -482,7 +482,7 @@ describe("Timeline: phases and milestones", () => {
 });
 
 describe("waits on", () => {
-  const TASK_PATH = "/next/projects/:id/tasks/:taskId";
+  const TASK_PATH = "/projects/:id/tasks/:taskId";
   const manager = () => mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: true } });
   const labelled = (label: string) => [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label) as HTMLButtonElement;
   async function submit(form: HTMLFormElement) { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); }
@@ -498,7 +498,7 @@ describe("waits on", () => {
 
   it("is view only for someone who can't manage the project", async () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
-    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/b");
+    await render(TASK_PATH, <Tasks />, "/projects/p1/tasks/b");
     expect(text()).toContain("Write the plan");
     expect(container.querySelector("#nx-waits-pick")).toBeNull();
     expect(labelled("Stop waiting on Write the plan")).toBeUndefined();
@@ -506,7 +506,7 @@ describe("waits on", () => {
 
   it("shows what waits for this task", async () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
-    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/a");
+    await render(TASK_PATH, <Tasks />, "/projects/p1/tasks/a");
     expect(text()).toContain("Waiting for this");
     expect(text()).toContain("Nothing. It can start any time.");
   });
@@ -516,7 +516,7 @@ describe("waits on", () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
     mocks.addTaskDependency.mockResolvedValue({ link: { id: "l9", task_id: "b", depends_on_task_id: "c", task_title: "Build the forms", depends_on_title: "Book the room" } });
     mocks.removeTaskDependency.mockResolvedValue({ ok: true });
-    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/b");
+    await render(TASK_PATH, <Tasks />, "/projects/p1/tasks/b");
     const select = container.querySelector("#nx-waits-pick") as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["", "c"]);
     expect(container.querySelector('label[for="nx-waits-pick"]')).not.toBeNull();
@@ -534,7 +534,7 @@ describe("waits on", () => {
     mocks.listTasks.mockResolvedValue({ tasks: [A, B, C] });
     mocks.removeTaskDependency.mockResolvedValue({ ok: true });
     mocks.addTaskDependency.mockResolvedValue({ link: LINKS[0] });
-    await render(TASK_PATH, <Tasks />, "/next/projects/p1/tasks/b");
+    await render(TASK_PATH, <Tasks />, "/projects/p1/tasks/b");
     await click(labelled("Stop waiting on Write the plan"));
     expect(mocks.removeTaskDependency).toHaveBeenCalledWith("l1");
     expect(text()).toContain("Nothing. It can start any time.");

@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { activeNav, NEXT_BASE } from "../nav";
+import { activeNav, HOME_PATH } from "../nav";
 
 /** A screen from the mockups that is not built in the new app yet. Honest, with one way forward. */
 export default function Coming() {
@@ -17,7 +17,7 @@ export default function Coming() {
       <section className="nx-card nx-empty">
         <p className="nx-empty-title">This screen is being built</p>
         <p>It is part of the new Tasketra and arrives in a coming update. Your data is safe and unchanged.</p>
-        <Link to={NEXT_BASE} className="nx-btn nx-btn-outline">Back to Home</Link>
+        <Link to={HOME_PATH} className="nx-btn nx-btn-outline">Back to Home</Link>
       </section>
     </>
   );

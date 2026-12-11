@@ -25,7 +25,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 
 import { AdminOnly, FounderHub } from "../next/pages/Admin";
 import { AdminCard } from "../next/pages/Settings";
-import { ToNextAdmin } from "../App";
+import { LegacyNext } from "../App";
 import appSrc from "../App.tsx?raw";
 import nextAppSrc from "../next/NextApp.tsx?raw";
 
@@ -56,7 +56,7 @@ describe("admin pages: who sees them", () => {
     expect(host.textContent).toContain("This page is for the Tasketra admin");
     expect(host.textContent).not.toMatch(/forbidden|403|error/i);
     expect(calls.hub).not.toHaveBeenCalled();
-    expect(host.querySelector("a")?.getAttribute("href")).toBe("/next");
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/");
   });
 
   it("the admin gets the page", async () => {
@@ -76,42 +76,38 @@ describe("admin pages: who sees them", () => {
     root = createRoot(host);
     await show(<AdminCard />);
     const links = Array.from(host.querySelectorAll("a")).map((a) => [a.textContent, a.getAttribute("href")]);
-    expect(links).toContainEqual(["Open founder console", "/next/admin/founder-hub"]);
-    expect(links).toContainEqual(["Open accounts", "/next/admin/founding-members"]);
-    expect(links).toContainEqual(["Open waitlist", "/next/admin/waitlist"]);
-    expect(links).toContainEqual(["Open email", "/next/admin/email-founding-members"]);
-    expect(links).toContainEqual(["Open feedback", "/next/admin/feedback"]);
+    expect(links).toContainEqual(["Open founder console", "/admin/founder-hub"]);
+    expect(links).toContainEqual(["Open accounts", "/admin/founding-members"]);
+    expect(links).toContainEqual(["Open waitlist", "/admin/waitlist"]);
+    expect(links).toContainEqual(["Open email", "/admin/email-founding-members"]);
+    expect(links).toContainEqual(["Open feedback", "/admin/feedback"]);
     expect(host.querySelector("section")?.getAttribute("aria-labelledby")).toBe("nx-set-admin");
   });
 
   it.each([
-    ["/admin/founder-hub", "/next/admin/founder-hub"],
-    ["/admin/support/u-1", "/next/admin/support/u-1"],
-    ["/admin/support/project/p-1", "/next/admin/support/project/p-1"],
-    ["/admin/founding-members", "/next/admin/founding-members"],
-    ["/admin/feedback", "/next/admin/feedback"],
-    ["/admin/waitlist", "/next/admin/waitlist"],
-    ["/admin/email-founding-members", "/next/admin/email-founding-members"],
-  ])("the old address %s forwards to %s", async (from, to) => {
+    ["/next/admin/founder-hub", "/admin/founder-hub"],
+    ["/next/admin/support/u-1", "/admin/support/u-1"],
+    ["/next/admin/support/project/p-1", "/admin/support/project/p-1"],
+    ["/next/admin/founding-members", "/admin/founding-members"],
+    ["/next/admin/feedback", "/admin/feedback"],
+    ["/next/admin/waitlist", "/admin/waitlist"],
+    ["/next/admin/email-founding-members", "/admin/email-founding-members"],
+  ])("v260: the old address %s opens %s", async (from, to) => {
     auth.user = ADMIN;
     await show(
       <Routes>
-        <Route path="/admin/*" element={<ToNextAdmin />} />
-        <Route path="/next/*" element={<Where />} />
+        <Route path="/next/*" element={<LegacyNext />} />
+        <Route path="/*" element={<Where />} />
       </Routes>, from);
     expect(host.querySelector("[data-where]")?.textContent).toBe(to);
   });
 
-  it("the app wires the moved pages to the forwarder and the new routes behind AdminOnly", () => {
-    expect(appSrc).toContain('<Route path="/admin/founder-hub" element={<ToNextAdmin />} />');
-    expect(appSrc).toContain('<Route path="/admin/support/:userId" element={<ToNextAdmin />} />');
-    expect(appSrc).toContain('<Route path="/admin/support/project/:projectId" element={<ToNextAdmin />} />');
-    for (const r of ["waitlist", "feedback", "founding-members"]) {
-      expect(appSrc).toContain(`<Route path="/admin/${r}" element={<ToNextAdmin />} />`);
-    }
+  it("the app serves admin pages at their plain address, behind AdminOnly", () => {
+    // v260: no forwarder is needed, and one would loop now that the app is at the root.
+    expect(appSrc).not.toContain("ToNextAdmin");
+    expect(appSrc).toContain('<Route path="/next/*" element={<LegacyNext />} />');
+    expect(appSrc).toContain('<Route path="/*" element={<NextApp />} />');
     expect(appSrc).not.toMatch(/pages\/Admin(FounderHub|ProjectView|Waitlist|Feedback|FoundingMembers)/);
-    // v256: email founding members moved too; no classic admin page is left.
-    expect(appSrc).toContain('<Route path="/admin/email-founding-members" element={<ToNextAdmin />} />');
     expect(appSrc).not.toContain("AdminProtected");
     for (const r of ["admin/founder-hub", "admin/support/:userId", "admin/support/project/:projectId", "admin/founding-members", "admin/feedback", "admin/waitlist", "admin/email-founding-members"]) {
       expect(nextAppSrc).toMatch(new RegExp(`path="${r.replace(/[/:]/g, (c) => "\\" + c)}" element=\\{<AdminOnly>`));

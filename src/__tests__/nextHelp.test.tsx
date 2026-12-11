@@ -32,8 +32,8 @@ describe("shortcut rules", () => {
   it("? shows the list, G then a letter goes somewhere, other keys do nothing", () => {
     expect(readShortcut(key("?"), null, 0)).toEqual({ kind: "help" });
     expect(readShortcut(key("g"), null, 0)).toEqual({ kind: "arm" });
-    expect(readShortcut(key("m"), 1000, 1500)).toEqual({ kind: "go", path: "/next/my-work" });
-    expect(readShortcut(key("I"), 1000, 1500)).toEqual({ kind: "go", path: "/next/inbox" });
+    expect(readShortcut(key("m"), 1000, 1500)).toEqual({ kind: "go", path: "/my-work" });
+    expect(readShortcut(key("I"), 1000, 1500)).toEqual({ kind: "go", path: "/inbox" });
     expect(readShortcut(key("h"), 1000, 1000 + GO_WINDOW_MS + 1)).toBeNull();
     expect(readShortcut(key("m"), null, 0)).toBeNull();
     expect(readShortcut(key("x"), 1000, 1200)).toBeNull();
@@ -53,7 +53,7 @@ describe("shortcut rules", () => {
   });
 
   it("every help step leads into the new app, and Help is in the menu", () => {
-    expect(HELP_STEPS.every((s) => s.to.startsWith("/next"))).toBe(true);
+    expect(HELP_STEPS.every((s) => s.to.startsWith("/"))).toBe(true);
     expect(MORE_NAV.find((n) => n.path === "help")?.ready).toBe(true);
   });
 });
@@ -78,13 +78,13 @@ function Where() {
   return <p data-testid="where">{pathname}</p>;
 }
 
-async function render(url = "/next/help") {
+async function render(url = "/help") {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[url]}>
         <ToastProvider>
           <Routes>
-            <Route path="/next/*" element={<Shell><Where /><Routes><Route path="help" element={<Help />} /><Route path="*" element={<p>Other page</p>} /></Routes></Shell>} />
+            <Route path="/*" element={<Shell><Where /><Routes><Route path="help" element={<Help />} /><Route path="*" element={<p>Other page</p>} /></Routes></Shell>} />
           </Routes>
         </ToastProvider>
       </MemoryRouter>,
@@ -112,12 +112,12 @@ describe("Help page", () => {
   it("shows the path, the shortcuts and the common questions", async () => {
     await render();
     expect(container.querySelectorAll(".nx-help-step").length).toBe(HELP_STEPS.length);
-    expect(container.querySelector('a[href="/next/projects/new"]')?.textContent).toBe("Pick a template");
+    expect(container.querySelector('a[href="/projects/new"]')?.textContent).toBe("Pick a template");
     expect(text()).toContain("Go to My work");
     expect(container.querySelectorAll("details.nx-faq-item").length).toBeGreaterThan(3);
     // Guides and Recently added live in Help now; nothing links to a classic page.
     expect(container.querySelector('a[href^="/app/"]')).toBeNull();
-    expect(container.querySelector('a[href="/next/help/guides/risks"]')?.textContent).toBe("How risks work");
+    expect(container.querySelector('a[href="/help/guides/risks"]')?.textContent).toBe("How risks work");
     expect(container.querySelector("#nx-help-new")!.textContent).toContain("Recently added");
   });
 
@@ -128,7 +128,7 @@ describe("Help page", () => {
     expect(mocks.submitFeedback).not.toHaveBeenCalled();
     await type(container.querySelector("textarea")!, "How do I move a task to another project?");
     await click(button("Send"));
-    expect(mocks.submitFeedback).toHaveBeenCalledWith("How do I move a task to another project?", "/next/help");
+    expect(mocks.submitFeedback).toHaveBeenCalledWith("How do I move a task to another project?", "/help");
     expect(text()).toContain("Thanks, we got it");
     expect(container.querySelector("textarea")!.value).toBe("");
   });
@@ -147,7 +147,7 @@ describe("Help page", () => {
 describe("keyboard shortcuts in the new app", () => {
   it("? opens the list, Escape closes it and puts focus back", async () => {
     await render();
-    const helpLink = container.querySelector<HTMLAnchorElement>('a[href="/next/projects/new"]')!;
+    const helpLink = container.querySelector<HTMLAnchorElement>('a[href="/projects/new"]')!;
     helpLink.focus();
     await press("?");
     const dialog = container.querySelector('[role="dialog"]')!;
@@ -163,10 +163,10 @@ describe("keyboard shortcuts in the new app", () => {
     const box = container.querySelector("textarea")!;
     await press("g", box);
     await press("m", box);
-    expect(where()).toBe("/next/help");
+    expect(where()).toBe("/help");
     await press("g");
     await press("m");
-    expect(where()).toBe("/next/my-work");
+    expect(where()).toBe("/my-work");
     expect(text()).toContain("Other page");
   });
 });

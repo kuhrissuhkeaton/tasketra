@@ -85,9 +85,9 @@ describe("risk helpers", () => {
   });
 
   it("links risk areas into the new app", () => {
-    expect(projectHref("p1", "dependencies")).toBe("/next/projects/p1/risks?show=dependencies");
-    expect(projectHref("p1", "risks")).toBe("/next/projects/p1/risks");
-    expect(projectHref("p1", "decisions")).toBe("/next/projects/p1/risks?show=decisions");
+    expect(projectHref("p1", "dependencies")).toBe("/projects/p1/risks?show=dependencies");
+    expect(projectHref("p1", "risks")).toBe("/projects/p1/risks");
+    expect(projectHref("p1", "decisions")).toBe("/projects/p1/risks?show=decisions");
   });
 });
 
@@ -116,7 +116,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
-async function render(url = "/next/projects/p1/risks", element: React.ReactNode = <Risks />, path = "/next/projects/:id/risks") {
+async function render(url = "/projects/p1/risks", element: React.ReactNode = <Risks />, path = "/projects/:id/risks") {
   await act(async () => {
     root.render(<MemoryRouter initialEntries={[url]}><ToastProvider><Routes><Route path={path} element={element} /></Routes></ToastProvider></MemoryRouter>);
   });
@@ -210,7 +210,7 @@ describe("Risks and decisions page", () => {
   });
 
   it("opens straight to issues from a link, and changes an issue's status", async () => {
-    await render("/next/projects/p1/risks?show=issues");
+    await render("/projects/p1/risks?show=issues");
     expect(text()).toContain("Badges are late");
     await click(button("Edit: Badges are late"));
     const status = container.querySelectorAll<HTMLSelectElement>(".nx-log-edit select")[1];
@@ -221,7 +221,7 @@ describe("Risks and decisions page", () => {
 
   it("adds an assumption", async () => {
     mocks.createAssumption.mockResolvedValue({ assumption: { id: "a2", statement: "Staff stay", notes: null, status: "unconfirmed", owner_name: null, check_by: null, created_at: "2026-12-08", updated_at: "", validated_at: null } });
-    await render("/next/projects/p1/risks?show=assumptions");
+    await render("/projects/p1/risks?show=assumptions");
     await type(container.querySelector<HTMLInputElement>("#nx-qa-new-assumption")!, "Staff stay");
     await click(button("Add"));
     expect(mocks.createAssumption).toHaveBeenCalledWith("p1", "Staff stay");
@@ -229,7 +229,7 @@ describe("Risks and decisions page", () => {
   });
 
   it("lists waiting decisions and offers to ask for one here, not in the current app", async () => {
-    await render("/next/projects/p1/risks?show=decisions");
+    await render("/projects/p1/risks?show=decisions");
     expect(text()).toContain("Waiting on Executive Sponsor, due Dec 18");
     expect(button("Ask for a decision")).toBeDefined();
     expect(container.querySelector('a[href^="/app/"]')).toBeNull();
@@ -259,8 +259,8 @@ describe("Risks and decisions page", () => {
 
   it("asks which project when opened from the menu", async () => {
     mocks.getPortfolio.mockResolvedValue({ projects: [{ id: "p1", name: "Case system", closed_at: null }, { id: "p2", name: "Old", closed_at: "2026-01-01" }] });
-    await render("/next/risks", <ProjectPicker title="Risks and decisions" area="risks" />, "/next/risks");
-    expect(container.querySelector('a[href="/next/projects/p1/risks"]')?.textContent).toBe("Case system");
+    await render("/risks", <ProjectPicker title="Risks and decisions" area="risks" />, "/risks");
+    expect(container.querySelector('a[href="/projects/p1/risks"]')?.textContent).toBe("Case system");
     expect(text()).not.toContain("Old");
   });
 });
@@ -282,13 +282,13 @@ describe("decided items on the Decisions tab (Meetings, R30)", () => {
     const rows = [...decided.querySelectorAll(".nx-row")].map((r) => [...r.querySelectorAll(".nx-row-main > p")].map((p) => p.textContent).join(""));
     expect(rows[0]).toBe("Steering committee will meet on ThursdaysDecided at Steering committee, Dec 8");
     expect(rows[1]).toBe("Approve acquisition strategy: ApproveDecided by Dana Reyes");
-    expect(decided.querySelector("a")?.getAttribute("href")).toBe("/next/projects/p1/meetings/m1");
+    expect(decided.querySelector("a")?.getAttribute("href")).toBe("/projects/p1/meetings/m1");
   });
 });
 
 describe("Dependencies on Risks and decisions", () => {
   it("lists what the project waits on, soonest first, with resolved ones apart", async () => {
-    await render("/next/projects/p1/risks?show=dependencies");
+    await render("/projects/p1/risks?show=dependencies");
     expect(button("Dependencies (2)")).toBeDefined();
     const open = [...container.querySelectorAll(".nx-log-row .nx-row-title")].map((e) => e.textContent);
     expect(open.slice(0, 2)).toEqual(["W1 Vendor delivers the scanners", "W2 Badge access from Facilities"]);
@@ -300,7 +300,7 @@ describe("Dependencies on Risks and decisions", () => {
 
   it("adds a dependency", async () => {
     mocks.createDependency.mockResolvedValue({ dependency: dep({ id: "w4", title: "Server from IT", direction: "internal" }) });
-    await render("/next/projects/p1/risks?show=dependencies");
+    await render("/projects/p1/risks?show=dependencies");
     await type(container.querySelector<HTMLInputElement>("#nx-qa-new-dependency")!, "Server from IT");
     await click(button("Add"));
     expect(mocks.createDependency).toHaveBeenCalledWith("p1", "Server from IT");
@@ -309,7 +309,7 @@ describe("Dependencies on Risks and decisions", () => {
   });
 
   it("sets the needed-by date and owner, and marks it resolved with Undo", async () => {
-    await render("/next/projects/p1/risks?show=dependencies");
+    await render("/projects/p1/risks?show=dependencies");
     await click(button("Edit: Badge access from Facilities"));
     const date = container.querySelector<HTMLInputElement>('.nx-log-edit input[type="date"]')!;
     await act(async () => {
@@ -328,7 +328,7 @@ describe("Dependencies on Risks and decisions", () => {
   });
 
   it("removes one, and Undo brings it back", async () => {
-    await render("/next/projects/p1/risks?show=dependencies");
+    await render("/projects/p1/risks?show=dependencies");
     await click(button("Edit: Vendor delivers the scanners"));
     await click(button("Remove Vendor delivers the scanners"));
     expect(mocks.deleteDependency).toHaveBeenCalledWith("w2");
@@ -340,7 +340,7 @@ describe("Dependencies on Risks and decisions", () => {
 
   it("is view only for people who cannot change the plan", async () => {
     mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Case system", can_manage: false } });
-    await render("/next/projects/p1/risks?show=dependencies");
+    await render("/projects/p1/risks?show=dependencies");
     expect(container.querySelector("#nx-qa-new-dependency")).toBeNull();
     await click(button("View: Badge access from Facilities"));
     expect(container.querySelector<HTMLSelectElement>(".nx-log-edit select")!.disabled).toBe(true);

@@ -77,7 +77,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 async function settle() { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); }
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/projects/p1/team"]}><ToastProvider><Routes><Route path="/next/projects/:id/team" element={<Team />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/projects/p1/team"]}><ToastProvider><Routes><Route path="/projects/:id/team" element={<Team />} /></Routes></ToastProvider></MemoryRouter>);
   });
   await settle();
 }

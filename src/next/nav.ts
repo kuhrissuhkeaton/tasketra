@@ -4,7 +4,12 @@ import type { IconName } from "./icons";
 // `ready` marks screens already built in the new app; the rest show a
 // short "being built" page so every link goes somewhere honest.
 
-export const NEXT_BASE = "/next";
+// v260: the app lives at the plain address (app.tasketra.com/projects).
+// It used to sit under /next while the redesign ran beside the old look;
+// old /next links forward (netlify.toml and LegacyNext in App.tsx).
+export const NEXT_BASE = "";
+/** The Home page's address. Use this, not NEXT_BASE, for a link to Home. */
+export const HOME_PATH = "/";
 
 export type NavItem = { label: string; path: string; icon: IconName; ready: boolean };
 
@@ -42,7 +47,7 @@ export const PHONE_TABS: { label: string; path: string; icon: IconName }[] = [
 ];
 
 export function navHref(item: NavItem): string {
-  return item.path ? `${NEXT_BASE}/${item.path}` : NEXT_BASE;
+  return item.path ? `${NEXT_BASE}/${item.path}` : HOME_PATH;
 }
 
 /** The nav item a pathname belongs to (deeper pages light up their section). */

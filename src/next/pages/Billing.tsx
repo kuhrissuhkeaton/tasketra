@@ -15,7 +15,7 @@ import { clearBillingCache } from "../useBilling";
 // ?billing=… note intact.
 
 /** Where the start buttons go: the checkout page in the new design. */
-export const checkoutHref = (interval: "month" | "year") => `/next/billing/checkout?interval=${interval}`;
+export const checkoutHref = (interval: "month" | "year") => `/billing/checkout?interval=${interval}`;
 
 export default function Billing({ go = (url: string) => window.location.assign(url) }: { go?: (url: string) => void }) {
   useDocumentTitle("Billing");
@@ -143,7 +143,7 @@ function AddOnsCard() {
     setBusy(true);
     setError(null);
     try {
-      await api.submitFeedback(`Add-ons interest: ${note.trim() || "(no details given)"}`, "/next/billing");
+      await api.submitFeedback(`Add-ons interest: ${note.trim() || "(no details given)"}`, "/billing");
       setSent(true);
     } catch (err) {
       setError(kindMessage(err, "That did not send. Try again in a moment."));

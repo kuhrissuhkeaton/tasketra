@@ -110,7 +110,7 @@ describe("Founding members admin page", () => {
     expect(labels).toContain("Delete account: karissa+test@gmail.com");
     expect(labels).toContain("Remove founding status: karissa@gmail.com");
     const view = Array.from(host.querySelectorAll("a")).find((a) => a.getAttribute("aria-label") === "View projects: karissa@gmail.com");
-    expect(view?.getAttribute("href")).toBe("/next/admin/support/u-real");
+    expect(view?.getAttribute("href")).toBe("/admin/support/u-real");
   });
 
   it("offers no remove buttons on your own row", () => {

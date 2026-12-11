@@ -62,7 +62,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/projects/p1/close"]}><ToastProvider><Routes><Route path="/next/projects/:id/close" element={<Close />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/projects/p1/close"]}><ToastProvider><Routes><Route path="/projects/:id/close" element={<Close />} /></Routes></ToastProvider></MemoryRouter>);
   });
   await flush();
 }
@@ -92,7 +92,7 @@ describe("closure facts in words", () => {
     expect(CLOSURE_ITEMS.map((i) => i.key)).toEqual(["finalLessons", "openItemsResolved", "budgetReconciled", "stakeholderSignoff", "documentsArchived"]);
   });
   it("old closure links open this page", () => {
-    expect(newProjectHref("p1", "closure")).toBe("/next/projects/p1/close");
+    expect(newProjectHref("p1", "closure")).toBe("/projects/p1/close");
   });
 });
 

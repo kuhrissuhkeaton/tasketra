@@ -37,11 +37,11 @@ describe("Me helpers", () => {
   });
 
   it("links each change to where it lives", () => {
-    expect(activityHref({ projectId: "p1", entityType: "task", action: "updated" })).toBe("/next/projects/p1/tasks");
-    expect(activityHref({ projectId: "p1", entityType: "decision", action: "created" })).toBe("/next/projects/p1/risks?show=decisions");
-    expect(activityHref({ projectId: "p1", entityType: "meeting", action: "created" })).toBe("/next/projects/p1/meetings");
+    expect(activityHref({ projectId: "p1", entityType: "task", action: "updated" })).toBe("/projects/p1/tasks");
+    expect(activityHref({ projectId: "p1", entityType: "decision", action: "created" })).toBe("/projects/p1/risks?show=decisions");
+    expect(activityHref({ projectId: "p1", entityType: "meeting", action: "created" })).toBe("/projects/p1/meetings");
     expect(activityHref({ projectId: "p1", entityType: "stakeholder", action: "updated" })).toBe("/app/projects/p1?tab=stakeholder");
-    expect(activityHref({ projectId: "p1", entityType: "task", action: "deleted" })).toBe("/next/projects/p1");
+    expect(activityHref({ projectId: "p1", entityType: "task", action: "deleted" })).toBe("/projects/p1");
   });
 
   it("groups the last 7 days by day and sums them up", () => {
@@ -58,13 +58,13 @@ describe("Me helpers", () => {
 
   it("knows which phone tab a page belongs to, and that Meetings is not Me", () => {
     const tab = (p: string) => tabFor(p, activeNav(p));
-    expect(tab("/next/me")).toBe("me");
-    expect(tab("/next/me/")).toBe("me");
-    expect(tab("/next/meetings")).toBe("me"); // menu-only page, listed on Me
-    expect(isMePath("/next/meetings")).toBe(false);
-    expect(tab("/next/inbox")).toBe("inbox");
-    expect(tab("/next/projects/p1/meetings")).toBe("projects");
-    expect(tab("/next")).toBe("");
+    expect(tab("/me")).toBe("me");
+    expect(tab("/me/")).toBe("me");
+    expect(tab("/meetings")).toBe("me"); // menu-only page, listed on Me
+    expect(isMePath("/meetings")).toBe(false);
+    expect(tab("/inbox")).toBe("inbox");
+    expect(tab("/projects/p1/meetings")).toBe("projects");
+    expect(tab("/")).toBe("");
   });
 });
 
@@ -91,7 +91,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/me"]}><Where /><Routes><Route path="/next/me" element={<Me />} /><Route path="*" element={<p>Elsewhere</p>} /></Routes></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/me"]}><Where /><Routes><Route path="/me" element={<Me />} /><Route path="*" element={<p>Elsewhere</p>} /></Routes></MemoryRouter>);
   });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
@@ -107,7 +107,7 @@ describe("Me page", () => {
     expect(stats).toEqual(["1late", "1due today", "1in the next 7 days", "1blocked"]);
     expect(container.querySelector(".nx-me-stat-late")).not.toBeNull();
     expect(text()).toContain("2 changes in 1 project over the last 7 days.");
-    expect(container.querySelector('a[href="/next/projects/p1/risks"]')?.textContent).toBe("Added a risk: Contract award is delayed");
+    expect(container.querySelector('a[href="/projects/p1/risks"]')?.textContent).toBe("Added a risk: Contract award is delayed");
     expect(text()).toContain("Today");
     expect(text()).toContain("Yesterday");
   });
@@ -138,6 +138,6 @@ describe("Me page", () => {
     await act(async () => { btn.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(logout).toHaveBeenCalled();
-    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/next/login");
+    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/login");
   });
 });

@@ -73,7 +73,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/reports"]}><ToastProvider><Routes><Route path="/next/reports" element={<Reports />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/reports"]}><ToastProvider><Routes><Route path="/reports" element={<Reports />} /></Routes></ToastProvider></MemoryRouter>);
   });
   await flush();
 }

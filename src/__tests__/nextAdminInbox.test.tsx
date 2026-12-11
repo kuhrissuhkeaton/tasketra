@@ -31,7 +31,7 @@ vi.mock("../lib/api", async (importOriginal) => {
 import { FeedbackInbox, Waitlist } from "../next/pages/AdminPeople";
 
 const FEEDBACK = [
-  { id: "f1", message: "Love the timeline.\nCan it print?", status: "new", submitter_email: "ann@example.com", page_path: "/next/timeline", created_at: "2026-12-01T00:00:00Z", admin_note: null, notified_at: null },
+  { id: "f1", message: "Love the timeline.\nCan it print?", status: "new", submitter_email: "ann@example.com", page_path: "/timeline", created_at: "2026-12-01T00:00:00Z", admin_note: null, notified_at: null },
   { id: "f2", message: "Dark mode please", status: "shipped", submitter_email: "bo@example.com", page_path: null, created_at: "2026-11-01T00:00:00Z", admin_note: "done in v240", notified_at: "2026-11-20T00:00:00Z" },
 ];
 const SIGNUPS = [
@@ -68,7 +68,7 @@ describe("feedback inbox", () => {
     expect(host.querySelector("h1")?.textContent).toBe("Feedback");
     expect(host.textContent).toContain("1 new · 0 planned · 1 shipped");
     expect(host.textContent).toContain("Can it print?");
-    expect(host.textContent).toContain("ann@example.com · /next/timeline");
+    expect(host.textContent).toContain("ann@example.com · /timeline");
     expect(Array.from(host.querySelectorAll(".nx-pill")).map((p) => p.textContent)).toEqual(["New", "Shipped"]);
     // Every control has a visible label.
     for (const c of Array.from(host.querySelectorAll("select, input"))) expect(c.closest("label")?.textContent).toBeTruthy();

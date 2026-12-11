@@ -80,7 +80,9 @@ describe("guardPageLoad (v196.1)", () => {
     // v244: seven classic pages now forward to the new design, so fewer routes load here.
     // v252: so does checkout. Cleanup 2: and the classic project page.
     // v255-256: every admin page moved to the new look.
-    expect(routes.length).toBeGreaterThanOrEqual(20);
+    // v260: the app answers unknown addresses itself, so the classic
+    // "page not found" no longer loads here.
+    expect(routes.length).toBeGreaterThanOrEqual(19);
     const main = await readText("src/main.tsx");
     expect(main).toContain("__tasketraChunkReload = true");
     // The flag is raised before the reload is triggered.

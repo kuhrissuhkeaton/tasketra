@@ -122,7 +122,7 @@ describe("report drafting", () => {
   });
 
   it("links Share status to the new report", () => {
-    expect(projectHref("p1", "report")).toBe("/next/projects/p1/status");
+    expect(projectHref("p1", "report")).toBe("/projects/p1/status");
   });
 });
 
@@ -147,8 +147,8 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 async function render() {
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={["/next/projects/p1/status"]}>
-        <ToastProvider><Routes><Route path="/next/projects/:id/status" element={<Report />} /></Routes></ToastProvider>
+      <MemoryRouter initialEntries={["/projects/p1/status"]}>
+        <ToastProvider><Routes><Route path="/projects/:id/status" element={<Report />} /></Routes></ToastProvider>
       </MemoryRouter>,
     );
   });

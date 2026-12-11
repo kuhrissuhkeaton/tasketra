@@ -57,9 +57,9 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 async function settle() { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); }
-async function render(el: React.ReactNode, at = "/next/projects/p1/older") {
+async function render(el: React.ReactNode, at = "/projects/p1/older") {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={[at]}><Routes><Route path="/next/projects/:id/older" element={el} /><Route path="/next/projects/:id" element={el} /></Routes></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={[at]}><Routes><Route path="/projects/:id/older" element={el} /><Route path="/projects/:id" element={el} /></Routes></MemoryRouter>);
   });
   await settle();
 }
@@ -111,9 +111,9 @@ describe("older records helpers", () => {
   });
 
   it("sends the retired classic tabs to their new homes", () => {
-    for (const area of ["quality", "compliance", "raci", "procurement", "comms"]) expect(projectHref("p1", area)).toBe("/next/projects/p1/older");
-    expect(projectHref("p1", "okrs")).toBe("/next/projects/p1/charter");
-    expect(projectHref("p1", "documents")).toBe("/next/projects/p1");
+    for (const area of ["quality", "compliance", "raci", "procurement", "comms"]) expect(projectHref("p1", area)).toBe("/projects/p1/older");
+    expect(projectHref("p1", "okrs")).toBe("/projects/p1/charter");
+    expect(projectHref("p1", "documents")).toBe("/projects/p1");
   });
 });
 
@@ -176,25 +176,25 @@ describe("Older records page", () => {
 describe("Older records link on the Overview", () => {
   it("appears only when the project has older records", async () => {
     mocks.getRaci.mockResolvedValue(raci);
-    await render(<OlderRecordsLink projectId="p1" />, "/next/projects/p1");
+    await render(<OlderRecordsLink projectId="p1" />, "/projects/p1");
     const a = container.querySelector("a");
     expect(a?.textContent).toBe("Older records");
-    expect(a?.getAttribute("href")).toBe("/next/projects/p1/older");
+    expect(a?.getAttribute("href")).toBe("/projects/p1/older");
   });
 
   it("stays hidden when there is nothing, and remembers that for the session", async () => {
-    await render(<OlderRecordsLink projectId="p1" />, "/next/projects/p1");
+    await render(<OlderRecordsLink projectId="p1" />, "/projects/p1");
     expect(container.querySelector("a")).toBeNull();
     expect(mocks.listQuality).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
     root = createRoot(container);
-    await render(<OlderRecordsLink projectId="p1" />, "/next/projects/p1");
+    await render(<OlderRecordsLink projectId="p1" />, "/projects/p1");
     expect(mocks.listQuality).toHaveBeenCalledTimes(1);
   });
 
   it("does not remember a check that failed", async () => {
     mocks.listQuality.mockRejectedValue(new Error("down"));
-    await render(<OlderRecordsLink projectId="p1" />, "/next/projects/p1");
+    await render(<OlderRecordsLink projectId="p1" />, "/projects/p1");
     expect(container.querySelector("a")).toBeNull();
     expect(sessionStorage.getItem("nx-older:p1")).toBeNull();
   });

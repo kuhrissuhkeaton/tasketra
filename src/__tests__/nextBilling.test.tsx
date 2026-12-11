@@ -45,9 +45,9 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); });
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-async function render(at = "/next/billing") {
+async function render(at = "/billing") {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={[at]}><Routes><Route path="/next/billing" element={<Billing go={(u) => went.push(u)} />} /></Routes></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={[at]}><Routes><Route path="/billing" element={<Billing go={(u) => went.push(u)} />} /></Routes></MemoryRouter>);
   });
   await flush();
 }
@@ -104,11 +104,11 @@ describe("Billing page", () => {
   it("offers the trial to someone with no plan, through the checkout page", async () => {
     currentUser = { ...currentUser, plan: "free" };
     mocks.billingStatus.mockResolvedValue(status({ plan: "free", canStartTrial: true, hasBillingAccount: false }));
-    await render("/next/billing?verified=1");
+    await render("/billing?verified=1");
     expect(text()).toContain("Your email is confirmed. Next, start your 14-day free trial below.");
     const links = [...container.querySelectorAll(".nx-bill-start a")].map((a) => [a.textContent, a.getAttribute("href")]);
     expect(links).toEqual([["Start free trial, $29 a month", checkoutHref("month")], ["Start free trial, $290 a year", checkoutHref("year")]]);
-    expect(checkoutHref("year")).toBe("/next/billing/checkout?interval=year");
+    expect(checkoutHref("year")).toBe("/billing/checkout?interval=year");
     expect(button("Manage billing")).toBeUndefined();
   });
 
@@ -128,7 +128,7 @@ describe("Billing page", () => {
     expect(button("Manage billing")).toBeUndefined();
     await click(button("Tell us what you'd want"));
     await click(button("Let me know"));
-    expect(mocks.submitFeedback).toHaveBeenCalledWith("Add-ons interest: (no details given)", "/next/billing");
+    expect(mocks.submitFeedback).toHaveBeenCalledWith("Add-ons interest: (no details given)", "/billing");
     expect(text()).toContain("We have noted that you would like to hear about add-ons.");
   });
 
@@ -136,14 +136,14 @@ describe("Billing page", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     currentUser = { ...currentUser, plan: "free" };
     mocks.billingStatus.mockResolvedValue(status({ plan: "free" }));
-    await render("/next/billing?billing=success");
+    await render("/billing?billing=success");
     expect(text()).toContain("Finishing up. Your plan will update in a few seconds");
     await act(async () => { vi.advanceTimersByTime(4000); });
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it("says nothing was charged when someone leaves checkout", async () => {
-    await render("/next/billing?billing=canceled");
+    await render("/billing?billing=canceled");
     expect(text()).toContain("You left checkout. Nothing was charged and nothing changed.");
   });
 
@@ -162,7 +162,7 @@ describe("the paused notice", () => {
     currentUser = { ...currentUser, plan: "paused" };
     mocks.billingStatus.mockResolvedValue(status({ plan: "paused" }));
     await act(async () => {
-      root.render(<MemoryRouter initialEntries={["/next/billing"]}><Routes><Route path="/next/billing" element={<Shell><Billing go={() => {}} /></Shell>} /></Routes></MemoryRouter>);
+      root.render(<MemoryRouter initialEntries={["/billing"]}><Routes><Route path="/billing" element={<Shell><Billing go={() => {}} /></Shell>} /></Routes></MemoryRouter>);
     });
     await flush();
     expect(text()).not.toContain("Subscribe now");
@@ -177,7 +177,7 @@ describe("the old /app/billing address", () => {
     const { readFileSync } = await import("node:fs");
     const app: string = readFileSync("src/App.tsx", "utf8");
     expect(app).toContain('<Route path="/app/billing" element={<ToNextBilling />} />');
-    expect(app).toContain("<Navigate to={`/next/billing${path}${search}`} replace />");
+    expect(app).toContain("<Navigate to={`${NEXT_BASE}/billing${path}${search}`} replace />");
     // v252: the old checkout address forwards to the new checkout, keeping ?interval=…
     expect(app).toContain('<Route path="/app/billing/checkout" element={<ToNextBilling path="/checkout" />} />');
     expect(app).not.toContain('import("./pages/Checkout")');
@@ -187,10 +187,10 @@ describe("the old /app/billing address", () => {
     let seen = "";
     function Where() { const l = useLocation(); seen = l.pathname + l.search; return null; }
     const { Navigate } = await import("react-router-dom");
-    function ToNext() { const { search } = useLocation(); return <Navigate to={`/next/billing${search}`} replace />; }
+    function ToNext() { const { search } = useLocation(); return <Navigate to={`/billing${search}`} replace />; }
     await act(async () => {
-      root.render(<MemoryRouter initialEntries={["/app/billing?billing=success"]}><Routes><Route path="/app/billing" element={<ToNext />} /><Route path="/next/billing" element={<Where />} /></Routes></MemoryRouter>);
+      root.render(<MemoryRouter initialEntries={["/app/billing?billing=success"]}><Routes><Route path="/app/billing" element={<ToNext />} /><Route path="/billing" element={<Where />} /></Routes></MemoryRouter>);
     });
-    expect(seen).toBe("/next/billing?billing=success");
+    expect(seen).toBe("/billing?billing=success");
   });
 });

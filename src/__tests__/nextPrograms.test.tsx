@@ -104,7 +104,7 @@ describe("Programs helpers", () => {
     const items = needsLead(rows, portfolio(), people, today);
     expect(items.map((i) => i.key)).toEqual(["p-p3", "p-p2", "over", "d-d1", "risks"]);
     expect(items[0].text).toBe("Data Warehouse Move is behind: 3 tasks overdue.");
-    expect(items[2]).toMatchObject({ text: "Maria Santos is over capacity in the next four weeks.", href: "/next/workload", link: "Open workload" });
+    expect(items[2]).toMatchObject({ text: "Maria Santos is over capacity in the next four weeks.", href: "/workload", link: "Open workload" });
     expect(items[3].text).toContain("Intake Portal Redesign is waiting on a decision: Security sign-off. It is due ");
     expect(items[4].text).toBe("2 risks have no owner, starting with Data loss (Data Warehouse Move).");
     const text = programReportText({ name: "Digital Services Program", leadName: "Dana Reyes" }, rows, stats, items, today);
@@ -137,15 +137,15 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 function Where() { const l = useLocation(); return <p data-testid="where">{l.pathname}{l.search}</p>; }
-async function render(url = "/next/programs/g1") {
+async function render(url = "/programs/g1") {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[url]}>
         <ToastProvider>
           <Where />
           <Routes>
-            <Route path="/next/programs" element={<Programs />} />
-            <Route path="/next/programs/:programId" element={<Programs />} />
+            <Route path="/programs" element={<Programs />} />
+            <Route path="/programs/:programId" element={<Programs />} />
           </Routes>
         </ToastProvider>
       </MemoryRouter>,
@@ -177,10 +177,10 @@ describe("Programs page", () => {
     const headers = [...container.querySelectorAll("thead th")].map((t) => t.textContent);
     expect(headers).toEqual(["Project", "Health", "Progress", "Budget", "Spent", "Next milestone"]);
     expect(container.querySelectorAll("tbody tr").length).toBe(3);
-    expect(container.querySelector('tbody a[href="/next/projects/p1"]')?.textContent).toBe("Benefits Case Management");
+    expect(container.querySelector('tbody a[href="/projects/p1"]')?.textContent).toBe("Benefits Case Management");
     expect(text()).not.toContain("Not in the program");
     expect(text()).toContain("Needs the program lead");
-    expect(container.querySelector('a[href="/next/workload"]')?.textContent).toBe("Open workload");
+    expect(container.querySelector('a[href="/workload"]')?.textContent).toBe("Open workload");
     // Health is in words, never color alone.
     expect([...container.querySelectorAll("tbody .nx-pill")].every((p) => (p.textContent ?? "").length > 0)).toBe(true);
   });
@@ -227,7 +227,7 @@ describe("Programs page", () => {
     expect(text()).toContain("Its projects stay as they are.");
     await click(button("Delete"));
     expect(mocks.deleteProgram).toHaveBeenCalledWith("g1");
-    expect(where()).toBe("/next/programs");
+    expect(where()).toBe("/programs");
     await click(button("Undo"));
     expect(mocks.updateProgram).toHaveBeenCalledWith("g1", { restore: true });
     expect(mocks.listPrograms).toHaveBeenCalledTimes(2);
@@ -243,26 +243,26 @@ describe("Programs page", () => {
   it("an Admin starts the first program, then picks its projects", async () => {
     mocks.listPrograms.mockResolvedValue({ programs: [], teams: [{ id: "w1", name: "Digital Services", canManage: true }] });
     mocks.createProgram.mockResolvedValue({ program: program({ id: "g2", name: "New one", projects: [] }) });
-    await render("/next/programs");
+    await render("/programs");
     await click(button("Create program"));
     expect(text()).toContain("Give the program a name first.");
     expect(mocks.createProgram).not.toHaveBeenCalled();
     await type(input("Program name"), "New one");
     await click(button("Create program"));
     expect(mocks.createProgram).toHaveBeenCalledWith("w1", "New one", null);
-    expect(where()).toBe("/next/programs/g2?edit=projects");
+    expect(where()).toBe("/programs/g2?edit=projects");
     expect(text()).toContain("Projects in this program");
   });
 
   it("members with no programs get a plain explanation", async () => {
     mocks.listPrograms.mockResolvedValue({ programs: [], teams: [{ id: "w1", name: "Digital Services", canManage: false }] });
-    await render("/next/programs");
+    await render("/programs");
     expect(text()).toContain("Programs are set up by your team's Admins.");
     expect(button("Create program")).toBeUndefined();
   });
 
   it("says kindly when something does not load or a program is gone", async () => {
-    await render("/next/programs/nope");
+    await render("/programs/nope");
     expect(text()).toContain("That program is not here");
     mocks.listPrograms.mockRejectedValue(new Error("HTTP 500"));
     act(() => root.unmount());

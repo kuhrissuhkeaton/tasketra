@@ -29,6 +29,19 @@
   to = "/legal/acceptable-use"
   status = 301
 
+# v260: the app moved from /next to the plain address. Old links
+# (bookmarks, emails) forward permanently; ?query is kept by Netlify and
+# #section by the browser. Must stay above the catch-all below.
+[[redirects]]
+  from = "/next"
+  to = "/"
+  status = 301
+
+[[redirects]]
+  from = "/next/*"
+  to = "/:splat"
+  status = 301
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

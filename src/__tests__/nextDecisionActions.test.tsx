@@ -62,7 +62,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 async function render() {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/next/projects/p1/risks?show=decisions"]}><ToastProvider><Routes><Route path="/next/projects/:id/risks" element={<Risks />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/projects/p1/risks?show=decisions"]}><ToastProvider><Routes><Route path="/projects/:id/risks" element={<Risks />} /></Routes></ToastProvider></MemoryRouter>);
   });
   await flush();
 }
@@ -137,7 +137,7 @@ describe("Asking for a decision", () => {
     mocks.listStakeholders.mockResolvedValue({ stakeholders: [] });
     await render();
     await click(button("Ask for a decision"));
-    expect(container.querySelector('a[href="/next/projects/p1/team"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/projects/p1/team"]')).not.toBeNull();
   });
 });
 

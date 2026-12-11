@@ -74,7 +74,7 @@ describe("meeting helpers", () => {
 
   it("is in the menu and project links lead to it", () => {
     expect(MORE_NAV.find((n) => n.path === "meetings")?.ready).toBe(true);
-    expect(projectHref("p1", "meetings")).toBe("/next/projects/p1/meetings");
+    expect(projectHref("p1", "meetings")).toBe("/projects/p1/meetings");
   });
 });
 
@@ -100,14 +100,14 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
-async function render(url = "/next/projects/p1/meetings") {
+async function render(url = "/projects/p1/meetings") {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[url]}>
         <ToastProvider>
           <Routes>
-            <Route path="/next/projects/:id/meetings" element={<Meetings />} />
-            <Route path="/next/projects/:id/meetings/:meetingId" element={<Meetings />} />
+            <Route path="/projects/:id/meetings" element={<Meetings />} />
+            <Route path="/projects/:id/meetings/:meetingId" element={<Meetings />} />
           </Routes>
         </ToastProvider>
       </MemoryRouter>,
@@ -142,7 +142,7 @@ describe("Meetings page", () => {
   });
 
   it("adds the actions it finds in the notes", async () => {
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     expect(text()).toContain("3 actions found in your notes.");
     await click(button("Add them"));
     const sent = mocks.updateMeeting.mock.calls[0][1].action_items;
@@ -160,7 +160,7 @@ describe("Meetings page", () => {
     mocks.listMeetings.mockResolvedValue({
       meetings: [{ ...STEERING, notes: null, action_items: [{ id: "x1", text: "Add budget approval", done: false }, { id: "x2", text: "Book January", done: false }] }],
     });
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     const owner = container.querySelector<HTMLSelectElement>('select[aria-label="Owner for: Add budget approval"]')!;
     expect([...owner.options].map((o) => o.textContent)).toEqual(["No owner yet", "Jordan Lee", "Dana Reyes"]);
     await choose(owner, "u:u2");
@@ -176,7 +176,7 @@ describe("Meetings page", () => {
     const saved = mocks.updateMeeting.mock.calls[0][1].action_items;
     expect(saved).toEqual([{ id: "x1", text: "Add budget approval", done: false, taskId: "t1" }, { id: "x2", text: "Book January", done: false }]);
     expect(text()).toContain("1 task created");
-    expect(container.querySelector('a[href="/next/projects/p1/tasks/t1"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/projects/p1/tasks/t1"]')).not.toBeNull();
 
     // Undo removes the task and the link.
     await click(button("Undo"));
@@ -190,7 +190,7 @@ describe("Meetings page", () => {
     });
     mocks.createTask.mockReset();
     mocks.createTask.mockResolvedValueOnce({ task: { id: "t1" } }).mockRejectedValueOnce(new Error("HTTP 500 boom"));
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     await click(button("Create 2 tasks"));
     expect(text()).toContain("1 of 2 tasks created");
     expect(text()).toContain("The rest did not save.");
@@ -198,7 +198,7 @@ describe("Meetings page", () => {
   });
 
   it("marks an action done with Undo, and puts it back if the save fails", async () => {
-    await render("/next/projects/p1/meetings/m2");
+    await render("/projects/p1/meetings/m2");
     const box = [...container.querySelectorAll<HTMLInputElement>(".nx-meet-actions input[type=checkbox]")][1];
     await click(box);
     expect(mocks.updateMeeting.mock.calls[0][1].action_items[1].done).toBe(true);
@@ -225,7 +225,7 @@ describe("Meetings page", () => {
   });
 
   it("saves notes and details only when something changed", async () => {
-    await render("/next/projects/p1/meetings/m2");
+    await render("/projects/p1/meetings/m2");
     expect(button("Saved").disabled).toBe(true);
     await type(container.querySelector<HTMLTextAreaElement>(".nx-detail textarea")!, "We agreed on Tuesdays.");
     await click(button("Save changes"));
@@ -234,7 +234,7 @@ describe("Meetings page", () => {
   });
 
   it("deletes a meeting after asking, with Undo", async () => {
-    await render("/next/projects/p1/meetings/m2");
+    await render("/projects/p1/meetings/m2");
     await click(button("Delete meeting"));
     expect(text()).toContain("Delete this meeting? Its tasks stay.");
     await click(button("Delete"));
@@ -246,7 +246,7 @@ describe("Meetings page", () => {
 
   it("is view-only while the account is paused", async () => {
     currentUser = { ...currentUser, plan: "paused" };
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     expect(container.querySelector(".nx-meet-log")).toBeNull();
     expect(text()).not.toContain("Turn actions into tasks");
     expect(text()).not.toContain("found in your notes");
@@ -281,7 +281,7 @@ describe("decisions made in meetings (mockup R30)", () => {
   it("records a decision in one sentence, says where it went, and can undo it", async () => {
     mocks.recordMeetingDecision.mockResolvedValue({ decision: { id: "d9", title: "Steering committee will meet on Thursdays" } });
     mocks.deleteDecision.mockResolvedValue({ ok: true });
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     expect(text()).toContain("No decisions recorded yet.");
     await click(button("Record"));
     expect(container.querySelector('.nx-meet-section [role="alert"]')?.textContent).toBe("Write what was decided, in one sentence.");
@@ -304,7 +304,7 @@ describe("decisions made in meetings (mockup R30)", () => {
     mocks.listMeetings.mockResolvedValue({ meetings: [{ ...STEERING, notes: "Decision: Meet on Thursdays\nDecided: Keep the vendor" }, KICKOFF] });
     let n = 0;
     mocks.recordMeetingDecision.mockImplementation(async () => ({ decision: { id: `d${++n}` } }));
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     expect(text()).toContain("2 decisions found in your notes.");
     await click(button("Record them"));
     expect(mocks.recordMeetingDecision.mock.calls.map((c) => c[2])).toEqual(["Meet on Thursdays", "Keep the vendor"]);
@@ -315,7 +315,7 @@ describe("decisions made in meetings (mockup R30)", () => {
     mocks.listDecisions.mockResolvedValue({ decisions: [decision({})] });
     mocks.confirmDecision.mockResolvedValue({ ok: true });
     mocks.reopenDecision.mockResolvedValue({ ok: true });
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     const selects = container.querySelectorAll<HTMLSelectElement>(".nx-meet-settle select");
     expect(selects[1].disabled).toBe(true);
     await click(button("Mark as decided here"));
@@ -331,7 +331,7 @@ describe("decisions made in meetings (mockup R30)", () => {
 
   it("explains in plain words when recording does not save", async () => {
     mocks.recordMeetingDecision.mockRejectedValue(new Error("That meeting was not found. It may have been deleted."));
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     await type(container.querySelector("#nx-meet-new-decision") as HTMLInputElement, "Meet on Thursdays");
     await click(button("Record"));
     expect(container.querySelector('.nx-meet-section [role="alert"]')?.textContent).toBeTruthy();
@@ -341,7 +341,7 @@ describe("decisions made in meetings (mockup R30)", () => {
   it("a paused account sees the decisions but cannot record any", async () => {
     currentUser = { ...currentUser, plan: "paused" };
     mocks.listDecisions.mockResolvedValue({ decisions: [decision({ id: "d2", status: "resolved", title: "Meet on Thursdays", chosen_option: "Meet on Thursdays", meeting: { id: "m1", title: "Steering committee", date: "2026-12-08" } }), decision({})] });
-    await render("/next/projects/p1/meetings/m1");
+    await render("/projects/p1/meetings/m1");
     expect(container.querySelector(".nx-meet-decision")?.textContent).toContain("Meet on Thursdays");
     expect(container.querySelector("#nx-meet-new-decision")).toBeNull();
     expect(container.querySelector(".nx-meet-settle")).toBeNull();

@@ -61,9 +61,9 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 async function page() {
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={["/next/projects/p1/settings"]}>
+      <MemoryRouter initialEntries={["/projects/p1/settings"]}>
         <ToastProvider>
-          <Routes><Route path="/next/projects/:id/settings" element={<ProjectSettings />} /></Routes>
+          <Routes><Route path="/projects/:id/settings" element={<ProjectSettings />} /></Routes>
         </ToastProvider>
       </MemoryRouter>,
     );

@@ -5,7 +5,7 @@ import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
-import { NEXT_BASE } from "../nav";
+import { HOME_PATH } from "../nav";
 import { FIVE_ROLES, ROLES, fiveRoleLabel, initialsOf, inviteWords, joinedWords, kindMessage, parseEmails, roleLabel, roleOf, sortByFiveRoles, sortMembers, type Member } from "../people";
 
 /** People (mockup A2): your team, what each role can do, and invites. */
@@ -95,7 +95,7 @@ export default function People() {
     setConfirming(null);
     try {
       const result = await api.removeWorkspaceMember(workspaceId!, m.rowId);
-      if (self) { navigate(NEXT_BASE); return; }
+      if (self) { navigate(HOME_PATH); return; }
       await reload();
       const n = result.unassignedOpenTasks;
       toast.show({ title: `${m.name} was removed`, detail: n > 0 ? `${n} open ${n === 1 ? "task" : "tasks"} now ${n === 1 ? "has" : "have"} no owner.` : "Their work stays in the projects." });

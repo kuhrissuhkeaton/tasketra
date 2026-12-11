@@ -103,11 +103,11 @@ describe("navigation map", () => {
   });
 
   it("finds the section for a path, including deeper pages", () => {
-    expect(activeNav("/next")?.label).toBe("Home");
-    expect(activeNav("/next/")?.label).toBe("Home");
-    expect(activeNav("/next/projects/abc")?.label).toBe("Projects");
-    expect(activeNav("/next/nowhere")).toBeUndefined();
-    expect(navHref(MAIN_NAV[0])).toBe("/next");
-    expect(navHref(MORE_NAV[0])).toBe("/next/programs");
+    expect(activeNav("/")?.label).toBe("Home");
+    expect(activeNav("/")?.label).toBe("Home");
+    expect(activeNav("/projects/abc")?.label).toBe("Projects");
+    expect(activeNav("/nowhere")).toBeUndefined();
+    expect(navHref(MAIN_NAV[0])).toBe("/");
+    expect(navHref(MORE_NAV[0])).toBe("/programs");
   });
 });

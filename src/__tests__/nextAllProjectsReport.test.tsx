@@ -52,9 +52,9 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 const flush = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-async function render(url = "/next/reports?project=all") {
+async function render(url = "/reports?project=all") {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={[url]}><ToastProvider><Routes><Route path="/next/reports" element={<Reports />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={[url]}><ToastProvider><Routes><Route path="/reports" element={<Reports />} /></Routes></ToastProvider></MemoryRouter>);
   });
   await flush();
 }
@@ -137,7 +137,7 @@ describe("All my projects in Reports", () => {
 
   it("switching to one project goes back to the one-project report", async () => {
     mocks.getPortfolio.mockResolvedValue({ projects: [{ id: "p1", name: "Intake Portal", closed_at: null }] });
-    await render("/next/reports?project=p1");
+    await render("/reports?project=p1");
     expect((container.querySelector("#nx-rb-project") as HTMLSelectElement).value).toBe("p1");
     expect(mocks.getWeeklySync).not.toHaveBeenCalled();
   });
@@ -152,10 +152,10 @@ describe("the classic Weekly sync address", () => {
     await act(async () => {
       root.render(<MemoryRouter initialEntries={["/app/sync"]}><Routes>
         <Route path="/app/sync" element={<ToNext to="/reports?project=all" />} />
-        <Route path="/next/*" element={<Where />} />
+        <Route path="/*" element={<Where />} />
       </Routes></MemoryRouter>);
     });
-    expect(container.querySelector("[data-where]")!.textContent).toBe("/next/reports?project=all");
-    expect(WHERE_MOVED.find((m) => m.was === "Weekly sync")?.to).toBe("/next/reports?project=all");
+    expect(container.querySelector("[data-where]")!.textContent).toBe("/reports?project=all");
+    expect(WHERE_MOVED.find((m) => m.was === "Weekly sync")?.to).toBe("/reports?project=all");
   });
 });

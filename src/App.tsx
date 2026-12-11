@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from "./lib/auth-context";
 import { ConfirmProvider } from "./components/ConfirmDialog";
 import { TrialIntentRedirect } from "./components/TrialIntentRedirect";
 import { newProjectHref } from "./next/project";
-import { NEXT_BASE } from "./next/nav";
+import { HOME_PATH, NEXT_BASE } from "./next/nav";
 import { guideForClassicArticle } from "./next/guides";
 import { lazyPage } from "./lib/lazyPage";
 
@@ -37,12 +37,16 @@ const Terms = docPage(() => import("./pages/legal/Terms"));
 const Privacy = docPage(() => import("./pages/legal/Privacy"));
 const AcceptableUse = docPage(() => import("./pages/legal/AcceptableUse"));
 const Cookies = docPage(() => import("./pages/legal/Cookies"));
-const NotFound = lazyPage(() => import("./pages/NotFound"));
 // The new app built from the approved mockups, beside the current one until switch-over.
 const NextApp = lazyPage(() => import("./next/NextApp"));
-// Start fetching the new app as soon as this file runs on a /next address,
+// Start fetching the app as soon as this file runs on an app address,
 // rather than after the first render. Same module, so lazyPage reuses it.
-if (typeof window !== "undefined" && window.location.pathname.startsWith("/next")) void import("./next/NextApp").catch(() => undefined);
+// Public pages (sign-in, shared links, legal) skip it.
+const PUBLIC_PREFIXES = ["/login", "/forgot-password", "/reset-password", "/verify-email", "/invite", "/s/", "/d/", "/r/", "/legal"];
+export function isAppAddress(pathname: string): boolean {
+  return !PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p.endsWith("/") ? p : `${p}/`));
+}
+if (typeof window !== "undefined" && isAppAddress(window.location.pathname)) void import("./next/NextApp").catch(() => undefined);
 
 function RouteLoading() {
   return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
@@ -56,7 +60,7 @@ export { TrialIntentRedirect };
 export const MOVED_STATE = { nxMoved: true } as const;
 
 export function ToNext({ to }: { to: string }) {
-  return <Navigate to={`/next${to}`} replace state={MOVED_STATE} />;
+  return <Navigate to={`${NEXT_BASE}${to}` || HOME_PATH} replace state={MOVED_STATE} />;
 }
 
 /** A classic project page forwards to its new-design area. A tab the new
@@ -85,14 +89,17 @@ export function ToNextGuides() {
  *  v252: so does the old checkout address, keeping ?interval=… */
 function ToNextBilling({ path = "" }: { path?: string }) {
   const { search } = useLocation();
-  return <Navigate to={`/next/billing${path}${search}`} replace />;
+  return <Navigate to={`${NEXT_BASE}/billing${path}${search}`} replace />;
 }
 
-/** v255-256: every admin page moved to the new look. Old
- *  addresses (bookmarks, the accounts page, inbox links) forward there. */
-export function ToNextAdmin() {
-  const { pathname } = useLocation();
-  return <Navigate to={`${NEXT_BASE}${pathname}`} replace />;
+/** v260: the app used to live under /next. An old /next link (a bookmark,
+ *  an email, an inbox note) opens the same page at the plain address,
+ *  keeping its ?query and #section. netlify.toml forwards full page loads;
+ *  this catches links followed inside the app. */
+export function LegacyNext() {
+  const { pathname, search, hash, state } = useLocation();
+  const rest = pathname.replace(/^\/next(?=\/|$)/, "");
+  return <Navigate to={`${rest || HOME_PATH}${search}${hash}`} replace state={state} />;
 }
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -103,24 +110,12 @@ function Protected({ children }: { children: React.ReactNode }) {
   return <><TrialIntentRedirect />{children}</>;
 }
 
-function Root() {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
-  if (user) return <Navigate to="/app" replace />;
-  // Marketing/waitlist content lives on tasketra.com root, a separate site --
-  // this app has no logged-out landing page of its own anymore, on any
-  // hostname (including raw Netlify preview/deploy subdomains), so always
-  // send a logged-out visitor straight to login.
-  return <Navigate to="/login" replace />;
-}
-
 export default function App() {
   return (
     <AuthProvider>
       <ConfirmProvider>
         <Suspense fallback={<RouteLoading />}>
           <Routes>
-            <Route path="/" element={<Root />} />
             <Route path="/login" element={<SignIn />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
@@ -143,13 +138,6 @@ export default function App() {
             <Route path="/app/people" element={<ToNext to="/people" />} />
             <Route path="/app/founding" element={<ToNext to="/settings#nx-set-founding" />} />
             <Route path="/app/activity" element={<ToNext to="/me" />} />
-            <Route path="/admin/waitlist" element={<ToNextAdmin />} />
-            <Route path="/admin/feedback" element={<ToNextAdmin />} />
-            <Route path="/admin/founding-members" element={<ToNextAdmin />} />
-            <Route path="/admin/founder-hub" element={<ToNextAdmin />} />
-            <Route path="/admin/email-founding-members" element={<ToNextAdmin />} />
-            <Route path="/admin/support/:userId" element={<ToNextAdmin />} />
-            <Route path="/admin/support/project/:projectId" element={<ToNextAdmin />} />
             <Route path="/app/projects/:id" element={<ProjectRoute />} />
             <Route path="/app/projects/:id/print/risks" element={<Protected><RiskPrint /></Protected>} />
             <Route path="/app/projects/:id/print/snapshot" element={<Protected><SnapshotPrint /></Protected>} />
@@ -163,8 +151,11 @@ export default function App() {
             <Route path="/legal/privacy" element={<Privacy />} />
             <Route path="/legal/acceptable-use" element={<AcceptableUse />} />
             <Route path="/legal/cookies" element={<Cookies />} />
-            <Route path="/next/*" element={<NextApp />} />
-            <Route path="*" element={<NotFound />} />
+            <Route path="/next/*" element={<LegacyNext />} />
+            {/* v260: the app itself, at the plain address. A signed-out
+                visitor is sent to /login by its Protected wrapper, and an
+                unknown address shows its own kind "page not found". */}
+            <Route path="/*" element={<NextApp />} />
           </Routes>
         </Suspense>
       </ConfirmProvider>

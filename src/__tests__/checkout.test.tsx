@@ -52,7 +52,7 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-async function renderPage(url = "/next/billing/checkout") {
+async function renderPage(url = "/billing/checkout") {
   await act(async () => { root.render(<MemoryRouter initialEntries={[url]}><Checkout /></MemoryRouter>); });
   await flush(); await flush();
 }
@@ -75,7 +75,7 @@ describe("Checkout page", () => {
   });
 
   it("shows the yearly price and asks for a yearly session when ?interval=year", async () => {
-    await renderPage("/next/billing/checkout?interval=year");
+    await renderPage("/billing/checkout?interval=year");
     expect(m.embedded).toHaveBeenCalledWith("year");
     expect(container.textContent).toContain("$290 per year");
     expect(container.textContent).not.toContain("$29 per month");
@@ -106,13 +106,13 @@ describe("Checkout page", () => {
     await renderPage();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("We could not start checkout just now. Nothing was charged.");
     const back = [...container.querySelectorAll("a")].find((a) => a.textContent === "Back to Billing")!;
-    expect(back.getAttribute("href")).toBe("/next/billing");
+    expect(back.getAttribute("href")).toBe("/billing");
     expect(container.querySelector('a[href^="/app/"]')).toBeNull();
   });
 
   it("v252: Billing's start buttons open this page in the new design", () => {
-    expect(checkoutHref("month")).toBe("/next/billing/checkout?interval=month");
-    expect(checkoutHref("year")).toBe("/next/billing/checkout?interval=year");
+    expect(checkoutHref("month")).toBe("/billing/checkout?interval=month");
+    expect(checkoutHref("year")).toBe("/billing/checkout?interval=year");
   });
 
   it("offers the hosted fallback when Stripe.js itself can't load", async () => {

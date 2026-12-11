@@ -72,14 +72,14 @@ describe("project helpers", () => {
   });
 
   it("links rebuilt areas inside the new app and the rest to the current app", () => {
-    expect(projectHref("p1")).toBe("/next/projects/p1");
-    expect(projectHref("p1", "charter")).toBe("/next/projects/p1/charter");
-    expect(projectHref("p1", "stakeholders")).toBe("/next/projects/p1/team");
-    expect(projectHref("p1", "closure")).toBe("/next/projects/p1/close");
-    expect(projectHref("p1", "trash")).toBe("/next/projects/p1/trash");
-    expect(projectHref("p1", "export")).toBe("/next/projects/p1/decision-record");
-    expect(projectHref("p1", "connections")).toBe("/next/projects/p1/settings#nx-ps-webhook-card");
-    expect(projectHref("p1", "templates")).toBe("/next/projects/p1/settings#nx-ps-tpl-card");
+    expect(projectHref("p1")).toBe("/projects/p1");
+    expect(projectHref("p1", "charter")).toBe("/projects/p1/charter");
+    expect(projectHref("p1", "stakeholders")).toBe("/projects/p1/team");
+    expect(projectHref("p1", "closure")).toBe("/projects/p1/close");
+    expect(projectHref("p1", "trash")).toBe("/projects/p1/trash");
+    expect(projectHref("p1", "export")).toBe("/projects/p1/decision-record");
+    expect(projectHref("p1", "connections")).toBe("/projects/p1/settings#nx-ps-webhook-card");
+    expect(projectHref("p1", "templates")).toBe("/projects/p1/settings#nx-ps-tpl-card");
   });
 
   it("offers the built-in templates, saved ones, then a blank start", () => {
@@ -100,24 +100,24 @@ describe("project helpers", () => {
 describe("Projects list", () => {
   it("lists open projects with stage, progress and health in words, closed ones apart", async () => {
     mocks.getPortfolio.mockResolvedValue({ projects: [summary({}), summary({ id: "p2", name: "Old pilot", closed_at: "2026-11-01" })] });
-    await render(<Route path="/next/projects" element={<Projects />} />, "/next/projects");
+    await render(<Route path="/projects" element={<Projects />} />, "/projects");
     const open = container.querySelector('[aria-label="Open projects"]')!;
     expect(open.textContent).toContain("Case system");
     expect(open.textContent).toContain("Stage: Plan · 18 of 62 tasks done");
     expect(open.textContent).toContain("On track");
     expect(container.querySelector('[aria-label="Closed projects"]')?.textContent).toContain("Old pilot");
-    expect(container.querySelector('a[href="/next/projects/new"]')?.textContent).toBe("New project");
+    expect(container.querySelector('a[href="/projects/new"]')?.textContent).toBe("New project");
   });
 
   it("offers a template on the first visit, and explains when paused", async () => {
     mocks.getPortfolio.mockResolvedValue({ projects: [] });
-    await render(<Route path="/next/projects" element={<Projects />} />, "/next/projects");
+    await render(<Route path="/projects" element={<Projects />} />, "/projects");
     expect(text()).toContain("Let us get your first project going");
-    expect(container.querySelector('a[href="/next/projects/new"]')?.textContent).toBe("Start from a template");
+    expect(container.querySelector('a[href="/projects/new"]')?.textContent).toBe("Start from a template");
     currentUser = { ...currentUser, plan: "paused" };
-    await render(<Route path="/next/projects" element={<Projects />} />, "/next/projects");
+    await render(<Route path="/projects" element={<Projects />} />, "/projects");
     expect(text()).toContain("new projects cannot be added until you subscribe");
-    expect(container.querySelector('a[href="/next/projects/new"]')).toBeNull();
+    expect(container.querySelector('a[href="/projects/new"]')).toBeNull();
   });
 });
 
@@ -126,9 +126,9 @@ describe("Pick a starting point", () => {
     mocks.listUserTemplates.mockResolvedValue({ templates: [] });
     mocks.createProject.mockResolvedValue({ project: { id: "new1" } });
     await render(<>
-      <Route path="/next/projects/new" element={<NewProject />} />
-      <Route path="/next/projects/:id" element={<p>OPENED</p>} />
-    </>, "/next/projects/new");
+      <Route path="/projects/new" element={<NewProject />} />
+      <Route path="/projects/:id" element={<p>OPENED</p>} />
+    </>, "/projects/new");
     const radios = [...container.querySelectorAll('input[type="radio"]')] as HTMLInputElement[];
     expect(radios[0].checked).toBe(true);
     // The submit button names what will happen.
@@ -154,7 +154,7 @@ describe("Pick a starting point", () => {
   it("asks an account with no trial to start one, instead of a form it cannot use", async () => {
     currentUser = { ...currentUser, plan: "free" };
     mocks.listUserTemplates.mockResolvedValue({ templates: [] });
-    await render(<Route path="/next/projects/new" element={<NewProject />} />, "/next/projects/new");
+    await render(<Route path="/projects/new" element={<NewProject />} />, "/projects/new");
     expect(text()).toContain("Start your free trial to create projects");
     expect(text()).toContain("You can keep working in the projects you were invited to.");
     expect(container.querySelector('a[href="/app/billing"]')?.textContent).toBe("Start your 14-day free trial");
@@ -163,7 +163,7 @@ describe("Pick a starting point", () => {
 
   it("creates a blank project without a template", async () => {
     mocks.listUserTemplates.mockResolvedValue({ templates: [] });
-    await render(<Route path="/next/projects/new" element={<NewProject />} />, "/next/projects/new");
+    await render(<Route path="/projects/new" element={<NewProject />} />, "/projects/new");
     const blank = [...container.querySelectorAll('input[type="radio"]')].at(-1) as HTMLInputElement;
     await act(async () => { blank.click(); });
     expect(container.querySelector('button[type="submit"]')?.textContent).toBe("Create blank project");
@@ -192,7 +192,7 @@ describe("Project home", () => {
 
   it("shows the stage rail, what this stage produces, one next step and a coach tip", async () => {
     setup();
-    await render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+    await render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
     expect(container.querySelector("h1")?.textContent).toBe("Benefits Case Management");
     expect(container.querySelector('[aria-current="step"]')?.textContent).toContain("InitiateIn progress");
     expect(text()).toContain("What you will have when Initiate is done");
@@ -204,16 +204,16 @@ describe("Project home", () => {
     const pills = [...container.querySelectorAll(".nx-list .nx-pill")].map((p) => p.textContent);
     expect(pills).toEqual(["Done", "To do"]);
     // Not-yet-rebuilt areas open the current app.
-    expect([...container.querySelectorAll('a[href="/next/projects/p1/charter"]')].map((a) => a.textContent)).toContain("Write the charter");
+    expect([...container.querySelectorAll('a[href="/projects/p1/charter"]')].map((a) => a.textContent)).toContain("Write the charter");
     // The charter at a glance, with the way in.
     expect(container.textContent).toContain("No charter yet. It says why the project exists");
-    expect([...container.querySelectorAll('a[href="/next/projects/p1/charter"]')].map((a) => a.textContent)).toContain("Start the charter");
+    expect([...container.querySelectorAll('a[href="/projects/p1/charter"]')].map((a) => a.textContent)).toContain("Start the charter");
   });
 
   it("moves to the next stage and reloads", async () => {
     setup();
     mocks.updateProject.mockResolvedValue({ project: {} });
-    await render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+    await render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
     const move = [...container.querySelectorAll("button")].find((b) => b.textContent === "Move to Plan")!;
     await act(async () => { move.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -224,14 +224,14 @@ describe("Project home", () => {
   it("hides the move button for a paused account", async () => {
     setup();
     currentUser = { ...currentUser, plan: "paused" };
-    await render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+    await render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
     expect([...container.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Move to"))).toBe(false);
   });
 
   it("says plainly when the project cannot load", async () => {
     setup();
     mocks.getProject.mockRejectedValue(new Error("x"));
-    await render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+    await render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
     expect(text()).toContain("We could not load this project");
   });
 });
@@ -262,7 +262,7 @@ describe("Quick check-in on the project Home (v250)", () => {
       el.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
-  const open = () => render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+  const open = () => render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
 
   it("writes the check-in right on the card, with no link to the classic app", async () => {
     setup();
@@ -359,7 +359,7 @@ describe("Files on the project Overview", () => {
     mocks.getPortfolio.mockResolvedValue({ projects: [] });
     mocks.listDocuments.mockResolvedValue({ documents: FILES, storage: { usedBytes: 0, capBytes: 1 } });
   }
-  const page = () => render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1");
+  const page = () => render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
   const card = () => container.querySelector(".nx-files")!;
   const button = (label: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === label || b.getAttribute("aria-label") === label) as HTMLButtonElement | undefined;
   const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -381,7 +381,7 @@ describe("Files on the project Overview", () => {
 
   it("v250: the Files card is the target of a task's Project files link", async () => {
     setup();
-    await render(<Route path="/next/projects/:id" element={<ProjectHome />} />, "/next/projects/p1#nx-files");
+    await render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1#nx-files");
     expect(container.querySelector("section#nx-files h2")?.textContent).toBe("Files (2)");
   });
 

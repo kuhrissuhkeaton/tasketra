@@ -2,7 +2,7 @@
 // changed. Built from the notifications feed and your own tasks. Pure.
 import type { NotificationItem } from "../lib/api";
 import { dayKeyInZone, fmtDay, fmtTime } from "../lib/format";
-import { NEXT_BASE } from "./nav";
+import { HOME_PATH } from "./nav";
 import { projectHref, taskHref } from "./project";
 import { dueState, type MyTask } from "./today";
 
@@ -40,7 +40,7 @@ export function inboxLink(to: string): string {
   const m = to.match(/^\/app\/projects\/([^/?#]+)(?:\?tab=([^&#]+))?/);
   if (m) return projectHref(m[1], m[2] ? decodeURIComponent(m[2]) : "home");
   if (to === "/app/whats-new" || to.startsWith("/admin")) return to;
-  return to.startsWith("/app") ? to : NEXT_BASE;
+  return to.startsWith("/app") ? to : HOME_PATH;
 }
 
 /** "Ana: updated task "X" · Case system" -> the text and the project. */

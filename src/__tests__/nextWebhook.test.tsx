@@ -112,7 +112,7 @@ describe("Webhook in Project settings", () => {
   it("points the creator to Settings when there's no address yet", async () => {
     await show(<ProjectWebhookCard project={project} canSwitch onChanged={() => {}} />);
     expect(container.textContent).toContain("Off: nothing is being sent.");
-    expect(container.querySelector("a")!.getAttribute("href")).toBe("/next/settings#nx-set-webhook-card");
+    expect(container.querySelector("a")!.getAttribute("href")).toBe("/settings#nx-set-webhook-card");
     expect(button("Start sending")).toBeUndefined();
   });
 

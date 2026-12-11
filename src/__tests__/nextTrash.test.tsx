@@ -66,12 +66,12 @@ describe("trash helpers", () => {
     expect(trashKind({ entity_type: "status_update" })).toBe("Status check-in");
     expect(trashKind({ entity_type: "document" })).toBe("File");
     expect(sortTrash(ITEMS as any).map((i) => i.id)).toEqual(["t1", "s1", "r1"]);
-    expect(projectHref("p1", "trash")).toBe("/next/projects/p1/trash");
+    expect(projectHref("p1", "trash")).toBe("/projects/p1/trash");
   });
 });
 
 describe("Deleted items in a project", () => {
-  const page = () => render("/next/projects/p1/trash", "/next/projects/:id/trash", <Trash />);
+  const page = () => render("/projects/p1/trash", "/projects/:id/trash", <Trash />);
 
   it("lists what was deleted, newest first, with a labeled Restore for each", async () => {
     await page();
@@ -122,7 +122,7 @@ describe("Deleted items in a project", () => {
 describe("Recently deleted projects", () => {
   it("appear only when there are some, and restore with one click", async () => {
     mocks.listDeletedProjects.mockResolvedValue({ projects: [{ id: "p9", name: "Old pilot", deleted_at: "2026-12-02T10:00:00Z" }] });
-    await render("/next/projects", "/next/projects", <Projects />);
+    await render("/projects", "/projects", <Projects />);
     expect(container.textContent).toContain("Recently deleted");
     expect(container.textContent).toContain("Deleted Dec 2, 2026");
     await act(async () => { (container.querySelector('[aria-label="Restore project Old pilot"]') as HTMLButtonElement).click(); });
@@ -134,7 +134,7 @@ describe("Recently deleted projects", () => {
 
   it("stay out of sight when nothing was deleted or the list can't load", async () => {
     mocks.listDeletedProjects.mockRejectedValue(new Error("down"));
-    await render("/next/projects", "/next/projects", <Projects />);
+    await render("/projects", "/projects", <Projects />);
     expect(container.textContent).not.toContain("Recently deleted");
   });
 });

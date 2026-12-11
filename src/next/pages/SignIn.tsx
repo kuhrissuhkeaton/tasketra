@@ -7,13 +7,13 @@ import { rememberTrialIntent } from "../../lib/trialIntent";
 import { markTimezoneFilled } from "../../lib/timezoneNote";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { AuthFrame, PasswordInput } from "../AuthFrame";
-import { NEXT_BASE } from "../nav";
+import { HOME_PATH, NEXT_BASE } from "../nav";
 import { PRO_ANNUAL_USD, PRO_MONTHLY_USD } from "../../lib/pricing";
 
 type Mode = "login" | "register";
 
 /**
- * Sign in or create account (mockup U0), at /login and /next/login. Uses the
+ * Sign in or create account (mockup U0), at /login. Uses the
  * same sign-in and sign-up endpoints as before and carries everything the
  * older page did: a friend's referral code (?ref=), where the signup began
  * (?src=, ?plan=) for the signup events, the "did you mean" email fix, and
@@ -36,7 +36,7 @@ export default function SignIn() {
   const signupStarted = useRef(false);
   useDocumentTitle(mode === "register" ? "Create your account" : "Sign in");
 
-  if (!loading && user) return <Navigate to={NEXT_BASE} replace />;
+  if (!loading && user) return <Navigate to={HOME_PATH} replace />;
 
   const props = (): Record<string, string> => (source ? { plan, source } : { plan });
 
@@ -68,7 +68,7 @@ export default function SignIn() {
         rememberTrialIntent(email);
       }
       await refresh();
-      navigate(mode === "register" ? `${NEXT_BASE}/billing` : NEXT_BASE, { replace: true });
+      navigate(mode === "register" ? `${NEXT_BASE}/billing` : HOME_PATH, { replace: true });
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.");
       if (err instanceof ApiError && err.suggestion) setSuggestion(err.suggestion);

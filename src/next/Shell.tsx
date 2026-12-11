@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
-import { MAIN_NAV, MORE_NAV, NEXT_BASE, PHONE_TABS, activeNav, isMePath, navHref, tabFor, type NavItem } from "./nav";
+import { MAIN_NAV, MORE_NAV, HOME_PATH, NEXT_BASE, PHONE_TABS, activeNav, isMePath, navHref, tabFor, type NavItem } from "./nav";
 import { clearBillingCache } from "./useBilling";
 import { useRootAttrs } from "./appearance";
 import { readShortcut } from "./shortcuts";
@@ -85,7 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <a className="nx-skip" href="#nx-main">Skip to content</a>
       <div className="nx-layout">
         <header className="nx-topbar">
-          <Logo to={NEXT_BASE} />
+          <Logo to={HOME_PATH} />
           <button
             ref={menuBtn}
             type="button"
@@ -100,7 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <nav id="nx-side" aria-label="Main" className={`nx-side${menuOpen ? " nx-side-open" : ""}`}>
           <div className="nx-side-head">
-            <Logo to={NEXT_BASE} />
+            <Logo to={HOME_PATH} />
             <button
               type="button"
               className="nx-menu-btn nx-side-close"

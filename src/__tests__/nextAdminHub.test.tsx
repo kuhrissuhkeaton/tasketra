@@ -178,7 +178,7 @@ describe("Founder Hub admin page", () => {
     expect(text).toContain("Cancellations (30 days)");
     expect(text).toContain("Pulse emails sent (30 days)");
     expect(text).toContain("replies go to your inbox and aren't tracked here");
-    expect(host.querySelector('a[href="/next/admin/feedback"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/admin/feedback"]')).not.toBeNull();
     const hrefs = Array.from(host.querySelectorAll("a")).map((a) => a.getAttribute("href"));
     expect(hrefs).toContain("https://sentry.io");
     expect(hrefs).toContain("https://plausible.io");

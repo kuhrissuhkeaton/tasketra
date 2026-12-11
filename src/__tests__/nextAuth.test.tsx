@@ -55,7 +55,7 @@ async function render(path: string, route: string, el: React.ReactNode) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path={route} element={el} />
-          <Route path="/next/*" element={<Where />} />
+          <Route path="/*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -80,7 +80,7 @@ describe("Sign in at /login", () => {
     type($("#nx-password"), "secret123");
     await submit(); await flush();
     expect(mocks.login).toHaveBeenCalledWith("me@example.com", "secret123");
-    expect(where()).toBe("/next");
+    expect(where()).toBe("/");
   });
 
   it("passes a friend's referral code to signup, says so, and goes on to Billing", async () => {
@@ -95,7 +95,7 @@ describe("Sign in at /login", () => {
     await submit(); await flush();
     expect(mocks.register).toHaveBeenCalledWith("new@example.com", "secret123", "abc123");
     expect(tracked.find((t) => t.name === "signup_completed")?.props).toEqual({ plan: "none", source: "decision-link" });
-    expect(where()).toBe("/next/billing");
+    expect(where()).toBe("/billing");
   });
 
   it("offers the corrected email when the server spots a typo", async () => {
@@ -157,7 +157,7 @@ describe("Reset password", () => {
     type($("#nx-new-pw-2"), "secret123");
     await submit(); await flush();
     expect(mocks.resetPassword).toHaveBeenCalledWith("t1", "secret123");
-    expect(where()).toBe("/next");
+    expect(where()).toBe("/");
   });
 
   it("offers a new link when the address is incomplete", async () => {
@@ -181,7 +181,7 @@ describe("Email confirmation", () => {
     auth.user = { id: "u1", email: "me@gmial.com", emailVerified: false };
     mocks.resendVerification.mockResolvedValue({ ok: true, email: "me@gmial.com" });
     mocks.changeUnverifiedEmail.mockResolvedValue({ ok: true, email: "me@gmail.com", verificationEmailSent: true });
-    await render("/next", "/next", <CheckEmailGate />);
+    await render("/", "/", <CheckEmailGate />);
     expect(container.textContent).toContain("me@gmial.com");
     await act(async () => { buttonNamed("Send it again").click(); });
     await flush();

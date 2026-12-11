@@ -5,7 +5,7 @@ import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { fmtBytes, fmtDay, fmtMoment } from "../../lib/format";
 import { PRO_ANNUAL_USD, PRO_MONTHLY_USD } from "../../lib/pricing";
-import { NEXT_BASE } from "../nav";
+import { HOME_PATH, NEXT_BASE } from "../nav";
 import { LoadError, Loading } from "../states";
 
 /**
@@ -26,7 +26,7 @@ export function AdminOnly({ children }: { children: ReactNode }) {
       <section className="nx-card nx-empty" role="status">
         <h1 className="nx-empty-title">This page is for the Tasketra admin</h1>
         <p>Your account doesn't have access to it. Everything else in Tasketra works as usual.</p>
-        <Link className="nx-btn nx-btn-outline" to={NEXT_BASE}>Back to Home</Link>
+        <Link className="nx-btn nx-btn-outline" to={HOME_PATH}>Back to Home</Link>
       </section>
     );
   }

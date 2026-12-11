@@ -60,7 +60,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 async function render(withShell = false) {
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={["/next/settings"]}>
+      <MemoryRouter initialEntries={["/settings"]}>
         <ToastProvider>{withShell ? <Shell><Settings /></Shell> : <Settings />}</ToastProvider>
       </MemoryRouter>,
     );
@@ -172,7 +172,7 @@ describe("Settings page", () => {
 
   it("links to the new Billing page; nothing opens the classic account page", async () => {
     await render();
-    expect(container.querySelector('a[href="/next/billing"]')?.textContent).toBe("Open billing");
+    expect(container.querySelector('a[href="/billing"]')?.textContent).toBe("Open billing");
     expect(container.querySelectorAll('a[href="/app/account"]').length).toBe(0);
     const heads = [...container.querySelectorAll("h2")].map((h) => h.textContent);
     expect(heads).toEqual(["Profile", "Profile photo", "Appearance", "Notifications", "Password", "Signed-in devices", "Your referral link", "Connect your AI", "Webhook", "Plan and billing", "Delete your account"]);

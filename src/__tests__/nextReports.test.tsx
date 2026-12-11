@@ -135,9 +135,9 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 
-async function render(url = "/next/reports") {
+async function render(url = "/reports") {
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={[url]}><ToastProvider><Routes><Route path="/next/reports" element={<Reports />} /></Routes></ToastProvider></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={[url]}><ToastProvider><Routes><Route path="/reports" element={<Reports />} /></Routes></ToastProvider></MemoryRouter>);
   });
   for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
@@ -176,7 +176,7 @@ describe("Reports page", () => {
   });
 
   it("opens the project named in the link", async () => {
-    await render("/next/reports?project=p2");
+    await render("/reports?project=p2");
     expect(mocks.listRisks).toHaveBeenCalledWith("p2");
     expect(preview()).toContain("Pilot rollout");
   });

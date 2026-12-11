@@ -56,24 +56,24 @@ function freshRoot() { act(() => root.unmount()); root = createRoot(container); 
 async function renderAt(path: string, routes: React.ReactNode) {
   freshRoot();
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={[path]}><Routes>{routes}<Route path="/next/*" element={<Where />} /></Routes></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={[path]}><Routes>{routes}<Route path="/*" element={<Where />} /></Routes></MemoryRouter>);
   });
   await flush();
 }
 
 describe("newProjectHref", () => {
   it("maps classic project areas that have a new home", () => {
-    expect(newProjectHref("p1")).toBe("/next/projects/p1");
-    expect(newProjectHref("p1", "decisions")).toBe("/next/projects/p1/risks?show=decisions");
-    expect(newProjectHref("p1", "roadmap")).toBe("/next/projects/p1/timeline");
-    expect(newProjectHref("p1", "quality")).toBe("/next/projects/p1/older");
+    expect(newProjectHref("p1")).toBe("/projects/p1");
+    expect(newProjectHref("p1", "decisions")).toBe("/projects/p1/risks?show=decisions");
+    expect(newProjectHref("p1", "roadmap")).toBe("/projects/p1/timeline");
+    expect(newProjectHref("p1", "quality")).toBe("/projects/p1/older");
   });
   it("opens a highlighted task directly", () => {
-    expect(newProjectHref("p1", "tasks", "t9")).toBe("/next/projects/p1/tasks/t9");
-    expect(newProjectHref("p1", "tasks")).toBe("/next/projects/p1/tasks");
+    expect(newProjectHref("p1", "tasks", "t9")).toBe("/projects/p1/tasks/t9");
+    expect(newProjectHref("p1", "tasks")).toBe("/projects/p1/tasks");
   });
   it("v251: every classic project area now has a new home, the old settings tab included", () => {
-    expect(newProjectHref("p1", "team")).toBe("/next/projects/p1/team");
+    expect(newProjectHref("p1", "team")).toBe("/projects/p1/team");
     expect(newProjectHref("p1", "not-an-area")).toBeNull();
     expect(newProjectHref("", "home")).toBeNull();
   });
@@ -82,25 +82,25 @@ describe("newProjectHref", () => {
 describe("classic addresses", () => {
   it("forward to the new design and carry the moved flag", async () => {
     await renderAt("/app", <Route path="/app" element={<ToNext to="" />} />);
-    expect(where()).toBe("/next|moved");
+    expect(where()).toBe("/|moved");
     await renderAt("/app/account", <Route path="/app/account" element={<ToNext to="/settings" />} />);
-    expect(where()).toBe("/next/settings|moved");
+    expect(where()).toBe("/settings|moved");
   });
 
   it("forward a project link from an email to the same area", async () => {
     await renderAt("/app/projects/p1?tab=decisions", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
-    expect(where()).toBe("/next/projects/p1/risks?show=decisions|moved");
+    expect(where()).toBe("/projects/p1/risks?show=decisions|moved");
     await renderAt("/app/projects/p1?tab=home", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
-    expect(where()).toBe("/next/projects/p1|moved");
+    expect(where()).toBe("/projects/p1|moved");
     await renderAt("/app/projects/p1?tab=team", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
-    expect(where()).toBe("/next/projects/p1/team|moved");
+    expect(where()).toBe("/projects/p1/team|moved");
   });
 
   it("cleanup 2: an old link with a tab the new design does not know opens the project's Overview", async () => {
     await renderAt("/app/projects/p1?tab=not-an-area", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
-    expect(where()).toBe("/next/projects/p1|moved");
+    expect(where()).toBe("/projects/p1|moved");
     await renderAt("/app/projects/p1?tab=decisions&highlight=d1", <Route path="/app/projects/:id" element={<ProjectRoute />} />);
-    expect(where()).toBe("/next/projects/p1/risks?show=decisions|moved");
+    expect(where()).toBe("/projects/p1/risks?show=decisions|moved");
   });
 });
 
@@ -114,8 +114,8 @@ async function renderNote(state: unknown) {
   freshRoot();
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={[{ pathname: "/next", state }]}>
-        <Routes><Route path="/next/*" element={<NoteHarness />} /></Routes>
+      <MemoryRouter initialEntries={[{ pathname: "/", state }]}>
+        <Routes><Route path="/*" element={<NoteHarness />} /></Routes>
       </MemoryRouter>,
     );
   });
@@ -130,7 +130,7 @@ describe("the welcome note", () => {
     expect(note.textContent).toContain("Tasketra has a new look");
     expect(note.textContent).toContain("Your projects and work are all here");
     expect(container.querySelector("a")!.textContent).toBe("See what moved");
-    expect(container.querySelector("a")!.getAttribute("href")).toBe("/next/help#nx-help-moved");
+    expect(container.querySelector("a")!.getAttribute("href")).toBe("/help#nx-help-moved");
     expect(container.querySelector("button")!.textContent).toBe("Got it");
   });
 
@@ -153,7 +153,7 @@ describe("the welcome note", () => {
 describe("Help", () => {
   async function renderHelp() {
     await act(async () => {
-      root.render(<MemoryRouter initialEntries={["/next/help"]}><ToastProvider><Help /></ToastProvider></MemoryRouter>);
+      root.render(<MemoryRouter initialEntries={["/help"]}><ToastProvider><Help /></ToastProvider></MemoryRouter>);
     });
     await flush();
   }
@@ -180,17 +180,17 @@ describe("Pro trial step in the new design", () => {
   it("does not bounce someone who is already on the new Billing page", async () => {
     auth.user = { id: "u1", email: "me@gmail.com", emailVerified: true, plan: "free" } as User;
     rememberTrialIntent("me@gmail.com");
-    await renderAt("/next/billing", <Route path="/next/billing" element={<><TrialIntentRedirect /><Where /></>} />);
-    expect(where()).toBe("/next/billing|plain");
+    await renderAt("/billing", <Route path="/billing" element={<><TrialIntentRedirect /><Where /></>} />);
+    expect(where()).toBe("/billing|plain");
   });
 
   it("still sends a new Pro signup on to Billing from the new home", async () => {
     auth.user = { id: "u1", email: "me@gmail.com", emailVerified: true, plan: "free" } as User;
     rememberTrialIntent("me@gmail.com");
-    await renderAt("/next", <>
-      <Route path="/next" element={<><TrialIntentRedirect /><p>home</p></>} />
+    await renderAt("/", <>
+      <Route path="/" element={<><TrialIntentRedirect /><p>home</p></>} />
       <Route path="/app/billing" element={<ToNext to="/billing" />} />
     </>);
-    expect(where()).toBe("/next/billing|moved");
+    expect(where()).toBe("/billing|moved");
   });
 });

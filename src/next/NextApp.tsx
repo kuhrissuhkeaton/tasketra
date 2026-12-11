@@ -3,7 +3,7 @@ import { useAuth } from "../lib/auth-context";
 import { CheckEmailGate } from "./pages/ConfirmEmail";
 import { TrialIntentRedirect } from "../components/TrialIntentRedirect";
 import { Shell } from "./Shell";
-import { ALL_NAV, NEXT_BASE } from "./nav";
+import { ALL_NAV, HOME_PATH, NEXT_BASE } from "./nav";
 import Home from "./pages/Home";
 import SignIn from "./pages/SignIn";
 import Coming from "./pages/Coming";
@@ -130,7 +130,7 @@ function NotFoundHere() {
     <section className="nx-card nx-empty">
       <h1 className="nx-empty-title">We could not find that page</h1>
       <p>The link may be old or mistyped.</p>
-      <Link className="nx-btn nx-btn-outline" to={NEXT_BASE}>Back to Home</Link>
+      <Link className="nx-btn nx-btn-outline" to={HOME_PATH}>Back to Home</Link>
     </section>
   );
 }

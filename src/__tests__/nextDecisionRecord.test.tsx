@@ -44,8 +44,8 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 async function page() {
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={["/next/projects/p1/decision-record"]}>
-        <Routes><Route path="/next/projects/:id/decision-record" element={<DecisionRecord />} /></Routes>
+      <MemoryRouter initialEntries={["/projects/p1/decision-record"]}>
+        <Routes><Route path="/projects/:id/decision-record" element={<DecisionRecord />} /></Routes>
       </MemoryRouter>,
     );
   });
@@ -93,6 +93,6 @@ describe("Decision record", () => {
   });
 
   it("the classic Export address opens the decision record", () => {
-    expect(newProjectHref("p1", "export")).toBe("/next/projects/p1/decision-record");
+    expect(newProjectHref("p1", "export")).toBe("/projects/p1/decision-record");
   });
 });
