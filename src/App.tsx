@@ -40,6 +40,9 @@ const Cookies = docPage(() => import("./pages/legal/Cookies"));
 const NotFound = lazyPage(() => import("./pages/NotFound"));
 // The new app built from the approved mockups, beside the current one until switch-over.
 const NextApp = lazyPage(() => import("./next/NextApp"));
+// Start fetching the new app as soon as this file runs on a /next address,
+// rather than after the first render. Same module, so lazyPage reuses it.
+if (typeof window !== "undefined" && window.location.pathname.startsWith("/next")) void import("./next/NextApp").catch(() => undefined);
 
 function RouteLoading() {
   return <div className="shell"><p className="muted" style={{ padding: 24 }}>Loading...</p></div>;
