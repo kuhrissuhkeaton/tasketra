@@ -1,19 +1,30 @@
-import * as Sentry from "@sentry/node";
 import { getEnv } from "./env.ts";
 import { runForRequest } from "./requestContext.ts";
 
-let initialized = false;
+type SentryModule = typeof import("@sentry/node");
+let sentry: Promise<SentryModule | null> | null = null;
 
-function ensureInit() {
-  if (initialized) return;
-  initialized = true;
+/**
+ * Loads Sentry only when something has actually failed. @sentry/node is
+ * about 2 MB and was most of every function's size, so loading it up front
+ * added to every cold start (the first request after a quiet spell). Errors
+ * are reported exactly as before; only the moment it loads has changed.
+ */
+function loadSentry(): Promise<SentryModule | null> {
+  if (sentry) return sentry;
   const dsn = getEnv("SENTRY_DSN");
-  if (!dsn) return; // no-op if not configured, same convention as notify.ts
-  Sentry.init({
-    dsn,
-    tracesSampleRate: 0, // error tracking only, no perf tracing overhead
-    environment: getEnv("CONTEXT") || "production",
-  });
+  if (!dsn) return (sentry = Promise.resolve(null)); // no-op if not configured, same convention as notify.ts
+  sentry = import("@sentry/node")
+    .then((Sentry) => {
+      Sentry.init({
+        dsn,
+        tracesSampleRate: 0, // error tracking only, no perf tracing overhead
+        environment: getEnv("CONTEXT") || "production",
+      });
+      return Sentry;
+    })
+    .catch(() => null);
+  return sentry;
 }
 
 /**
@@ -27,12 +38,14 @@ export function withSentry<A extends unknown[]>(
   fn: (...args: A) => Promise<Response>
 ): (...args: A) => Promise<Response> {
   return async (...args: A) => {
-    ensureInit();
     try {
       return await runForRequest(args[0], () => fn(...args));
     } catch (err) {
-      Sentry.captureException(err);
-      await Sentry.flush(2000).catch(() => {});
+      const Sentry = await loadSentry();
+      if (Sentry) {
+        Sentry.captureException(err);
+        await Sentry.flush(2000).catch(() => {});
+      }
       console.error(err);
       return new Response(JSON.stringify({ error: "Internal server error" }), {
         status: 500,

@@ -5,6 +5,9 @@
 
 [functions]
   node_bundler = "esbuild"
+  # Kept out of each function's bundle and loaded from disk only when an
+  # error is reported (see netlify/lib/sentry.ts). Smaller functions start faster.
+  external_node_modules = ["@sentry/node"]
 
 [[redirects]]
   from = "/privacy"
