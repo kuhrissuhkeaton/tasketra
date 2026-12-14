@@ -177,6 +177,13 @@ describe("Settings page", () => {
     const heads = [...container.querySelectorAll("h2")].map((h) => h.textContent);
     expect(heads).toEqual(["Profile", "Profile photo", "Appearance", "Notifications", "Password", "Signed-in devices", "Your referral link", "Connect your AI", "Webhook", "Plan and billing", "Delete your account"]);
   });
+
+  it("Connect your AI says where an assistant's data goes and that a connection can be turned off", async () => {
+    await render();
+    const section = container.querySelector("#nx-set-ai")!.parentElement!.textContent!.replace(/\s+/g, " ");
+    expect(section).toContain("What your assistant reads from Tasketra is sent to that AI company and handled under its own terms, not ours.");
+    expect(section).toContain("You can turn off a connection at any time.");
+  });
 });
 
 describe("Settings > Notifications", () => {

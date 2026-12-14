@@ -2,7 +2,7 @@ import { LegalLayout } from "../../components/LegalLayout";
 
 export default function Privacy() {
   return (
-    <LegalLayout title="Privacy Policy" updated="December 7, 2026">
+    <LegalLayout title="Privacy Policy" updated="December 14, 2026">
       <p>
         This Privacy Policy explains what information Tasketra ("we," "us," "our") collects, how we use it, and
         the choices you have. It applies to tasketra.com and the Tasketra application (the "Service").
@@ -27,14 +27,23 @@ export default function Privacy() {
       </p>
       <p>
         <strong>A session cookie:</strong> see our <a href="/legal/cookies">Cookie Policy</a> for detail. It's the
-        only cookie the Service currently sets.
+        only cookie the Tasketra application sets. Our marketing website also uses Google Analytics cookies, described
+        below.
       </p>
       <p>
         <strong>Site analytics:</strong> we use Plausible Analytics, a privacy-focused analytics tool that doesn't
         use cookies, doesn't assign you a persistent identifier, and only reports aggregate numbers (like total
-        visits to a page) -- it can't be used to identify or track an individual visitor. See our{" "}
-        <a href="/legal/cookies">Cookie Policy</a> for detail. We do not use any advertising or cross-site tracking
-        scripts on tasketra.com.
+        visits to a page) -- it can't be used to identify or track an individual visitor.
+      </p>
+      <p>
+        <strong>Google Analytics (marketing website only):</strong> on our marketing website, tasketra.com, we also
+        use Google Analytics 4. It sets first-party cookies and collects information such as the pages you visit, how
+        you arrived (for example, from a search or a link), your device and browser type, and your approximate
+        location, which Google derives from your IP address. Google processes this on our behalf so we can see how the
+        website is used and improve it. We have not linked Google Analytics to any Google advertising product, and we
+        don't use it to show you ads. It does not run inside the Tasketra application. You can opt out by blocking
+        cookies in your browser or with <a href="https://tools.google.com/dlpage/gaoptout" target="_blank" rel="noreferrer">Google's opt-out browser add-on</a>. See our{" "}
+        <a href="/legal/cookies">Cookie Policy</a> for detail.
       </p>
       <p>
         <strong>Billing information:</strong> if you upgrade to a paid plan, your payment card details are
@@ -116,21 +125,43 @@ export default function Privacy() {
           <strong>Backblaze</strong> — encrypted off-site backups of our database and uploaded files. Backups are
           kept on a rolling schedule and are overwritten within about 90 days (see Section 5).
         </li>
+        <li>
+          <strong>Google</strong> -- Google Analytics 4 on our marketing website (tasketra.com) only, as described in
+          Section 1. Google receives website usage information, not your project content.
+        </li>
       </ul>
       <p>
         We don't share your data with advertisers, data brokers, or anyone else, and we won't disclose it to third
-        parties except: with your direction (e.g., a public Decision link you choose to share), to comply with the
+        parties except: with your direction (e.g., a public Decision link you choose to share, or a webhook or AI
+        assistant you connect, as described in Section 4), to comply with the
         law or a valid legal process, or to protect the rights, safety, or property of Tasketra, our users, or the
         public.
       </p>
 
-      <h2>4. Public sharing features</h2>
+      <h2>4. Public sharing and connections you choose</h2>
       <p>
         If you create a shareable Decision link, the project's name, the decision's title, context, options, and
         (once answered) the responder's name and chosen option are visible to anyone who has that link, without
         needing an account. This is intentional -- it's how the feature works -- but it means that information is
         not private once shared. Don't use this feature for anything you don't want visible outside your team.
         Shared pages carry Tasketra's branding and a link to create a free Tasketra account.
+      </p>
+
+      <p>
+        <strong>AI assistants you connect (beta):</strong> you can create a personal access token and use it to
+        connect an AI assistant of your choice, such as Claude or ChatGPT, to Tasketra through our Model Context
+        Protocol (MCP) server. A read-only token lets that assistant read the projects your account can access; a
+        read-and-write token also lets it create and change items on your behalf, and those changes are marked "via
+        MCP" in the project's activity. Whatever the assistant reads is sent to that AI provider and handled under
+        its own terms and privacy policy, not ours -- including whether it stores that information or uses it to
+        train its models. Tasketra doesn't control those providers. You can turn off a connection at any time from
+        your account settings, which stops that assistant reaching your projects right away.
+      </p>
+
+      <p>
+        <strong>Webhooks you turn on:</strong> if a project owner turns on Connections for a project, Tasketra sends
+        that project's activity -- such as the project's name, what changed, and the item's title -- to the web
+        address the owner configures. Once sent, it's handled by whoever operates that address, not by Tasketra.
       </p>
 
       <p>

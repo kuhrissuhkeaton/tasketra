@@ -266,6 +266,10 @@ export function AiCard() {
         "What is waiting on me?" With read and write access it can also make the updates you ask for,
         and each change shows "via MCP" in the project's activity.
       </p>
+      <p className="nx-muted">
+        What your assistant reads from Tasketra is sent to that AI company and handled under its own terms, not ours.
+        You can turn off a connection at any time.
+      </p>
       {failed ? (
         <div role="alert">
           <p>We could not load your connections.</p>

@@ -3,7 +3,7 @@ import { PRO_MONTHLY_USD, PRO_ANNUAL_USD } from "../../lib/pricing";
 
 export default function Terms() {
   return (
-    <LegalLayout title="Terms of Service" updated="December 8, 2026">
+    <LegalLayout title="Terms of Service" updated="December 14, 2026">
       <p>
         These Terms of Service ("Terms") are a legal agreement between you and Tasketra ("Tasketra," "we," "us," or
         "our") governing your access to and use of Tasketra, our project management application available at
@@ -58,12 +58,19 @@ export default function Terms() {
         want to be public, and don't put anything in a shareable Decision that shouldn't be visible outside your team.
       </p>
 
-      <h2>5. Outbound webhooks</h2>
+      <h2>5. Outbound webhooks and AI connections</h2>
       <p>
         If you turn on the Connections feature, Tasketra will send project activity to a URL you configure. You're
         responsible for the security and correctness of that endpoint -- we send the data in good faith once you've
         configured it, but we don't control what happens to it after it leaves our servers, and we're not
         responsible for how a third-party tool you connect handles it.
+      </p>
+      <p>
+        You can also create a personal access token to connect an AI assistant or other tool through our Model
+        Context Protocol (MCP) server (currently in beta). That tool can read the project data your account can
+        access, and with a read-and-write token it can also create and change items on your behalf. You choose and
+        control the tool, its provider's terms govern how it handles your data, and actions it takes with your token
+        are treated as actions on your account. Keep your tokens secret, and turn off any connection you no longer use.
       </p>
 
       <h2>6. Acceptable use</h2>
