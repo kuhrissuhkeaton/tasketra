@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import "./Home.css";
 import { Link } from "react-router-dom";
 import { api, type BillingStatus } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -25,6 +26,16 @@ export default function Home() {
   const name = firstName(user?.display_name);
   const showTrial = user?.plan === "trialing" && !!billing?.trialEnd;
 
+  if (import.meta.env.VITE_HOME_PREVIEW === "1") {
+    return (
+      <div className="nx-agenda">
+        {showTrial && <TrialBanner billing={billing!} />}
+        <Agenda name={name} tasks={tasks} failed={failed} onRetry={load} />
+        {showTrial && <TrialCard billing={billing!} />}
+      </div>
+    );
+  }
+
   return (
     <>
       {showTrial && <TrialBanner billing={billing!} />}
@@ -42,6 +53,81 @@ export default function Home() {
         {showTrial && <TrialCard billing={billing!} />}
       </div>
     </>
+  );
+}
+
+type AgendaProps = {
+  name: string | null | undefined;
+  tasks: MyTask[] | null;
+  failed: boolean;
+  onRetry: () => void;
+};
+
+function Agenda({ name, tasks, failed, onRetry }: AgendaProps) {
+  const day = todayKeyInZone();
+  const date = new Date(day + "T12:00:00Z").toLocaleDateString("en-US", {
+    weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
+  });
+  const [first, ...remaining] = todayList(tasks ?? [], day);
+  const upcoming = (tasks ?? [])
+    .filter((task) => comingUpCount([task], day) > 0)
+    .sort((a, b) => a.due_date!.localeCompare(b.due_date!) || a.title.localeCompare(b.title));
+
+  return (
+    <>
+      <header>
+        <p className="nx-crumb">{date}</p>
+        <h1 className="nx-h1">{name ? `${greeting()}, ${name}` : greeting()}</h1>
+      </header>
+      {failed || !tasks ? (
+        <section className="nx-card" aria-label="Today">
+          <TodayBody tasks={tasks} failed={failed} onRetry={onRetry} />
+        </section>
+      ) : (
+        <>
+          {first ? (
+            <section className="nx-card nx-agenda-focus" aria-label="Priority task">
+              <div>
+                <span className={dueState(first.due_date, day)?.kind === "late" ? "nx-pill nx-pill-late" : "nx-pill nx-pill-today"}>
+                  {dueState(first.due_date, day)?.label}
+                </span>
+                <h2>{first.title}</h2>
+                <p className="nx-row-sub">{first.project_name}</p>
+              </div>
+              <Link className="nx-btn nx-btn-lime" to={taskHref(first.project_id, first.id)}>Open task →</Link>
+            </section>
+          ) : (
+            <div className="nx-card nx-agenda-focus">Nothing is overdue or due today.</div>
+          )}
+          <AgendaList heading="Also due or overdue" items={remaining} day={day} />
+          <AgendaList heading="Coming up" items={upcoming} day={day} />
+          {!upcoming.length && <p className="nx-crumb">No tasks due in the next 7 days.</p>}
+        </>
+      )}
+    </>
+  );
+}
+
+function AgendaList({ heading, items, day }: { heading: string; items: MyTask[]; day: string }) {
+  if (!items.length) return null;
+  return (
+    <section>
+      <h2>{heading}</h2>
+      <ul className="nx-card">
+        {items.map((task) => {
+          const due = dueState(task.due_date, day)!;
+          return (
+            <li key={task.id} className="nx-row">
+              <span className={`nx-pill nx-pill-${due.kind}`}>{due.label}</span>
+              <div className="nx-row-main">
+                <Link className="nx-row-title" to={taskHref(task.project_id, task.id)}>{task.title}</Link>
+                <p className="nx-row-sub">{task.project_name}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
