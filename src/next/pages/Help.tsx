@@ -41,8 +41,8 @@ export default function Help() {
                   <span className="nx-muted">{s.blurb}</span>
                 </div>
                 {isPreview && s.to === "/projects/new"
-                  ? <span className="nx-muted">Outside this preview</span>
-                  : <Link className="nx-btn nx-btn-outline" to={s.to} aria-label={`${s.action} (step ${i + 1})`}>{s.action}</Link>}
+                  ? <span className="nx-help-step-action nx-muted">Outside this preview</span>
+                  : <Link className="nx-btn nx-btn-outline nx-help-step-action" to={s.to} aria-label={`${s.action} (step ${i + 1})`}>{s.action}</Link>}
               </li>
             ))}
           </ol>
