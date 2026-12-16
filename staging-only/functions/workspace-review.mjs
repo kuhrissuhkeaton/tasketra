@@ -107,6 +107,13 @@ export default async function review(request, context) {
   try {
     const db = database ??= getDatabase()
     const area = new URL(request.url).searchParams.get('area')
+    if (!action && area === 'status') {
+      const projectId = new URL(request.url).searchParams.get('project')
+      if (!validProject(projectId)) return response(null, 404)
+      return response(await db.sql`SELECT id::text AS id, body, health, kind, created_at
+        FROM review_project_status_updates WHERE project_id=${projectId}
+        ORDER BY created_at DESC, id DESC LIMIT 100`)
+    }
     if (!action && area === 'meetings') {
       const projectId = new URL(request.url).searchParams.get('project')
       if (!validProject(projectId)) return response(null, 404)
@@ -253,6 +260,17 @@ export default async function review(request, context) {
         WHERE id=${action.id}::uuid AND kind='decisions' AND NOT removed
           AND (${action.choice}::text IS NULL OR details->'options' ? ${action.choice}::text) RETURNING id`
       return rows.length ? response({ ok: true }) : response(null, 404)
+    }
+
+    if (action.type === 'status-post') {
+      const { projectId, body, health, kind } = action
+      if (!validProject(projectId) || typeof body !== 'string' || !body.trim() || body.length > 10000
+          || ![null, 'on_track', 'at_risk', 'off_track'].includes(health)
+          || !['checkin', 'report'].includes(kind)) return response(null, 400)
+      const rows = await db.sql`INSERT INTO review_project_status_updates (project_id, body, health, kind)
+        SELECT project_id, ${body.trim()}, ${health}, ${kind} FROM review_project_closure
+        WHERE project_id=${projectId} AND closed_at IS NULL RETURNING id::text AS id, body, health, kind, created_at`
+      return rows.length ? response({ statusUpdate: rows[0] }, 201) : response(null, 409)
     }
 
     if (action.type === 'charter-save') {
