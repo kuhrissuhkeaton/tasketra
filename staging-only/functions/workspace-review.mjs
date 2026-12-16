@@ -7,6 +7,9 @@ const projectNames = new Map([
   ['leadership-summit', 'Leadership summit'],
 ])
 const stages = new Set(['not_started', 'in_progress', 'blocked', 'done'])
+const closureKeys = new Set([
+  'finalLessons', 'openItemsResolved', 'budgetReconciled', 'stakeholderSignoff', 'documentsArchived',
+])
 let database
 
 function response(body, status = 200) {
@@ -49,8 +52,38 @@ export default async function review(request, context) {
 
   try {
     const db = database ??= getDatabase()
+    if (!action && new URL(request.url).searchParams.get('area') === 'closure') {
+      return response(await db.sql`SELECT * FROM review_project_closure ORDER BY project_id`)
+    }
     if (!action) {
       return response(await db.sql`SELECT * FROM review_home_tasks ORDER BY id`)
+    }
+
+    if (['closure-status', 'closure-notes', 'closure-checklist', 'closure-lesson'].includes(action.type)) {
+      if (!projectNames.has(action.projectId)) return response(null, 400)
+      if (action.type === 'closure-status') {
+        if (typeof action.closed !== 'boolean') return response(null, 400)
+        await db.sql`UPDATE review_project_closure
+          SET closed_at=CASE WHEN ${action.closed} THEN COALESCE(closed_at, now()) ELSE NULL END
+          WHERE project_id=${action.projectId}`
+      } else if (action.type === 'closure-notes') {
+        if (typeof action.notes !== 'string' || action.notes.length > 5000) return response(null, 400)
+        const rows = await db.sql`UPDATE review_project_closure SET notes=${action.notes}
+          WHERE project_id=${action.projectId} AND closed_at IS NULL RETURNING project_id`
+        if (!rows.length) return response(null, 409)
+      } else if (action.type === 'closure-checklist') {
+        if (!action.checklist || typeof action.checklist !== 'object' || Array.isArray(action.checklist)
+            || Object.entries(action.checklist).some(([key, value]) => !closureKeys.has(key) || typeof value !== 'boolean')) return response(null, 400)
+        const rows = await db.sql`UPDATE review_project_closure SET checklist=checklist || ${JSON.stringify(action.checklist)}::jsonb
+          WHERE project_id=${action.projectId} AND closed_at IS NULL RETURNING project_id`
+        if (!rows.length) return response(null, 409)
+      } else {
+        if (typeof action.summary !== 'string' || !action.summary.trim() || action.summary.length > 500) return response(null, 400)
+        const rows = await db.sql`UPDATE review_project_closure SET lessons=lessons || jsonb_build_array(${action.summary.trim()}::text)
+          WHERE project_id=${action.projectId} AND closed_at IS NULL RETURNING project_id`
+        if (!rows.length) return response(null, 409)
+      }
+      return response({ ok: true })
     }
 
     if (action.type === 'reset-statuses') {
