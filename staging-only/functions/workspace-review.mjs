@@ -1,11 +1,8 @@
 import { getDatabase } from '@netlify/database'
 
 const origin = 'https://staging--tasketra-staging.netlify.app'
-const projectNames = new Map([
-  ['sample', 'Clinic construction'],
-  ['customer-portal', 'Customer portal'],
-  ['leadership-summit', 'Leadership summit'],
-])
+const fixtureProjects = new Set(['sample', 'customer-portal', 'leadership-summit'])
+const validProject = id => fixtureProjects.has(id) || validRegisterId(id)
 const stages = new Set(['not_started', 'in_progress', 'blocked', 'done'])
 const closureKeys = new Set([
   'finalLessons', 'openItemsResolved', 'budgetReconciled', 'stakeholderSignoff', 'documentsArchived',
@@ -108,7 +105,7 @@ export default async function review(request, context) {
     const area = new URL(request.url).searchParams.get('area')
     if (!action && area === 'meetings') {
       const projectId = new URL(request.url).searchParams.get('project')
-      if (!projectNames.has(projectId)) return response(null, 404)
+      if (!validProject(projectId)) return response(null, 404)
       return response(await db.sql`SELECT * FROM review_project_meetings WHERE project_id=${projectId} AND NOT removed ORDER BY created_at DESC`)
     }
     if (!action && area === 'register') {
@@ -123,7 +120,7 @@ export default async function review(request, context) {
 
     if (action.type === 'meeting-add') {
       const { projectId, patch } = action
-      if (!projectNames.has(projectId) || !validMeetingPatch(patch) || !Object.hasOwn(patch, 'title') || !Object.hasOwn(patch, 'meeting_type')) return response(null, 400)
+      if (!validProject(projectId) || !validMeetingPatch(patch) || !Object.hasOwn(patch, 'title') || !Object.hasOwn(patch, 'meeting_type')) return response(null, 400)
       const details = JSON.stringify({ action_items: [], ...patch })
       const rows = await db.sql`INSERT INTO review_project_meetings (project_id,details)
         VALUES (${projectId},${details}::jsonb) RETURNING *`
@@ -158,7 +155,7 @@ export default async function review(request, context) {
 
     if (action.type === 'meeting-task') {
       const { meetingId, projectId, actionId, ownerId, ownerName, dueDate } = action
-      if (!validRegisterId(meetingId) || !projectNames.has(projectId) || !validActionId(actionId)
+      if (!validRegisterId(meetingId) || !validProject(projectId) || !validActionId(actionId)
           || !validDate(dueDate) || (ownerId !== null && !sampleOwners.has(ownerId))
           || (ownerId === null ? ownerName !== null : ownerName !== sampleOwners.get(ownerId))) return response(null, 400)
       const taskDetails = JSON.stringify({ due_date: dueDate, owner_name: ownerName, owner_user_id: ownerId })
@@ -168,8 +165,9 @@ export default async function review(request, context) {
           SELECT item, ord FROM meeting CROSS JOIN LATERAL jsonb_array_elements(meeting.details->'action_items') WITH ORDINALITY AS actions(item,ord)
           WHERE item->>'id'=${actionId} AND item->>'taskId' IS NULL AND item->>'done'='false'
         ), inserted AS (
-          INSERT INTO review_home_tasks (title,project_name,day_offset,details)
-          SELECT picked.item->>'text',${projectNames.get(projectId)},0,${taskDetails}::jsonb FROM picked RETURNING id
+          INSERT INTO review_home_tasks (project_id,title,project_name,day_offset,details)
+          SELECT project.project_id,picked.item->>'text',project.project_name,0,${taskDetails}::jsonb
+          FROM picked CROSS JOIN review_project_closure project WHERE project.project_id=${projectId} RETURNING id
         )
         UPDATE review_project_meetings AS target
         SET details=jsonb_set(target.details,ARRAY['action_items',(picked.ord - 1)::text,'taskId'],to_jsonb(inserted.id::text)), updated_at=now()
@@ -200,7 +198,7 @@ export default async function review(request, context) {
 
     if (action.type === 'meeting-decision') {
       const { meetingId, projectId, sentence } = action
-      if (!validRegisterId(meetingId) || !projectNames.has(projectId) || !textWithin(sentence, 300)) return response(null, 400)
+      if (!validRegisterId(meetingId) || !validProject(projectId) || !textWithin(sentence, 300)) return response(null, 400)
       const details = JSON.stringify({ title: sentence.trim(), status: 'resolved', responder_name: 'Alex Morgan', outcome_confirmed_at: new Date().toISOString() })
       const rows = await db.sql`INSERT INTO review_project_register (project_id,kind,details)
         SELECT project_id,'decisions',${details}::jsonb || jsonb_build_object('meeting',jsonb_build_object('id',id,'title',details->>'title','date',details->>'meeting_date'))
@@ -216,7 +214,7 @@ export default async function review(request, context) {
     }
 
     if (action.type === 'register-add') {
-      if (!projectNames.has(action.projectId) || !validRegisterPatch(action.kind, action.patch)
+      if (!validProject(action.projectId) || !validRegisterPatch(action.kind, action.patch)
           || !shortText(action.kind === 'assumptions' ? action.patch.statement : action.patch.title)) return response(null, 400)
       const rows = await db.sql`INSERT INTO review_project_register (project_id,kind,details)
         VALUES (${action.projectId},${action.kind},${JSON.stringify(action.patch)}::jsonb) RETURNING *`
@@ -254,7 +252,7 @@ export default async function review(request, context) {
     }
 
     if (['closure-status', 'closure-notes', 'closure-checklist', 'closure-lesson'].includes(action.type)) {
-      if (!projectNames.has(action.projectId)) return response(null, 400)
+      if (!validProject(action.projectId)) return response(null, 400)
       if (action.type === 'closure-status') {
         if (typeof action.closed !== 'boolean') return response(null, 400)
         await db.sql`UPDATE review_project_closure
@@ -288,13 +286,14 @@ export default async function review(request, context) {
     }
 
     if (action.type === 'create') {
-      if (typeof action.title !== 'string' || !action.title.trim() || action.title.length > 300 || !projectNames.has(action.projectId)) {
+      if (typeof action.title !== 'string' || !action.title.trim() || action.title.length > 300 || !validProject(action.projectId)) {
         return response(null, 400)
       }
       const details = JSON.stringify({ due_date: null, owner_name: null, owner_user_id: null })
-      const rows = await db.sql`INSERT INTO review_home_tasks (title, project_name, day_offset, details)
-        VALUES (${action.title.trim()}, ${projectNames.get(action.projectId)}, 0, ${details}::jsonb) RETURNING *`
-      return response(rows[0], 201)
+      const rows = await db.sql`INSERT INTO review_home_tasks (project_id,title,project_name,day_offset,details)
+        SELECT project_id,${action.title.trim()},project_name,0,${details}::jsonb
+        FROM review_project_closure WHERE project_id=${action.projectId} RETURNING *`
+      return rows.length ? response(rows[0], 201) : response(null, 404)
     }
 
     if (action.type === 'update') {
