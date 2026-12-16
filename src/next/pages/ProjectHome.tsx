@@ -123,12 +123,15 @@ export default function ProjectHome() {
         <div className="nx-stack" style={{ flex: "1 1 520px", minWidth: 0 }}>
         {!closed && (
           <section className="nx-card nx-card-pad" aria-labelledby="nx-open-work">
-            <h2 className="nx-card-head-title" id="nx-open-work">
-              {openCount === 1 ? "1 open task" : `${openCount} open tasks`}
-            </h2>
-            {openCount > 0 ? (
-              <Link className="nx-btn nx-btn-outline" style={{ marginTop: 12 }} to={projectHref(id, "tasks")}>View tasks</Link>
-            ) : current === "execute" || current === "close" ? (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <h2 className="nx-card-head-title" id="nx-open-work">
+                {openCount === 1 ? "1 open task" : `${openCount} open tasks`}
+              </h2>
+              {openCount > 0 && (
+                <Link className="nx-btn nx-btn-outline" to={projectHref(id, "tasks")}>View tasks</Link>
+              )}
+            </div>
+            {openCount === 0 && (current === "execute" || current === "close" ? (
               <>
                 <p className="nx-muted" style={{ marginTop: 6 }}>
                   If the work is finished, confirm what was delivered, hand it off, and record any lessons before closing.
@@ -138,7 +141,7 @@ export default function ProjectHome() {
               </>
             ) : (
               <p className="nx-muted" style={{ marginTop: 6 }}>Review the stage checklist and add any remaining work in Tasks.</p>
-            )}
+            ))}
           </section>
         )}
         <section className="nx-card" style={{ minWidth: 0, overflow: "hidden" }} aria-labelledby="nx-produce-title">
