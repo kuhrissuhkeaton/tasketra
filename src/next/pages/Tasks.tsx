@@ -229,12 +229,12 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
         <Link to={`${base}/tasks`} className="nx-link-muted">Close</Link>
       </div>
       <div>
-        <div className="nx-detail-top">
-          <h2 className="nx-detail-title" id="nx-task-title">{task.title}</h2>
-          {canRename && titleDraft === null && (
-            <button type="button" className="nx-more" style={{ flexShrink: 0 }} onClick={() => setTitleDraft(task.title)}>Rename task</button>
-          )}
-        </div>
+        <h2 className="nx-detail-title" id="nx-task-title">{task.title}</h2>
+        {canRename && titleDraft === null && (
+          <button type="button" className="nx-btn nx-btn-outline" style={{ marginTop: 10 }} onClick={() => setTitleDraft(task.title)}>
+            Rename task
+          </button>
+        )}
         {canRename && titleDraft !== null && (
           <form className="nx-inline" onSubmit={async (e) => {
             e.preventDefault();
