@@ -9,6 +9,7 @@ import Projects from './src/next/pages/Projects'
 import NewProject from './src/next/pages/NewProject'
 import Charter from './src/next/pages/Charter'
 import ProjectHome from './src/next/pages/ProjectHome'
+import ProjectSettings from './src/next/pages/ProjectSettings'
 import Close from './src/next/pages/Close'
 import Risks from './src/next/pages/Risks'
 import Budget from './src/next/pages/Budget'
@@ -61,7 +62,8 @@ function WorkspacePreview() {
           <Route index element={<Home />} />
           <Route path="projects" element={<Projects />} />
           <Route path="projects/new" element={<NewProject />} />
-          <Route path="projects/:id" element={<ProjectHome />} />
+          <Route path="projects/:id" element={<ProjectHome preview />} />
+          <Route path="projects/:id/settings" element={<ProjectSettings preview />} />
           <Route path="projects/:id/charter" element={<Charter preview />} />
           <Route path="projects/:id/status" element={<Report preview={statusPreview} />} />
           <Route path="projects/:id/close" element={<Close />} />
