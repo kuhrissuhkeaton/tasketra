@@ -83,7 +83,9 @@ export default function Team() {
     try {
       await api.removeMember(id, m.id);
       await reload();
-      toast.show({ title: me(m) ? "You left this project" : `${m.email} was removed from this project`, detail: "What they made stays in the project." });
+      toast.show(isPreview && m.status === "invited"
+        ? { title: "Sample invitation withdrawn", detail: m.email }
+        : { title: me(m) ? "You left this project" : `${m.email} was removed from this project`, detail: "What they made stays in the project." });
     } catch (e) {
       toast.show({ title: "Nothing was changed", detail: kindMessage(e, "Try again in a moment.") });
     }
@@ -103,7 +105,7 @@ export default function Team() {
         </div>
       </div>
       <ProjectTabs projectId={id} />
-      {isPreview && <p className="nx-muted">Project roles and guest end dates are saved for this sample. Invitations and removals are disabled in this preview.</p>}
+      {isPreview && <p className="nx-muted">Try adding someone with an @example.invalid address. Sample invitations are saved without sending email.</p>}
 
       <div className="nx-people">
         <div className="nx-people-main">
@@ -124,7 +126,7 @@ export default function Team() {
                 const access = accessWords(m);
                 // Added before roles: full rights as today until someone gives them a role.
                 const notChosen = m.access_role_set === false;
-                const canChange = rolesOn && canManage && (canGive.includes(role) || notChosen);
+                const canChange = rolesOn && canManage && (!isPreview || m.status === "active") && (canGive.includes(role) || notChosen);
                 const selectId = `nx-team-role-${m.id}`;
                 return (
                   <li key={m.id} className="nx-row nx-person">
@@ -152,7 +154,7 @@ export default function Team() {
                           {ended ? "Give access again" : "Change end date"}
                         </button>
                       )}
-                      {!isPreview && (canManage || me(m)) && !readOnly && (
+                      {(!isPreview || m.status === "invited") && (canManage || me(m)) && !readOnly && (
                         <button type="button" className="nx-more" onClick={() => setConfirming(m.id)} aria-label={me(m) ? "Leave this project" : `Remove ${m.email}`}>
                           {me(m) ? "Leave" : "Remove"}
                         </button>
@@ -185,7 +187,7 @@ export default function Team() {
         </div>
 
         <aside className="nx-people-side">
-          {canManage && !isPreview && <AddPerson projectId={id} rolesOn={rolesOn} canGive={canGive} onAdded={reload} />}
+          {canManage && <AddPerson projectId={id} rolesOn={rolesOn} canGive={canGive} onAdded={reload} />}
           {rolesOn && (
             <section className="nx-card nx-card-pad" aria-labelledby="nx-team-roles">
               <h2 className="nx-eyebrow" id="nx-team-roles">What each role can do here</h2>
@@ -228,11 +230,13 @@ function AddPerson({ projectId, rolesOn, canGive, onAdded }: { projectId: string
   const [problem, setProblem] = useState<string | null>(null);
   const today = dateInputValue(new Date());
   const guest = rolesOn && role === "guest";
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
     const address = email.trim();
     if (!address || busy) return;
+    if (isPreview && !/^[a-z0-9._+%-]+@example\.invalid$/i.test(address)) { setProblem("Use an @example.invalid address in the preview."); return; }
     if (guest && (!ends || ends < today)) { setProblem("Choose an end date from today on."); return; }
     setBusy(true);
     setProblem(null);
@@ -241,7 +245,7 @@ function AddPerson({ projectId, rolesOn, canGive, onAdded }: { projectId: string
         ? api.inviteMember(projectId, address, { accessRole: role, accessExpiresAt: guest ? endOfDay(ends) : null })
         : api.inviteMember(projectId, address));
       setEmail("");
-      toast.show({ title: `${address} was added`, detail: rolesOn ? `As ${fiveRoleLabel(role)}${guest ? `, until ${fmtDay(ends)}` : ""}.` : undefined });
+      toast.show({ title: isPreview ? "Sample project invitation saved" : `${address} was added`, detail: rolesOn ? `As ${fiveRoleLabel(role)}${guest ? `, until ${fmtDay(ends)}` : ""}.` : undefined });
       onAdded();
     } catch (err) {
       setProblem(kindMessage(err, "That did not go through. Try again in a moment."));
@@ -256,7 +260,7 @@ function AddPerson({ projectId, rolesOn, canGive, onAdded }: { projectId: string
       <form onSubmit={add}>
         <div className="nx-field">
           <label htmlFor="nx-team-email" className="nx-field-label">Email address</label>
-          <input id="nx-team-email" type="email" className="nx-input" placeholder="name@company.com" value={email} onChange={(e) => { setEmail(e.target.value); setProblem(null); }} />
+          <input id="nx-team-email" type="email" className="nx-input" placeholder={isPreview ? "name@example.invalid" : "name@company.com"} value={email} onChange={(e) => { setEmail(e.target.value); setProblem(null); }} />
         </div>
         {rolesOn && (
           <div className="nx-field">
@@ -275,7 +279,7 @@ function AddPerson({ projectId, rolesOn, canGive, onAdded }: { projectId: string
           </div>
         )}
         {problem && <p className="nx-error" role="alert">{problem}</p>}
-        <button type="submit" className="nx-btn nx-btn-primary" disabled={busy || !email.trim()}>{busy ? "Adding..." : "Add to project"}</button>
+        <button type="submit" className="nx-btn nx-btn-primary" disabled={busy || !email.trim()}>{isPreview ? (busy ? "Saving..." : "Save sample invitation") : busy ? "Adding..." : "Add to project"}</button>
       </form>
     </section>
   );
