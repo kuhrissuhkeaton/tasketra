@@ -18,7 +18,7 @@ import { CHARTER_ESSENTIALS, CHARTER_SECTIONS, approvalView, hasCharter, visible
  * uploaded original beside it. Same data and server rules as the classic
  * Charter tab; nothing about a charter changes by moving it here.
  */
-export default function Charter() {
+export default function Charter({ preview = false }: { preview?: boolean } = {}) {
   const { id = "" } = useParams();
   const { user } = useAuth();
   const toast = useToast();
@@ -53,7 +53,7 @@ export default function Charter() {
   if (!project) return <Loading label="Loading the charter" />;
 
   const charter: CharterData = project.charter ?? {};
-  const canEdit = project.can_manage === true && user?.plan !== "paused";
+  const canEdit = (preview ? !project.closed_at : project.can_manage === true) && user?.plan !== "paused";
 
   async function saveCharter(next: CharterData, savedWhat: string): Promise<boolean> {
     try {
@@ -120,13 +120,13 @@ export default function Charter() {
         <div>
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects/${id}`}>{project.name}</Link></p>
           <h1 className="nx-h1">Charter</h1>
-          <p className="nx-lede">Why this project exists, what it will deliver, and who backs it. Your sponsor approves it from a link.</p>
+          <p className="nx-lede">Why this project exists, what it will deliver, and who backs it.{!preview && " Your sponsor approves it from a link."}</p>
         </div>
       </div>
       <ProjectTabs projectId={id} />
 
       {view === "doors" ? (
-        <Doors canEdit={canEdit} onTemplate={() => { setView("doc"); setEditing("purpose"); }} onForm={() => setView("form")} onUpload={attachOriginal} />
+        <Doors canEdit={canEdit} allowUpload={!preview} onTemplate={() => { setView("doc"); setEditing("purpose"); }} onForm={() => setView("form")} onUpload={attachOriginal} />
       ) : view === "form" ? (
         <QuickForm charter={charter} onCancel={() => setView(hasCharter(charter, project.charter_original_document_id) ? "doc" : "doors")}
           onSave={async (next) => { if (await saveCharter(next, "Charter")) setView("doc"); }} />
@@ -153,21 +153,21 @@ export default function Charter() {
           </article>
 
           <aside className="nx-charter-side nx-no-print">
-            <ApprovalCard approval={approval} canEdit={canEdit} purposeWritten={!!charter.purpose?.trim()} onSend={sendForApproval} />
+            {!preview && <ApprovalCard approval={approval} canEdit={canEdit} purposeWritten={!!charter.purpose?.trim()} onSend={sendForApproval} />}
             <ReadyCard charter={charter} />
-            <OriginalCard original={original} canEdit={canEdit} onUpload={attachOriginal} />
+            {!preview && <OriginalCard original={original} canEdit={canEdit} onUpload={attachOriginal} />}
             <section className="nx-card nx-card-pad" aria-labelledby="nx-charter-more">
               <h2 className="nx-eyebrow" id="nx-charter-more">More</h2>
               <div className="nx-charter-actions">
                 <button type="button" className="nx-btn nx-btn-outline" onClick={() => window.print()}>Print or save as PDF</button>
                 {canEdit && <button type="button" className="nx-btn nx-btn-outline" onClick={() => setView("form")}>Use the quick form</button>}
               </div>
-              {canEdit && <DeleteCharter pending={approval?.status === "pending"} onDelete={deleteCharter} />}
+              {canEdit && !preview && <DeleteCharter pending={approval?.status === "pending"} onDelete={deleteCharter} />}
             </section>
           </aside>
         </div>
       )}
-      {view !== "form" && <CharterGoals projectId={id} canEdit={canEdit} />}
+      {!preview && view !== "form" && <CharterGoals projectId={id} canEdit={canEdit} />}
     </>
   );
 }
@@ -315,7 +315,7 @@ function DeleteCharter({ pending, onDelete }: { pending: boolean; onDelete: () =
   );
 }
 
-function Doors({ canEdit, onTemplate, onForm, onUpload }: { canEdit: boolean; onTemplate: () => void; onForm: () => void; onUpload: (f: File) => Promise<string | null> }) {
+function Doors({ canEdit, allowUpload, onTemplate, onForm, onUpload }: { canEdit: boolean; allowUpload: boolean; onTemplate: () => void; onForm: () => void; onUpload: (f: File) => Promise<string | null> }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   if (!canEdit) {
@@ -335,12 +335,12 @@ function Doors({ canEdit, onTemplate, onForm, onUpload }: { canEdit: boolean; on
           <p className="nx-muted nx-people-note">Section by section, with a short hint for each. Best for a new project.</p>
           <button type="button" className="nx-btn nx-btn-primary" onClick={onTemplate}>Start the charter</button>
         </div>
-        <div className="nx-card nx-card-pad">
+        {allowUpload && <div className="nx-card nx-card-pad">
           <h3 className="nx-charter-door-title">Upload your charter</h3>
           <p className="nx-muted nx-people-note">Already have one? Attach the PDF or Word file. You can add the key points later.</p>
           <UploadButton label="Upload a file" busy={busy} onFile={async (f) => { setBusy(true); setProblem((await onUpload(f)) ?? ""); setBusy(false); }} />
           {problem && <p className="nx-error" role="alert">{problem}</p>}
-        </div>
+        </div>}
         <div className="nx-card nx-card-pad">
           <h3 className="nx-charter-door-title">Quick form</h3>
           <p className="nx-muted nx-people-note">Just the five essentials on one screen. Takes a few minutes.</p>
