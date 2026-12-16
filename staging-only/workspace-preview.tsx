@@ -13,6 +13,7 @@ import Budget from './src/next/pages/Budget'
 import Meetings from './src/next/pages/Meetings'
 import Workload from './src/next/pages/Workload'
 import People from './src/next/pages/People'
+import Programs from './src/next/pages/Programs'
 import Team from './src/next/pages/Team'
 import { ProjectPicker } from './src/next/ProjectPicker'
 import Tasks from './src/next/pages/Tasks'
@@ -66,6 +67,8 @@ function WorkspacePreview() {
           <Route path="projects/:id/tasks/:taskId" element={<Tasks />} />
           <Route path="projects/:id/timeline" element={<Timeline />} />
           <Route path="timeline" element={<TimelinePicker />} />
+          <Route path="programs" element={<Programs />} />
+          <Route path="programs/:programId" element={<Programs />} />
           <Route path="people" element={<People />} />
           <Route path="projects/:id/team" element={<Team />} />
           <Route path="workload" element={<Workload />} />
