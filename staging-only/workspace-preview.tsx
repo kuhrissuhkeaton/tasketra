@@ -30,7 +30,7 @@ import MyWork from './src/next/pages/MyWork'
 import Inbox from './src/next/pages/Inbox'
 import Report from './src/next/pages/Report'
 import Reports from './src/next/pages/Reports'
-import { resetStatuses, statusPreview } from './src/lib/api'
+import { resetStatuses, saveScheduleDates, statusPreview } from './src/lib/api'
 
 function WorkspacePreview() {
   const [revision, setRevision] = useState(0)
@@ -78,7 +78,7 @@ function WorkspacePreview() {
           <Route path="projects/:id/tasks" element={<Tasks preview />} />
           <Route path="projects/:id/trash" element={<Trash preview />} />
           <Route path="projects/:id/tasks/:taskId" element={<Tasks preview />} />
-          <Route path="projects/:id/timeline" element={<Timeline />} />
+          <Route path="projects/:id/timeline" element={<Timeline saveSchedule={saveScheduleDates} />} />
           <Route path="timeline" element={<TimelinePicker />} />
           <Route path="programs" element={<Programs />} />
           <Route path="programs/:programId" element={<Programs />} />
