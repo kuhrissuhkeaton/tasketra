@@ -1330,7 +1330,7 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-webhook-to { margin-top: 8px; }
 
 /* v249: asking for and confirming decisions */
-.nx-dec-ask { margin: 14px 16px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.nx-dec-ask { margin: 14px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .nx-dec-form { width: 100%; display: flex; flex-direction: column; gap: 12px; }
 .nx-dec-form .nx-field { margin: 0; }
 /* v254: edit, stop sharing and delete on a decision. */
