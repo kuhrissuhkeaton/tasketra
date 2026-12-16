@@ -262,6 +262,20 @@ export default async function review(request, context) {
       return rows.length ? response({ ok: true }) : response(null, 404)
     }
 
+    if (action.type === 'project-rename') {
+      const { projectId, name } = action
+      if (!validProject(projectId) || typeof name !== 'string' || !name.trim() || name.trim().length > 200) return response(null, 400)
+      const rows = await db.sql`WITH renamed AS (
+        UPDATE review_project_closure SET project_name=${name.trim()}
+        WHERE project_id=${projectId} AND closed_at IS NULL RETURNING project_id, project_name
+      ), tasks AS (
+        UPDATE review_home_tasks task SET project_name=renamed.project_name
+        FROM renamed WHERE task.project_id=renamed.project_id
+      )
+      SELECT project_name FROM renamed`
+      return rows.length ? response({ name: rows[0].project_name }) : response(null, 409)
+    }
+
     if (action.type === 'status-post') {
       const { projectId, body, health, kind } = action
       if (!validProject(projectId) || typeof body !== 'string' || !body.trim() || body.length > 10000
