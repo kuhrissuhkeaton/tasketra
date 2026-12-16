@@ -21,7 +21,7 @@ export function exampleSummary(c: ExampleDataCounts): string {
  * people start, and deleting the project (which can be undone from
  * Recently deleted on the Projects page).
  */
-export default function ProjectSettings() {
+export default function ProjectSettings({ preview = false }: { preview?: boolean } = {}) {
   const { id = "" } = useParams();
   const { user } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
@@ -51,7 +51,7 @@ export default function ProjectSettings() {
   if (!project) return <Loading label="Loading project settings" />;
 
   const paused = user?.plan === "paused";
-  const canRename = project.can_manage === true && !paused;
+  const canRename = (preview ? !project.closed_at : project.can_manage === true) && !paused;
   const isOwner = project.is_owner === true && !paused;
 
   return (
@@ -60,21 +60,24 @@ export default function ProjectSettings() {
         <div>
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects/${id}`}>{project.name}</Link></p>
           <h1 className="nx-h1">Project settings</h1>
-          <p className="nx-lede">The project's name, templates, its webhook, the example data, and deleting the project.</p>
+          <p className="nx-lede">{preview ? "Change the name shown throughout the workspace." : "The project's name, templates, its webhook, the example data, and deleting the project."}</p>
         </div>
       </div>
       <ProjectTabs projectId={id} />
 
       <div className="nx-stack nx-psettings">
         <NameCard project={project} canEdit={canRename} onSaved={(name) => setProject({ ...project, name })} />
-        {canRename && <ProjectTemplatesCard projectId={id} />}
-        <ProjectWebhookCard project={project} canSwitch={isOwner} onChanged={(on) => setProject({ ...project, webhook_enabled: on })} />
-        {isOwner && <ExampleDataCard projectId={id} />}
-        {isOwner ? (
-          <DeleteCard project={project} />
-        ) : (
-          <p className="nx-muted nx-psettings-note">Only the person who created this project can delete it.</p>
-        )}
+        {!preview && <>
+          {canRename && <ProjectTemplatesCard projectId={id} />}
+          <ProjectWebhookCard project={project} canSwitch={isOwner} onChanged={(on) => setProject({ ...project, webhook_enabled: on })} />
+          {isOwner && <ExampleDataCard projectId={id} />}
+          {isOwner ? (
+            <DeleteCard project={project} />
+          ) : (
+            <p className="nx-muted nx-psettings-note">Only the person who created this project can delete it.</p>
+          )}
+        </>}
+        {preview && project.closed_at && <p className="nx-muted nx-psettings-note">Reopen the project to rename it.</p>}
         <p className="nx-muted nx-psettings-note">
           People and what they can do are on the <Link to={`${NEXT_BASE}/projects/${id}/team`}>Team</Link> tab.
         </p>
