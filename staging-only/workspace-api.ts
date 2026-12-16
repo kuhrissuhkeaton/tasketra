@@ -52,11 +52,12 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
     : area === 'workload' ? '/.netlify/functions/workspace-workload'
     : area === 'people' ? '/.netlify/functions/workspace-people'
+    : area === 'programs' ? '/.netlify/functions/workspace-programs'
     : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
@@ -198,7 +199,48 @@ const readPeople = () => readReviewData<{ workspace: SampleWorkspaceMember[]; pr
 const writePeople = (input: Record<string, unknown>) => writeReviewChange(input, 'workspace-people')
 const consumingSeat = (member: SampleWorkspaceMember) => member.access_role !== 'stakeholder' && member.access_role !== 'guest'
 
+type ProgramRow = { id: string; name: string; description: string | null; lead_id: string | null; project_ids: string[] }
+type ProgramBudgetRow = { project_id: string; total: number | null; spent: number }
+let programRead: Promise<{ programs: ProgramRow[]; budgets: ProgramBudgetRow[] }> | undefined
+function readPrograms() {
+  programRead ??= readReviewData<{ programs: ProgramRow[]; budgets: ProgramBudgetRow[] }>('programs')
+    .finally(() => { programRead = undefined })
+  return programRead
+}
+
+function reviewProgram(row: ProgramRow, closures: ClosureRecord[], people: SampleWorkspaceMember[]) {
+  return {
+    id: row.id, name: row.name, description: row.description, leadUserId: row.lead_id,
+    leadName: people.find(person => person.id === row.lead_id)?.display_name ?? null,
+    workspaceId: sampleWorkspace.id, workspaceName: sampleWorkspace.displayName, canManage: true,
+    projects: row.project_ids.map(id => {
+      const project = projectFor(id)
+      return { id, name: project.name, stage: project.stage, closedAt: closures.find(record => record.project_id === id)?.closed_at ?? null }
+    }),
+  }
+}
+
+const writeProgram = (action: Record<string, unknown>) => writeReviewChange(action, 'workspace-programs')
+
 const reviewApi = {
+  async listPrograms() {
+    const [{ programs }, closures, { workspace }] = await Promise.all([readPrograms(), readClosureRecords(), readPeople()])
+    return {
+      programs: programs.map(row => reviewProgram(row, closures, workspace)),
+      teams: [{ id: sampleWorkspace.id, name: sampleWorkspace.displayName, canManage: true }],
+    }
+  },
+  async createProgram(workspaceId: string, name: string, description: string | null) {
+    const row = await writeProgram({ type: 'create', workspaceId, name, description })
+    return { program: reviewProgram(row, [], []) }
+  },
+  async updateProgram(id: string, patch: Record<string, unknown>) {
+    const [row, closures, { workspace }] = await Promise.all([
+      writeProgram({ type: 'update', id, patch }), readClosureRecords(), readPeople(),
+    ])
+    return { program: reviewProgram(row, closures, workspace) }
+  },
+  async deleteProgram(id: string) { return writeProgram({ type: 'delete', id }) },
   async getWorkspaceSummary() {
     const { workspace } = await readPeople()
     const ownWorkspace = {
@@ -360,13 +402,16 @@ const reviewApi = {
     }
   },
   async getPortfolio() {
-    const [tasks, records, register] = await Promise.all([readTasks(), readClosureRecords(), readRegister()])
+    const [tasks, records, register, { budgets }] = await Promise.all([
+      readTasks(), readClosureRecords(), readRegister(), readPrograms().catch(() => ({ budgets: [] as ProgramBudgetRow[] })),
+    ])
     const projects = projectList.map(project => {
       const scoped = tasks.filter(task => task.project_id === project.id)
       const overdueTasks = scoped.filter(isOverdue).length
       const open = register.filter(row => row.project_id === project.id && row.details.status !== 'resolved')
       const risks = open.filter(row => row.kind === 'risks')
       const issues = open.filter(row => row.kind === 'issues')
+      const budget = budgets.find(row => row.project_id === project.id)
       return {
         id: project.id, name: project.name, stage: project.stage, nextUp: null,
         closed_at: records.find(record => record.project_id === project.id)?.closed_at ?? null,
@@ -374,11 +419,25 @@ const reviewApi = {
         doneTasks: scoped.filter(task => task.status === 'done').length,
         overdueTasks, openRisks: risks.length, highRisks: risks.filter(row => row.details.impact === 'high').length,
         openIssues: issues.length, highIssues: issues.filter(row => ['high', 'critical'].includes(String(row.details.severity))).length,
+        bac: budget?.total ?? null, ac: budget?.spent ?? 0,
         cpi: null, spi: null, objectivesCount: 0, avgObjectiveProgress: null,
         health: overdueTasks ? 'at_risk' : 'on_track',
       }
     })
-    return { projects, upcomingMilestones: [], undatedMilestones: 0 }
+    const closed = new Set(records.filter(record => record.closed_at).map(record => record.project_id))
+    const open = register.filter(row => !closed.has(row.project_id) && row.details.status !== 'resolved')
+    const openRisks = open.filter(row => row.kind === 'risks').map(row => ({
+      id: row.id, projectId: row.project_id, projectName: projectFor(row.project_id).name, title: row.details.title,
+      probability: row.details.probability ?? 'medium', impact: row.details.impact ?? 'medium',
+      ownerName: row.details.owner_name ?? null, created_at: row.created_at, status: row.details.status ?? 'open',
+      probability_score: null, impact_score: null,
+    }))
+    const openDecisions = open.filter(row => row.kind === 'decisions').map(row => ({
+      id: row.id, projectId: row.project_id, projectName: projectFor(row.project_id).name,
+      title: row.details.title, context: row.details.context ?? null, deadline: row.details.deadline ?? null,
+      createdAt: row.created_at, recipients: [], publicToken: '',
+    }))
+    return { projects, upcomingMilestones: [], undatedMilestones: 0, openRisks, openDecisions }
   },
   async getProject(id: string) {
     const project = projectFor(id)
