@@ -1,7 +1,7 @@
 CREATE TABLE review_project_budget (
   project_id text PRIMARY KEY REFERENCES review_project_closure(project_id),
   total numeric(14,2) CHECK (total > 0),
-  reserve numeric(14,2) CHECK (reserve >= 0 AND total IS NOT NULL AND reserve <= total),
+  reserve numeric(14,2) CHECK (reserve IS NULL OR (reserve >= 0 AND total IS NOT NULL AND reserve <= total)),
   fiscal_month integer CHECK (fiscal_month BETWEEN 1 AND 12)
 );
 CREATE TABLE review_budget_lines (
