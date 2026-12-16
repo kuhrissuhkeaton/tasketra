@@ -90,6 +90,7 @@ function validPatch(patch) {
     due_date: validDate,
     start_date: validDate,
     effort_hours: value => value === null || (typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 10000),
+    roadmap_item_id: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,90}$/i.test(value)),
   }
   const entries = Object.entries(patch)
   return entries.length > 0 && entries.every(([key, value]) => Object.hasOwn(checks, key) && checks[key](value))
@@ -485,11 +486,19 @@ export default async function review(request, context) {
           Number(action.id) > 2147483647 || !validPatch(action.patch)) return response(null, 400)
       const patch = JSON.stringify(action.patch)
       const completed = action.patch.status === undefined ? null : action.patch.status === 'done'
-      const rows = await db.sql`UPDATE review_home_tasks
+      const changesPhase = Object.hasOwn(action.patch, 'roadmap_item_id')
+      const phaseId = action.patch.roadmap_item_id ?? null
+      const rows = await db.sql`UPDATE review_home_tasks task
         SET details=details || ${patch}::jsonb,
             completed=COALESCE(${completed}::boolean, completed),
             updated_at=now()
-        WHERE id=${Number(action.id)} AND deleted_at IS NULL RETURNING *`
+        WHERE task.id=${Number(action.id)} AND task.deleted_at IS NULL
+          AND (NOT ${changesPhase} OR EXISTS (
+            SELECT 1 FROM review_project_closure project
+            WHERE project.project_id=task.project_id AND project.closed_at IS NULL
+              AND (${phaseId}::text IS NULL OR project.roadmap @> jsonb_build_array(jsonb_build_object('id', ${phaseId}::text, 'type', 'phase')))
+          ))
+        RETURNING task.*`
       return rows.length ? response(rows[0]) : response(null, 404)
     }
 
