@@ -30,6 +30,7 @@ export default function Team() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [editingDate, setEditingDate] = useState<string | null>(null);
   const readOnly = user?.plan === "paused";
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
   useDocumentTitle(data ? `Team · ${data.project.name}` : "Team");
 
   async function load() {
@@ -102,6 +103,7 @@ export default function Team() {
         </div>
       </div>
       <ProjectTabs projectId={id} />
+      {isPreview && <p className="nx-muted">Project roles and guest end dates are saved for this sample. Invitations and removals are disabled in this preview.</p>}
 
       <div className="nx-people">
         <div className="nx-people-main">
@@ -150,7 +152,7 @@ export default function Team() {
                           {ended ? "Give access again" : "Change end date"}
                         </button>
                       )}
-                      {(canManage || me(m)) && !readOnly && (
+                      {!isPreview && (canManage || me(m)) && !readOnly && (
                         <button type="button" className="nx-more" onClick={() => setConfirming(m.id)} aria-label={me(m) ? "Leave this project" : `Remove ${m.email}`}>
                           {me(m) ? "Leave" : "Remove"}
                         </button>
@@ -183,7 +185,7 @@ export default function Team() {
         </div>
 
         <aside className="nx-people-side">
-          {canManage && <AddPerson projectId={id} rolesOn={rolesOn} canGive={canGive} onAdded={reload} />}
+          {canManage && !isPreview && <AddPerson projectId={id} rolesOn={rolesOn} canGive={canGive} onAdded={reload} />}
           {rolesOn && (
             <section className="nx-card nx-card-pad" aria-labelledby="nx-team-roles">
               <h2 className="nx-eyebrow" id="nx-team-roles">What each role can do here</h2>
