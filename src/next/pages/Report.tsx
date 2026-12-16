@@ -4,11 +4,12 @@ import { api, type PortfolioProjectSummary, type Project, type Task, type TodayD
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { HEALTH_LABEL } from "../../lib/healthLabels";
-import { fmtDay, todayKeyInZone } from "../../lib/format";
+import { dayKeyInZone, fmtDay, todayKeyInZone } from "../../lib/format";
 import { NEXT_BASE } from "../nav";
 import { ProjectTabs } from "../ProjectTabs";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
+import { CheckInForm } from "./CheckIn";
 import { draftReport, reportText, snapshot, sourceCount, weekOf, weekTitle, type Draft, type Format, type Health } from "../report";
 
 type Data = { project: Project; report: WeeklyReport; tasks: Task[]; today: TodayData | null; summary: PortfolioProjectSummary | null };
@@ -23,7 +24,13 @@ const FORMATS: { key: Format | "pdf"; label: string }[] = [
  * The weekly status report (mockup U6), drafted from the week's work.
  * Edits stay in the report: they never change the plan itself.
  */
-export default function Report() {
+type PreviewUpdate = { id: string; body: string; kind: "report" | "checkin"; created_at: string };
+type StatusPreview = {
+  listUpdates: (projectId: string) => Promise<PreviewUpdate[]>;
+  saveReport: (projectId: string, body: string, health: Health) => Promise<unknown>;
+};
+
+export default function Report({ preview }: { preview?: StatusPreview } = {}) {
   const { id = "" } = useParams();
   const { user } = useAuth();
   const toast = useToast();
@@ -32,7 +39,9 @@ export default function Report() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [format, setFormat] = useState<Format | "pdf">("email");
   const [saving, setSaving] = useState(false);
-  const readOnly = user?.plan === "paused";
+  const [updates, setUpdates] = useState<PreviewUpdate[]>([]);
+  const [writing, setWriting] = useState(false);
+  const readOnly = user?.plan === "paused" || Boolean(preview && data?.project.closed_at);
   useDocumentTitle(data ? `Weekly status · ${data.project.name}` : "Weekly status");
 
   const todayKey = todayKeyInZone();
@@ -41,15 +50,17 @@ export default function Report() {
   async function load() {
     setFailed(false);
     try {
-      const [{ project }, report, { tasks }, today, portfolio] = await Promise.all([
+      const [{ project }, report, { tasks }, today, portfolio, history] = await Promise.all([
         api.getProject(id),
         api.getWeeklyReport(id),
         api.listTasks(id),
         api.getToday(id).catch(() => null),
         api.getPortfolio(id).catch(() => null),
+        preview?.listUpdates(id) ?? Promise.resolve([]),
       ]);
       const summary = portfolio?.projects.find((p) => p.id === id) ?? null;
       setData({ project, report, tasks, today, summary });
+      setUpdates(history);
     } catch {
       setFailed(true);
     }
@@ -84,7 +95,13 @@ export default function Report() {
   async function save() {
     setSaving(true);
     try {
-      await api.createStatusUpdate(id, reportText(draft!, data!.project.name, week, "email", snap), draft!.health);
+      const body = reportText(draft!, data!.project.name, week, "email", snap);
+      if (preview) {
+        await preview.saveReport(id, body, draft!.health);
+        await load();
+      } else {
+        await api.createStatusUpdate(id, body, draft!.health);
+      }
       toast.show({ title: "Saved to this project's updates", detail: "Your team can see it in the project history." });
     } catch {
       toast.show({ title: "That did not save", detail: "Nothing was lost. Try again in a moment." });
@@ -176,6 +193,21 @@ export default function Report() {
           <p className="nx-hint">Sending and scheduling from Tasketra are not ready yet. For now, copy the report into your email or chat.</p>
         </aside>
       </div>
+      {preview && (
+        <section className="nx-card nx-card-pad nx-no-print" aria-labelledby="nx-status-updates">
+          <h2 className="nx-report-h" id="nx-status-updates">Project updates</h2>
+          {!readOnly && (writing
+            ? <CheckInForm projectId={id} onCancel={() => setWriting(false)} onPosted={async () => { setWriting(false); await load(); if (!edited) setDraft(null); }} />
+            : <button type="button" className="nx-btn nx-btn-outline" onClick={() => setWriting(true)}>Write a check-in</button>)}
+          {updates.length === 0 && <p className="nx-muted">No updates have been posted yet.</p>}
+          {updates.map((update) => (
+            <details key={update.id} className="nx-report-section">
+              <summary>{update.kind === "report" ? "Weekly status report" : "Check-in"} · {fmtDay(dayKeyInZone(update.created_at))}</summary>
+              <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{update.body}</p>
+            </details>
+          ))}
+        </section>
+      )}
     </>
   );
 }
