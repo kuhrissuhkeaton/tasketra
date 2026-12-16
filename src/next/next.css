@@ -407,7 +407,7 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 .nx-more-body { display: flex; flex-direction: column; gap: 14px; padding-top: 8px; }
 .nx-detail-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--nx-line); padding-top: 16px; }
 @media (max-width: 960px) {
-  .nx-master-open { grid-template-columns: 1fr; }
+  .nx-master-open { grid-template-columns: minmax(0, 1fr); }
   .nx-master-open .nx-detail { order: -1; position: static; }
 }
 
@@ -1163,6 +1163,8 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 }
 .nx-waits .nx-mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 36px; }
 .nx-waits .nx-inline { margin-top: 8px; }
+.nx-waits .nx-inline .nx-input { min-width: 0; max-width: 100%; }
+.nx-waits .nx-mini-list a { min-width: 0; overflow-wrap: anywhere; }
 .nx-waits-sub { margin-top: 12px; }
 
 /* Files card on the project Overview */
