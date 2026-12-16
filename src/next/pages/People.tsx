@@ -19,6 +19,7 @@ export default function People() {
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const readOnly = user?.plan === "paused";
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
   useDocumentTitle("People");
 
   const workspaceId = params.get("workspaceId") ?? summary?.ownWorkspace?.workspaceId ?? summary?.memberships[0]?.workspaceId ?? null;
@@ -125,6 +126,7 @@ export default function People() {
           ? `${data.workspace.seatsUsed} of ${data.workspace.cap} member spots used. Stakeholders and guests are free and do not use a spot${data.freeUsed ? ` (${data.freeUsed} on the team)` : ""}. Each role is described below in plain words.`
           : `${data.workspace.seatsUsed} of ${data.workspace.cap} member spots used. Each role is described below in plain words.`}
       />
+      {isPreview && <p className="nx-muted">These roles are for sample teammates. Invitations and team administration are disabled in this preview.</p>}
       {adminTeams.length > 1 && (
         <div className="nx-field nx-people-switch">
           <label htmlFor="nx-team" className="nx-field-label">Team</label>
@@ -161,7 +163,7 @@ export default function People() {
                     ) : (
                       <span className={`nx-pill ${roleOf(m) === "member" ? "nx-pill-neutral" : "nx-pill-ok"}`}>{roleLabel(m)}</span>
                     )}
-                    {(canEdit || (self && !m.isCreator && !readOnly)) && (
+                    {!isPreview && (canEdit || (self && !m.isCreator && !readOnly)) && (
                       confirming === m.rowId ? (
                         <div className="nx-confirm" role="group" aria-label={self ? "Leave the team?" : `Remove ${m.name}?`}>
                           <p>
@@ -209,11 +211,11 @@ export default function People() {
             </section>
           )}
 
-          {isAdmin && <Matching workspaceId={workspaceId} members={members} pending={data.mappingPending ?? 0} />}
+          {isAdmin && !isPreview && <Matching workspaceId={workspaceId} members={members} pending={data.mappingPending ?? 0} />}
         </div>
 
         <aside className="nx-people-side">
-          {isAdmin && <InviteCard workspaceId={workspaceId} team={team} inviter={user?.display_name || "you"} rolesOn={rolesOn} onSent={reload} />}
+          {isAdmin && !isPreview && <InviteCard workspaceId={workspaceId} team={team} inviter={user?.display_name || "you"} rolesOn={rolesOn} onSent={reload} />}
           <section className="nx-card nx-card-pad" aria-labelledby="nx-roles">
             <h2 className="nx-eyebrow" id="nx-roles">What each role can do</h2>
             <dl className="nx-roles">
@@ -225,8 +227,8 @@ export default function People() {
               ))}
             </dl>
           </section>
-          {isAdmin && <RenameCard workspaceId={workspaceId} current={data.workspace.name} placeholder={team} onSaved={reload} />}
-          {data.isCreator && !readOnly && (
+          {isAdmin && !isPreview && <RenameCard workspaceId={workspaceId} current={data.workspace.name} placeholder={team} onSaved={reload} />}
+          {data.isCreator && !readOnly && !isPreview && (
             <HandOverCard workspaceId={workspaceId} team={team} members={members} myId={user?.id ?? ""} onDone={reload} />
           )}
         </aside>
