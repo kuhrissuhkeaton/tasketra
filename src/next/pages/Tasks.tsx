@@ -263,6 +263,50 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
         ))}
       </div>
 
+      {(steps.length > 0 || onAddStep) && (
+        <div className="nx-field">
+          <p className="nx-field-label">Steps</p>
+          {steps.length > 0 && onAddStep && <p className="nx-hint">{steps.filter((step) => step.status === "done").length} of {steps.length} done</p>}
+          {steps.length > 0 && <ul className="nx-list nx-mini-list">
+            {steps.map((s) => (
+              <li key={s.id}>
+                <label className="nx-check-row">
+                  <input
+                    type="checkbox"
+                    checked={s.status === "done"}
+                    disabled={readOnly}
+                    onChange={() => onChange(s, { status: s.status === "done" ? "not_started" : "done" }, { title: s.status === "done" ? "Step reopened" : "Step done" })}
+                  />
+                  {s.title}
+                </label>
+              </li>
+            ))}
+          </ul>}
+          {onAddStep && (
+            <form className="nx-inline" onSubmit={async (e) => {
+              e.preventDefault();
+              if (!stepTitle.trim() || addingStep) return;
+              setAddingStep(true);
+              setStepError(false);
+              try {
+                await onAddStep(stepTitle.trim());
+                setStepTitle("");
+              } catch {
+                setStepError(true);
+              } finally {
+                setAddingStep(false);
+              }
+            }}>
+              <label className="nx-sr-only" htmlFor="nx-step-title">New step</label>
+              <input id="nx-step-title" className="nx-input" style={{ minWidth: 0 }} placeholder="Add a step"
+                value={stepTitle} onChange={(e) => setStepTitle(e.target.value)} maxLength={300} disabled={addingStep} />
+              <button type="submit" className="nx-btn nx-btn-outline" disabled={addingStep || !stepTitle.trim()}>Add step</button>
+            </form>
+          )}
+          {stepError && <p className="nx-error" role="alert">The step could not be added. Try again.</p>}
+        </div>
+      )}
+
       <div className="nx-field">
         <label className="nx-field-label" htmlFor="nx-owner">Who is doing it</label>
         <select id="nx-owner" className="nx-input" value={ownerValue} disabled={readOnly} onChange={(e) => pickOwner(e.target.value)}>
@@ -317,50 +361,6 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
           onBlur={() => { if ((doneMeans || null) !== (task.description || null)) onChange(task, { description: doneMeans || null }, { title: "Saved", detail: "Your changes are in." }); }}
         />
       </div>
-
-      {(steps.length > 0 || onAddStep) && (
-        <div className="nx-field">
-          <p className="nx-field-label">Steps</p>
-          {steps.length > 0 && onAddStep && <p className="nx-hint">{steps.filter((step) => step.status === "done").length} of {steps.length} done</p>}
-          {steps.length > 0 && <ul className="nx-list nx-mini-list">
-            {steps.map((s) => (
-              <li key={s.id}>
-                <label className="nx-check-row">
-                  <input
-                    type="checkbox"
-                    checked={s.status === "done"}
-                    disabled={readOnly}
-                    onChange={() => onChange(s, { status: s.status === "done" ? "not_started" : "done" }, { title: s.status === "done" ? "Step reopened" : "Step done" })}
-                  />
-                  {s.title}
-                </label>
-              </li>
-            ))}
-          </ul>}
-          {onAddStep && (
-            <form className="nx-inline" onSubmit={async (e) => {
-              e.preventDefault();
-              if (!stepTitle.trim() || addingStep) return;
-              setAddingStep(true);
-              setStepError(false);
-              try {
-                await onAddStep(stepTitle.trim());
-                setStepTitle("");
-              } catch {
-                setStepError(true);
-              } finally {
-                setAddingStep(false);
-              }
-            }}>
-              <label className="nx-sr-only" htmlFor="nx-step-title">New step</label>
-              <input id="nx-step-title" className="nx-input" style={{ minWidth: 0 }} placeholder="Add a step"
-                value={stepTitle} onChange={(e) => setStepTitle(e.target.value)} maxLength={300} disabled={addingStep} />
-              <button type="submit" className="nx-btn nx-btn-outline" disabled={addingStep || !stepTitle.trim()}>Add step</button>
-            </form>
-          )}
-          {stepError && <p className="nx-error" role="alert">The step could not be added. Try again.</p>}
-        </div>
-      )}
 
       <button type="button" className="nx-more" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
         {showMore ? "Fewer fields" : "More fields: priority and start date"}
