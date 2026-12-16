@@ -197,7 +197,7 @@ export default function People() {
                     <span className="nx-avatar nx-avatar-invited" aria-hidden="true">{initialsOf(i.email)}</span>
                     <div className="nx-row-main">
                       <div className="nx-row-title">{i.email}</div>
-                      <div className="nx-row-sub nx-wrap">{rolesOn && i.accessRole ? `Joins as ${fiveRoleLabel(i.accessRole)}. ` : ""}{inviteWords(i)}</div>
+                      <div className="nx-row-sub nx-wrap">{rolesOn && i.accessRole ? `Joins as ${fiveRoleLabel(i.accessRole)}. ` : ""}{isPreview ? "Sample invitation pending. No email sent." : inviteWords(i)}</div>
                     </div>
                     {isAdmin && (
                       <div className="nx-person-actions">
