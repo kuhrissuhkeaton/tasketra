@@ -1,4 +1,4 @@
-import type { StageChecklistItem, StageData, TrashItem, WeeklyReport } from '../lib/api'
+import type { StageChecklistItem, StageData, TaskTaskLink, TrashItem, WeeklyReport } from '../lib/api'
 import { weekOf } from '../next/report'
 import { dayKeyInZone, todayKeyInZone } from '../lib/format'
 import { isCharterComplete, type Charter } from '../lib/charter'
@@ -73,14 +73,14 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs' | 'settings' | 'status' | 'trash', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs' | 'settings' | 'status' | 'trash' | 'task-dependencies', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
     : area === 'workload' ? '/.netlify/functions/workspace-workload'
     : area === 'people' ? '/.netlify/functions/workspace-people'
     : area === 'programs' ? '/.netlify/functions/workspace-programs'
     : area === 'settings' ? '/.netlify/functions/workspace-settings'
-    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' || area === 'status' || area === 'trash' ? '&project=' + encodeURIComponent(projectId) : '')
+    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' || area === 'status' || area === 'trash' || area === 'task-dependencies' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
   for (let attempt = 0; ; attempt++) {
@@ -679,7 +679,15 @@ const reviewApi = {
       }),
     }
   },
-  async listTaskDependencies() { return { links: [] } },
+  async listTaskDependencies(projectId: string) {
+    return { links: await readReviewData<TaskTaskLink[]>('task-dependencies', projectId) }
+  },
+  async addTaskDependency(projectId: string, taskId: string, dependsOnTaskId: string) {
+    return writeReviewChange({ type: 'task-dependency-add', projectId, taskId, dependsOnTaskId })
+  },
+  async removeTaskDependency(id: string) {
+    return writeReviewChange({ type: 'task-dependency-remove', id })
+  },
   async getTrash(projectId: string) {
     return { items: await readReviewData<TrashItem[]>('trash', projectId) }
   },
