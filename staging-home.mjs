@@ -1,4 +1,4 @@
-// Review-only build. Work in a temporary copy, leaving real app modules intact.
+// Build the private workspace preview from an isolated copy of the app source.
 import { cpSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { build } from 'vite'
 import react from '@vitejs/plugin-react'
