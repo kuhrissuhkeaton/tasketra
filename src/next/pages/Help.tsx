@@ -12,7 +12,6 @@ import { useToast } from "../Toast";
 export default function Help() {
   useDocumentTitle("Help");
   const { hash } = useLocation();
-  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
   useEffect(() => {
     if (hash) {
       const target = hash === "#nx-help-moved" ? "nx-help-path" : hash.slice(1);
@@ -40,9 +39,7 @@ export default function Help() {
                   <b>{s.title}</b>
                   <span className="nx-muted">{s.blurb}</span>
                 </div>
-                {isPreview && s.to === "/projects/new"
-                  ? <span className="nx-help-step-action nx-muted">Outside this preview</span>
-                  : <Link className="nx-btn nx-btn-outline nx-help-step-action" to={s.to} aria-label={`${s.action} (step ${i + 1})`}>{s.action}</Link>}
+                <Link className="nx-btn nx-btn-outline nx-help-step-action" to={s.to} aria-label={`${s.action} (step ${i + 1})`}>{s.action}</Link>
               </li>
             ))}
           </ol>
