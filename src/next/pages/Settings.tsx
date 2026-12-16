@@ -23,6 +23,7 @@ const TIMEZONES: string[] = (() => {
 export default function Settings() {
   useDocumentTitle("Settings");
   const { hash } = useLocation();
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
   // Arriving from an old address (the Founder hub) opens at that card.
   useEffect(() => {
     if (!hash) return;
@@ -35,23 +36,27 @@ export default function Settings() {
         <div>
           <p className="nx-crumb">Settings</p>
           <h1 className="nx-h1">Your settings</h1>
-          <p className="nx-lede">Your profile, how Tasketra looks to you, which emails you get, how you sign in, and your account.</p>
+          <p className="nx-lede">{isPreview ? "Edit the sample profile and try appearance and email preferences." : "Your profile, how Tasketra looks to you, which emails you get, how you sign in, and your account."}</p>
         </div>
       </div>
       <div className="nx-settings">
         <ProfileCard />
-        <PhotoCard />
+        {!isPreview && <PhotoCard />}
         <AppearanceCard />
         <NotificationsCard />
-        <PasswordCard />
-        <SignOutCard />
-        <FoundingCard />
-        <ReferralCard />
-        <AiCard />
-        <WebhookCard />
-        <MoreCard />
-        <AdminCard />
-        <DeleteCard />
+        {!isPreview && (
+          <>
+            <PasswordCard />
+            <SignOutCard />
+            <FoundingCard />
+            <ReferralCard />
+            <AiCard />
+            <WebhookCard />
+            <MoreCard />
+            <AdminCard />
+            <DeleteCard />
+          </>
+        )}
       </div>
     </>
   );
@@ -201,7 +206,7 @@ function NotificationsCard() {
         </fieldset>
       )}
       {error && <p className="nx-error" role="alert">{error}</p>}
-      <p className="nx-fine">Emails about your account, like password resets, sign-in and billing, always come, so you never miss something important.</p>
+      <p className="nx-fine">{import.meta.env.VITE_HOME_PREVIEW === "1" ? "Preference changes are saved for the sample account. This preview sends no email." : "Emails about your account, like password resets, sign-in and billing, always come, so you never miss something important."}</p>
     </section>
   );
 }
@@ -229,7 +234,7 @@ function AppearanceCard() {
             </button>
           ))}
         </div>
-        <p className="nx-fine" id="nx-set-theme-help">Match my device follows your computer or phone setting. Your choice also applies to the classic app.</p>
+        <p className="nx-fine" id="nx-set-theme-help">Match my device follows your computer or phone setting.{import.meta.env.VITE_HOME_PREVIEW !== "1" && " Your choice also applies to the classic app."}</p>
       </div>
       <div>
         <p className="nx-field-label" id="nx-set-size">Text size</p>
