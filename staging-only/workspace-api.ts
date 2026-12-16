@@ -22,8 +22,8 @@ type ReviewRow = {
   details: Record<string, unknown>
 }
 
-async function writeTaskChange(action: Record<string, unknown>) {
-  const response = await fetch('/.netlify/functions/workspace-review', {
+async function writeReviewChange(action: Record<string, unknown>, endpoint = 'workspace-review') {
+  const response = await fetch('/.netlify/functions/' + endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
   })
   if (!response.ok) throw new Error('Shared testing data is unavailable.')
@@ -51,8 +51,10 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register'): Promise<T> {
-  const url = '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '')
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget', projectId = ''): Promise<T> {
+  const url = area === 'budget'
+    ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
+    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
   for (let attempt = 0; ; attempt++) {
@@ -83,7 +85,7 @@ const isOverdue = (task: ReturnType<typeof taskFromRow>) =>
   task.status !== 'done' && !!task.due_date && task.due_date < todayKeyInZone()
 
 export async function resetStatuses() {
-  await writeTaskChange({ type: 'reset-statuses' })
+  await writeReviewChange({ type: 'reset-statuses' })
 }
 
 type ClosureRecord = {
@@ -149,14 +151,55 @@ async function listRegister(projectId: string, kind: RegisterKind) {
 }
 
 async function addRegister(projectId: string, kind: RegisterKind, patch: Record<string, unknown>) {
-  return registerItem(await writeTaskChange({ type: 'register-add', projectId, kind, patch }))
+  return registerItem(await writeReviewChange({ type: 'register-add', projectId, kind, patch }))
 }
 
 async function editRegister(id: string, kind: RegisterKind, patch: Record<string, unknown>) {
-  return registerItem(await writeTaskChange({ type: 'register-edit', id, kind, patch }))
+  return registerItem(await writeReviewChange({ type: 'register-edit', id, kind, patch }))
 }
 
+type ReviewBudget = {
+  total: number | null
+  reserve: number | null
+  fiscal_month: number | null
+  lines: { id: string; category: string; planned: number; committed: number; sortOrder: number }[]
+  costs: { id: string; description: string; amount: number; incurred_date: string; created_at: string; budget_line_id: string | null }[]
+}
+
+const writeBudget = (action: Record<string, unknown>) => writeReviewChange(action, 'workspace-budget')
+
 const reviewApi = {
+  async getBudget(projectId: string) {
+    projectFor(projectId)
+    const [budget, tasks] = await Promise.all([readReviewData<ReviewBudget>('budget', projectId), forProject(projectId)])
+    return {
+      budgetAtCompletion: budget.total,
+      contingencyReserve: budget.reserve,
+      fiscalYearStartMonth: budget.fiscal_month,
+      budgetLines: budget.lines,
+      costEntries: budget.costs,
+      taskStats: { totalTasks: tasks.length, doneTasks: tasks.filter(task => task.status === 'done').length, dueTasks: tasks.filter(task => task.due_date && task.due_date <= todayKeyInZone()).length },
+      metrics: {
+        ac: budget.costs.reduce((cents, entry) => cents + Math.round(entry.amount * 100), 0) / 100,
+        pvPercent: null, evPercent: null, pv: null, ev: null, cv: null, sv: null, cpi: null, spi: null, eac: null, vac: null, tcpi: null,
+      },
+    }
+  },
+  async setBudget(projectId: string, total: number | null, reserve: number | null, month: number | null = null) {
+    return writeBudget({ type: 'settings', projectId, total, reserve, month })
+  },
+  async addCostEntry(projectId: string, description: string, amount: number, date = todayKeyInZone(), lineId: string | null = null) {
+    return writeBudget({ type: 'cost-add', projectId, description, amount, date, lineId })
+  },
+  async deleteCostEntry(id: string) { return writeBudget({ type: 'cost-remove', id }) },
+  async addBudgetLine(projectId: string, category: string, planned = 0, committed = 0) {
+    return writeBudget({ type: 'line-add', projectId, category, planned, committed })
+  },
+  async updateBudgetLine(id: string, patch: { category: string; planned: number; committed: number }) {
+    return writeBudget({ type: 'line-edit', id, ...patch })
+  },
+  async deleteBudgetLine(id: string) { return writeBudget({ type: 'line-visibility', id, removed: true }) },
+  async restoreBudgetLine(id: string) { return writeBudget({ type: 'line-visibility', id, removed: false }) },
   async getMyToday() {
     const [allTasks, records] = await Promise.all([readTasks(), readClosureRecords()])
     const closed = new Set(records.filter(record => record.closed_at).map(record => record.project_id))
@@ -199,19 +242,19 @@ const reviewApi = {
   },
   async listLessons(id: string) { return { lessons: (await closureFor(id)).lessons } },
   async createLesson(projectId: string, summary: string) {
-    return writeTaskChange({ type: 'closure-lesson', projectId, summary })
+    return writeReviewChange({ type: 'closure-lesson', projectId, summary })
   },
   async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string }) {
     if (patch.closureChecklist) {
-      return writeTaskChange({ type: 'closure-checklist', projectId, checklist: patch.closureChecklist })
+      return writeReviewChange({ type: 'closure-checklist', projectId, checklist: patch.closureChecklist })
     }
     if (typeof patch.closureNotes === 'string') {
-      return writeTaskChange({ type: 'closure-notes', projectId, notes: patch.closureNotes })
+      return writeReviewChange({ type: 'closure-notes', projectId, notes: patch.closureNotes })
     }
     throw new Error('This project action is unavailable in the private preview.')
   },
   async setProjectClosed(projectId: string, closed: boolean) {
-    return writeTaskChange({ type: 'closure-status', projectId, closed })
+    return writeReviewChange({ type: 'closure-status', projectId, closed })
   },
   async listTasks(id: string) { return { tasks: await forProject(id) } },
   async getStage(id: string) {
@@ -236,10 +279,10 @@ const reviewApi = {
     return { people: [{ key: viewerId, userId: viewerId, name: viewerName }] }
   },
   async createTask(projectId: string, title: string) {
-    return { task: taskFromRow(await writeTaskChange({ type: 'create', projectId, title })) }
+    return { task: taskFromRow(await writeReviewChange({ type: 'create', projectId, title })) }
   },
   async updateTask(id: string, patch: Record<string, unknown>) {
-    return { task: taskFromRow(await writeTaskChange({ type: 'update', id, patch })) }
+    return { task: taskFromRow(await writeReviewChange({ type: 'update', id, patch })) }
   },
   async listRoadmapItems() { return { items: [] } },
   async listTaskDependencies() { return { links: [] } },
@@ -264,12 +307,12 @@ const reviewApi = {
   async updateIssue(id: string, patch: Record<string, unknown>) { return { issue: await editRegister(id, 'issues', patch) } },
   async updateAssumption(id: string, patch: Record<string, unknown>) { return { assumption: await editRegister(id, 'assumptions', patch) } },
   async updateDependency(id: string, patch: Record<string, unknown>) { return { dependency: await editRegister(id, 'dependencies', patch) } },
-  async deleteDependency(id: string) { return writeTaskChange({ type: 'dependency-visibility', id, removed: true }) },
-  async restoreDependency(id: string) { return writeTaskChange({ type: 'dependency-visibility', id, removed: false }) },
+  async deleteDependency(id: string) { return writeReviewChange({ type: 'dependency-visibility', id, removed: true }) },
+  async restoreDependency(id: string) { return writeReviewChange({ type: 'dependency-visibility', id, removed: false }) },
   async confirmDecision(id: string, outcome: { chosenOption: string }) {
-    return writeTaskChange({ type: 'decision-outcome', id, choice: outcome.chosenOption })
+    return writeReviewChange({ type: 'decision-outcome', id, choice: outcome.chosenOption })
   },
-  async reopenDecision(id: string) { return writeTaskChange({ type: 'decision-outcome', id, choice: null }) },
+  async reopenDecision(id: string) { return writeReviewChange({ type: 'decision-outcome', id, choice: null }) },
   async listReportSchedules() { return { schedules: [] } },
 }
 
