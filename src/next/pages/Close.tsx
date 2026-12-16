@@ -66,7 +66,8 @@ export default function Close() {
   if (!project || !facts) return <Loading label="Loading the project" />;
 
   const closed = !!project.closed_at;
-  const canEdit = project.can_manage === true && user?.plan !== "paused";
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
+  const canEdit = (project.can_manage === true || isPreview) && user?.plan !== "paused";
   const done = closureDone(checklist);
 
   async function toggle(key: ClosureKey) {
@@ -75,7 +76,7 @@ export default function Close() {
     setChecklist(next);
     setError(null);
     try {
-      await api.updateProject(id, { closureChecklist: next });
+      await api.updateProject(id, { closureChecklist: isPreview ? { [key]: next[key] } : next });
     } catch {
       setChecklist(before);
       setError("We couldn't save that tick. Nothing changed. Try again in a moment.");
@@ -162,7 +163,7 @@ export default function Close() {
                     {fact && (
                       <div className={`nx-row-sub${look ? " nx-warn" : ""}`} id={factId}>
                         {fact}{" "}
-                        {!closed && item.area !== "lessons" && <Link className="nx-no-print" to={projectHref(id, item.area)}>Open</Link>}
+                        {!closed && item.area !== "lessons" && (!isPreview || item.area === "home") && <Link className="nx-no-print" to={projectHref(id, item.area)}>Open</Link>}
                       </div>
                     )}
                     {item.key === "finalLessons" && !closed && canEdit && <AddLesson projectId={id} onAdded={() => setFacts({ ...facts, lessons: (facts.lessons ?? 0) + 1 })} />}
@@ -196,7 +197,7 @@ export default function Close() {
             ) : (
               <>
                 <label className="nx-field-label" htmlFor="nx-close-notes-box">How the project wrapped up</label>
-                <textarea id="nx-close-notes-box" className="nx-input nx-close-notes" rows={5} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="What was delivered, what was handed over, and anything worth remembering" />
+                <textarea id="nx-close-notes-box" className="nx-input nx-close-notes" rows={5} maxLength={isPreview ? 5000 : undefined} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="What was delivered, what was handed over, and anything worth remembering" />
                 <p className="nx-fine">Saved when you click away.</p>
               </>
             )}
