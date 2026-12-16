@@ -154,7 +154,7 @@ export default function Charter({ preview = false }: { preview?: boolean } = {})
 
           <aside className="nx-charter-side nx-no-print">
             {!preview && <ApprovalCard approval={approval} canEdit={canEdit} purposeWritten={!!charter.purpose?.trim()} onSend={sendForApproval} />}
-            <ReadyCard charter={charter} />
+            <ReadyCard charter={charter} preview={preview} />
             {!preview && <OriginalCard original={original} canEdit={canEdit} onUpload={attachOriginal} />}
             <section className="nx-card nx-card-pad" aria-labelledby="nx-charter-more">
               <h2 className="nx-eyebrow" id="nx-charter-more">More</h2>
@@ -234,14 +234,15 @@ function ApprovalCard({ approval, canEdit, purposeWritten, onSend }: { approval:
   );
 }
 
-function ReadyCard({ charter }: { charter: CharterData }) {
+function ReadyCard({ charter, preview }: { charter: CharterData; preview: boolean }) {
   const done = CHARTER_ESSENTIALS.filter((e) => !!charter[e.key]?.trim()).length;
   return (
     <section className="nx-card nx-card-pad" aria-labelledby="nx-charter-ready">
-      <h2 className="nx-eyebrow" id="nx-charter-ready">Ready for approval?</h2>
+      <h2 className="nx-eyebrow" id="nx-charter-ready">{preview ? "Charter essentials" : "Ready for approval?"}</h2>
       <p className="nx-muted nx-people-note">
         {isCharterComplete(charter) ? "All four essentials are written." : `${done} of 4 essentials written.`}
       </p>
+      {preview && <p className="nx-muted nx-people-note">Sponsor approval is unavailable in this preview.</p>}
       <ul className="nx-charter-check">
         {CHARTER_ESSENTIALS.map((e) => {
           const ok = !!charter[e.key]?.trim();
