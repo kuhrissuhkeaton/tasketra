@@ -170,7 +170,7 @@ export default function Risks() {
             )}
             {show === "decisions" && (
               <DecisionList decisions={decisions} decided={data.decisions.filter((d) => d.status === "resolved")} projectId={id}
-                readOnly={readOnly} openId={openId} setOpenId={setOpenId} onChanged={reloadDecisions} />
+                readOnly={readOnly || Boolean(data.project.closed_at)} openId={openId} setOpenId={setOpenId} onChanged={reloadDecisions} />
             )}
           </div>
         </section>
@@ -416,8 +416,8 @@ function DecisionList({ decisions, decided, projectId, readOnly, openId, setOpen
           {!isPreview && <p className="nx-drec-link"><Link to={`${NEXT_BASE}/projects/${projectId}/decision-record`}>See the full decision record</Link> <span className="nx-muted">Every settled decision, ready to print.</span></p>}
         </section>
       )}
-      {!readOnly && !isPreview && <AskDecision projectId={projectId} onAsked={onChanged} />}
-      <p className="nx-hint nx-log-foot">{isPreview ? "You can record a sample decision here. Sending requests is disabled in this preview." : "Decisions made in a meeting can be recorded from the meeting."}</p>
+      {!readOnly && <AskDecision projectId={projectId} onAsked={onChanged} preview={isPreview} />}
+      <p className="nx-hint nx-log-foot">{isPreview ? "Decisions added here stay in the preview and appear in the weekly status draft while open." : "Decisions made in a meeting can be recorded from the meeting."}</p>
     </>
   );
 }
