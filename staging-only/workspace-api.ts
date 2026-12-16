@@ -190,7 +190,11 @@ type SampleRole = 'admin' | 'project_manager' | 'team_member' | 'stakeholder' | 
 type SampleWorkspaceMember = { id: string; display_name: string; email: string; access_role: SampleRole; joined_at: string }
 type SampleProjectAccess = { project_id: string; member_id: string; access_role: Exclude<SampleRole, 'admin'>; expires_at: string | null }
 const sampleWorkspace = { id: 'sample-workspace', name: 'Tasketra sample team', displayName: 'Tasketra sample team', createdBy: viewerId, cap: 10 }
-const readPeople = () => readReviewData<{ workspace: SampleWorkspaceMember[]; projects: SampleProjectAccess[] }>('people')
+type SampleInvite = {
+  id: string; scope_id: string; email: string; access_role: SampleRole;
+  access_expires_at: string | null; invited_at: string; expires_at: string;
+}
+const readPeople = () => readReviewData<{ workspace: SampleWorkspaceMember[]; projects: SampleProjectAccess[]; invites: SampleInvite[] }>('people')
 const writePeople = (input: Record<string, unknown>) => writeReviewChange(input, 'workspace-people')
 const consumingSeat = (member: SampleWorkspaceMember) => member.access_role !== 'stakeholder' && member.access_role !== 'guest'
 
@@ -205,11 +209,15 @@ const reviewApi = {
   },
   async getPeople(workspaceId: string) {
     if (workspaceId !== sampleWorkspace.id) throw new Error('Sample workspace not found.')
-    const { workspace } = await readPeople()
+    const { workspace, invites } = await readPeople()
     const seatsUsed = workspace.filter(consumingSeat).length
     return {
       workspace: { ...sampleWorkspace, seatsUsed },
-      myRole: 'admin', isCreator: true, rolesOn: true, freeUsed: workspace.length - seatsUsed, invited: [],
+      myRole: 'admin', isCreator: true, rolesOn: true, freeUsed: workspace.length - seatsUsed,
+      invited: invites.filter(invite => invite.scope_id === workspaceId).map(invite => ({
+        rowId: invite.id, email: invite.email, userId: null, invitedAt: invite.invited_at,
+        expiresAt: invite.expires_at, invitedByName: viewerName, suspended: false, accessRole: invite.access_role,
+      })),
       members: workspace.map(member => ({
         rowId: member.id, userId: member.id, name: member.display_name, email: member.email,
         role: member.access_role === 'admin' ? 'admin' : 'member',
@@ -220,9 +228,21 @@ const reviewApi = {
   async setWorkspaceMemberRole(workspaceId: string, memberId: string, role: SampleRole) {
     return writePeople({ type: 'workspace-role', workspaceId, memberId, role })
   },
+  async inviteToWorkspace(workspaceId: string, email: string, role: SampleRole = 'team_member') {
+    return writePeople({ type: 'invite-add', scopeId: workspaceId, email, role })
+  },
+  async revokeWorkspaceInvite(workspaceId: string, rowId: string) {
+    return writePeople({ type: 'invite-withdraw', scopeId: workspaceId, id: rowId })
+  },
+  async inviteMember(projectId: string, email: string, options: { accessRole: SampleRole; accessExpiresAt?: string | null }) {
+    return writePeople({ type: 'invite-add', scopeId: projectId, email, role: options.accessRole, expiresAt: options.accessExpiresAt ?? null })
+  },
+  async removeMember(projectId: string, id: string) {
+    return writePeople({ type: 'invite-withdraw', scopeId: projectId, id })
+  },
   async listMembers(projectId: string) {
     projectFor(projectId)
-    const { workspace, projects } = await readPeople()
+    const { workspace, projects, invites } = await readPeople()
     const users = new Map(workspace.map(member => [member.id, member]))
     const members = projects.filter(row => row.project_id === projectId).flatMap(row => {
       const member = users.get(row.member_id)
@@ -233,7 +253,11 @@ const reviewApi = {
       }]
     })
     return {
-      owner: { id: viewerId, email: users.get(viewerId)?.email ?? 'alex@example.invalid' }, members,
+      owner: { id: viewerId, email: users.get(viewerId)?.email ?? 'alex@example.invalid' },
+      members: [...members, ...invites.filter(invite => invite.scope_id === projectId).map(invite => ({
+        id: invite.id, email: invite.email, status: 'invited', invited_at: invite.invited_at, joined_at: null,
+        access_role: invite.access_role, access_expires_at: invite.access_expires_at, access_role_set: true,
+      }))],
       rolesOn: true, rolesYouCanGive: ['project_manager', 'team_member', 'stakeholder', 'guest'],
     }
   },
