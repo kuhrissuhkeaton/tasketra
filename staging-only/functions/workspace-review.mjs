@@ -7,6 +7,10 @@ const stages = new Set(['not_started', 'in_progress', 'blocked', 'done'])
 const closureKeys = new Set([
   'finalLessons', 'openItemsResolved', 'budgetReconciled', 'stakeholderSignoff', 'documentsArchived',
 ])
+const charterFields = new Set([
+  'purpose', 'objectives', 'scope_in', 'scope_out', 'sponsor', 'budget', 'timeline',
+  'success', 'pm_authority', 'risks', 'exit_criteria',
+])
 const levels = new Set(['low', 'medium', 'high'])
 const shortText = value => typeof value === 'string' && !!value.trim() && value.length <= 500
 const nullableText = value => value === null || (typeof value === 'string' && value.length <= 5000)
@@ -249,6 +253,17 @@ export default async function review(request, context) {
         WHERE id=${action.id}::uuid AND kind='decisions' AND NOT removed
           AND (${action.choice}::text IS NULL OR details->'options' ? ${action.choice}::text) RETURNING id`
       return rows.length ? response({ ok: true }) : response(null, 404)
+    }
+
+    if (action.type === 'charter-save') {
+      const { projectId, charter } = action
+      if (!validProject(projectId) || !charter || typeof charter !== 'object' || Array.isArray(charter)) return response(null, 400)
+      if (Object.entries(charter).some(([key, value]) =>
+        !charterFields.has(key) || typeof value !== 'string' || !value.trim() || value.length > 5000
+      )) return response(null, 400)
+      const rows = await db.sql`UPDATE review_project_closure SET charter=${JSON.stringify(charter)}::jsonb
+        WHERE project_id=${projectId} AND closed_at IS NULL RETURNING charter`
+      return rows.length ? response(rows[0]) : response(null, 409)
     }
 
     if (['closure-status', 'closure-notes', 'closure-checklist', 'closure-lesson'].includes(action.type)) {
