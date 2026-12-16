@@ -28,7 +28,7 @@ export function sortTrash(items: TrashItem[]): TrashItem[] {
  * Deleted items for one project: bring any of them back, or empty the
  * trash to remove them for good (asked once, in plain words).
  */
-export default function Trash() {
+export default function Trash({ preview = false }: { preview?: boolean } = {}) {
   const { id = "" } = useParams();
   const { user } = useAuth();
   const toast = useToast();
@@ -57,7 +57,8 @@ export default function Trash() {
   if (!project || !items) return <Loading label="Loading deleted items" />;
 
   const paused = user?.plan === "paused";
-  const canEmpty = project.can_manage === true && !paused;
+  const canEmpty = !preview && project.can_manage === true && !paused;
+  const canRestore = !paused && (!preview || !project.closed_at);
 
   async function restore(item: TrashItem) {
     setBusyId(item.id);
@@ -94,7 +95,7 @@ export default function Trash() {
         <div>
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects/${id}`}>{project.name}</Link></p>
           <h1 className="nx-h1">Deleted items</h1>
-          <p className="nx-lede">Anything deleted from this project waits here until the trash is emptied. Bring back what you need.</p>
+          <p className="nx-lede">{preview ? "Restore a deleted task to this project." : "Anything deleted from this project waits here until the trash is emptied. Bring back what you need."}</p>
         </div>
       </div>
       <ProjectTabs projectId={id} />
@@ -104,7 +105,7 @@ export default function Trash() {
       {items.length === 0 ? (
         <div className="nx-card nx-empty">
           <p className="nx-empty-title">Nothing here</p>
-          <p>Nothing has been deleted from this project, or the trash was emptied.</p>
+          <p>{preview ? "Deleted tasks will show up here." : "Nothing has been deleted from this project, or the trash was emptied."}</p>
         </div>
       ) : (
         <>
@@ -115,7 +116,7 @@ export default function Trash() {
                   <span className="nx-row-title nx-trash-title">{item.title || "Untitled"}</span>
                   <div className="nx-row-sub">{trashKind(item)} · Deleted {fmtDay(item.deleted_at.slice(0, 10))}</div>
                 </div>
-                {!paused && (
+                {canRestore && (
                   <button type="button" className="nx-btn nx-btn-outline" disabled={busyId === item.id} onClick={() => restore(item)} aria-label={`Restore ${trashKind(item).toLowerCase()} ${item.title || "Untitled"}`}>
                     {busyId === item.id ? "Restoring..." : "Restore"}
                   </button>
