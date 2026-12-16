@@ -1,0 +1,29 @@
+name: Engineering checks
+on:
+  push:
+    branches: [dev/engineering-foundation]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: TypeScript project build
+        run: node node_modules/typescript/bin/tsc -b
+      - name: Full Vitest suite with disposable test databases
+        run: npm test
+      - name: Bundle client
+        run: npm run build
