@@ -11,7 +11,7 @@ try {
  cpSync('staging-only/workspace-api.ts', resolve(root,'src/lib/api.ts'))
  cpSync('staging-only/workspace-preview.tsx', resolve(root,'preview.tsx'))
  put('index.html','<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tasketra · Workspace preview</title><body style="margin:0"><div id="root"></div><script type="module" src="/preview.tsx"></script></body></html>')
- put('src/lib/auth-context.ts', 'const user={id:"sample-alex",display_name:"Alex Morgan",email:"alex@example.invalid",plan:"free"}; export const useAuth=()=>({user,logout:async()=>{location.reload()}})')
+ cpSync('staging-only/review-auth.ts', resolve(root,'src/lib/auth-context.ts'))
  put('src/next/useBilling.ts','export const useBilling=()=>null, clearBillingCache=()=>{}')
  const reportsPath = 'src/next/pages/Reports.tsx'
  const reports = readFileSync(resolve(root,reportsPath),'utf8')
