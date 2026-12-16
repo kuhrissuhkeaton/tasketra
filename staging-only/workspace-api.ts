@@ -1,4 +1,5 @@
 import { todayKeyInZone } from '../lib/format'
+import type { Charter } from '../lib/charter'
 import { addDays } from '../next/schedule'
 
 const viewerId = 'sample-alex'
@@ -103,6 +104,7 @@ type ClosureRecord = {
   created_at: string
   start_stage: ReviewProject['stage']
   roadmap: { id: string; title: string; type: string; start_date: string; end_date: string; status: string }[]
+  charter: Charter | null
   roster_notes: unknown[]
 }
 
@@ -501,7 +503,7 @@ const reviewApi = {
         closed_at: record.closed_at,
         closure_notes: record.notes,
         closure_checklist: record.checklist,
-        charter: { purpose: project.description },
+        charter: record.charter ?? (project.description ? { purpose: project.description } : {}),
       },
     }
   },
@@ -509,7 +511,11 @@ const reviewApi = {
   async createLesson(projectId: string, summary: string) {
     return writeReviewChange({ type: 'closure-lesson', projectId, summary })
   },
-  async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string }) {
+  async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string; charter?: Charter }) {
+    if (patch.charter) {
+      const { charter } = await writeReviewChange({ type: 'charter-save', projectId, charter: patch.charter })
+      return { project: { charter } }
+    }
     if (patch.closureChecklist) {
       return writeReviewChange({ type: 'closure-checklist', projectId, checklist: patch.closureChecklist })
     }
