@@ -52,10 +52,11 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
     : area === 'workload' ? '/.netlify/functions/workspace-workload'
+    : area === 'people' ? '/.netlify/functions/workspace-people'
     : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
@@ -185,7 +186,69 @@ type ReviewCapacity = { person: string; hoursPerWeek: number }
 const readCapacity = () => readReviewData<{ capacity: ReviewCapacity[]; timeOff: ReviewTimeOff[] }>('workload')
 const writeCapacity = (input: Record<string, unknown>) => writeReviewChange(input, 'workspace-workload')
 
+type SampleRole = 'admin' | 'project_manager' | 'team_member' | 'stakeholder' | 'guest'
+type SampleWorkspaceMember = { id: string; display_name: string; email: string; access_role: SampleRole; joined_at: string }
+type SampleProjectAccess = { project_id: string; member_id: string; access_role: Exclude<SampleRole, 'admin'>; expires_at: string | null }
+const sampleWorkspace = { id: 'sample-workspace', name: 'Tasketra sample team', displayName: 'Tasketra sample team', createdBy: viewerId, cap: 10 }
+const readPeople = () => readReviewData<{ workspace: SampleWorkspaceMember[]; projects: SampleProjectAccess[] }>('people')
+const writePeople = (input: Record<string, unknown>) => writeReviewChange(input, 'workspace-people')
+const consumingSeat = (member: SampleWorkspaceMember) => member.access_role !== 'stakeholder' && member.access_role !== 'guest'
+
 const reviewApi = {
+  async getWorkspaceSummary() {
+    const { workspace } = await readPeople()
+    const ownWorkspace = {
+      workspaceId: sampleWorkspace.id, name: sampleWorkspace.name, displayName: sampleWorkspace.displayName,
+      role: 'admin', isCreator: true, cap: sampleWorkspace.cap, seatsUsed: workspace.filter(consumingSeat).length,
+    }
+    return { ownWorkspace, memberships: [{ ...ownWorkspace, rowId: viewerId }], invitations: [] }
+  },
+  async getPeople(workspaceId: string) {
+    if (workspaceId !== sampleWorkspace.id) throw new Error('Sample workspace not found.')
+    const { workspace } = await readPeople()
+    const seatsUsed = workspace.filter(consumingSeat).length
+    return {
+      workspace: { ...sampleWorkspace, seatsUsed },
+      myRole: 'admin', isCreator: true, rolesOn: true, freeUsed: workspace.length - seatsUsed, invited: [],
+      members: workspace.map(member => ({
+        rowId: member.id, userId: member.id, name: member.display_name, email: member.email,
+        role: member.access_role === 'admin' ? 'admin' : 'member',
+        accessRole: member.access_role, isCreator: member.id === viewerId, joinedAt: member.joined_at,
+      })),
+    }
+  },
+  async setWorkspaceMemberRole(workspaceId: string, memberId: string, role: SampleRole) {
+    return writePeople({ type: 'workspace-role', workspaceId, memberId, role })
+  },
+  async listMembers(projectId: string) {
+    projectFor(projectId)
+    const { workspace, projects } = await readPeople()
+    const users = new Map(workspace.map(member => [member.id, member]))
+    const members = projects.filter(row => row.project_id === projectId).flatMap(row => {
+      const member = users.get(row.member_id)
+      if (!member) return []
+      return [{
+        id: member.id, email: member.email, status: 'active', invited_at: member.joined_at, joined_at: member.joined_at,
+        access_role: row.access_role, access_expires_at: row.expires_at, access_role_set: true,
+      }]
+    })
+    return {
+      owner: { id: viewerId, email: users.get(viewerId)?.email ?? 'alex@example.invalid' }, members,
+      rolesOn: true, rolesYouCanGive: ['project_manager', 'team_member', 'stakeholder', 'guest'],
+    }
+  },
+  async setMemberAccess(projectId: string, memberId: string, role: SampleRole, expiresAt: string | null = null) {
+    return writePeople({ type: 'project-role', projectId, memberId, role, expiresAt })
+  },
+  async listStakeholders(projectId: string) {
+    projectFor(projectId)
+    return {
+      stakeholders: projectId === 'sample' ? [{
+        id: 'sample-dana', name: 'Dana Reyes', role: 'Clinic sponsor', email: 'dana@example.invalid', phone: null,
+        power_level: 'high', interest_level: 'high', preferred_contact: 'email', notes: null,
+      }] : [],
+    }
+  },
   async getWorkload() {
     const [tasks, portfolio, schedule] = await Promise.all([readTasks(), reviewApi.getPortfolio(), readCapacity()])
     const active = new Map(portfolio.projects.filter(project => !project.closed_at).map(project => [project.id, project.health]))
