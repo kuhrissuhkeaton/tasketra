@@ -126,7 +126,7 @@ export default function People() {
           ? `${data.workspace.seatsUsed} of ${data.workspace.cap} member spots used. Stakeholders and guests are free and do not use a spot${data.freeUsed ? ` (${data.freeUsed} on the team)` : ""}. Each role is described below in plain words.`
           : `${data.workspace.seatsUsed} of ${data.workspace.cap} member spots used. Each role is described below in plain words.`}
       />
-      {isPreview && <p className="nx-muted">These roles are for sample teammates. Invitations and team administration are disabled in this preview.</p>}
+      {isPreview && <p className="nx-muted">Try inviting someone with an @example.invalid address. Sample invitations are saved without sending email.</p>}
       {adminTeams.length > 1 && (
         <div className="nx-field nx-people-switch">
           <label htmlFor="nx-team" className="nx-field-label">Team</label>
@@ -201,7 +201,7 @@ export default function People() {
                     </div>
                     {isAdmin && (
                       <div className="nx-person-actions">
-                        <button type="button" className="nx-more" onClick={() => inviteAction(i.suspended ? "resend-mine" : "resend", i.rowId, i.email)}>{i.suspended ? "Resend as mine" : "Resend"}</button>
+                        {!isPreview && <button type="button" className="nx-more" onClick={() => inviteAction(i.suspended ? "resend-mine" : "resend", i.rowId, i.email)}>{i.suspended ? "Resend as mine" : "Resend"}</button>}
                         <button type="button" className="nx-more" onClick={() => inviteAction(i.suspended ? "withdraw" : "revoke", i.rowId, i.email)}>Withdraw</button>
                       </div>
                     )}
@@ -215,7 +215,7 @@ export default function People() {
         </div>
 
         <aside className="nx-people-side">
-          {isAdmin && !isPreview && <InviteCard workspaceId={workspaceId} team={team} inviter={user?.display_name || "you"} rolesOn={rolesOn} onSent={reload} />}
+          {isAdmin && <InviteCard workspaceId={workspaceId} team={team} inviter={user?.display_name || "you"} rolesOn={rolesOn} onSent={reload} />}
           <section className="nx-card nx-card-pad" aria-labelledby="nx-roles">
             <h2 className="nx-eyebrow" id="nx-roles">What each role can do</h2>
             <dl className="nx-roles">
@@ -288,6 +288,7 @@ function InviteCard({ workspaceId, team, inviter, rolesOn, onSent }: { workspace
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const { valid, invalid } = parseEmails(text);
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -296,6 +297,10 @@ function InviteCard({ workspaceId, team, inviter, rolesOn, onSent }: { workspace
     const failed: string[] = [];
     let sent = 0;
     for (const email of valid) {
+      if (isPreview && !/^[a-z0-9._+%-]+@example\.invalid$/i.test(email)) {
+        failed.push(`${email}: use an @example.invalid address in the preview.`);
+        continue;
+      }
       try { await (rolesOn ? api.inviteToWorkspace(workspaceId, email, role) : api.inviteToWorkspace(workspaceId, email)); sent++; }
       catch (err) { failed.push(`${email}: ${kindMessage(err, "This one did not send. Try it again.")}`); }
     }
@@ -303,7 +308,9 @@ function InviteCard({ workspaceId, team, inviter, rolesOn, onSent }: { workspace
     setProblems([...invalid.map((x) => `${x}: this does not look like an email address.`), ...failed]);
     setText(failed.map((f) => f.split(":")[0]).join("\n"));
     if (sent > 0) {
-      toast.show({ title: sent === 1 ? "Invitation sent" : `${sent} invitations sent`, detail: "They will see your team's name and your name. Nothing else." });
+      toast.show(isPreview
+        ? { title: sent === 1 ? "Sample invitation saved" : `${sent} sample invitations saved`, detail: "You can find them under Invited." }
+        : { title: sent === 1 ? "Invitation sent" : `${sent} invitations sent`, detail: "They will see your team's name and your name. Nothing else." });
       onSent();
     }
   }
@@ -314,10 +321,10 @@ function InviteCard({ workspaceId, team, inviter, rolesOn, onSent }: { workspace
       <form onSubmit={send}>
         <div className="nx-field">
           <label htmlFor="nx-invite-emails" className="nx-field-label">Email addresses</label>
-          <textarea id="nx-invite-emails" className="nx-input nx-invite-box" rows={3} placeholder="teammate@company.com" value={text} onChange={(e) => { setText(e.target.value); setProblems([]); }} aria-describedby="nx-invite-help" />
+          <textarea id="nx-invite-emails" className="nx-input nx-invite-box" rows={3} placeholder={isPreview ? "teammate@example.invalid" : "teammate@company.com"} value={text} onChange={(e) => { setText(e.target.value); setProblems([]); }} aria-describedby="nx-invite-help" />
         </div>
         <p id="nx-invite-help" className="nx-muted nx-people-note">
-          {rolesOn
+          {isPreview ? "Use one or more @example.invalid addresses, separated by commas or new lines." : rolesOn
             ? `One or more, separated by commas or new lines. They will see only ${team} and your name (${inviter}).`
             : `One or more, separated by commas or new lines. Everyone joins as a Member, and you can make someone an Admin once they join. They will see only ${team} and your name (${inviter}).`}
         </p>
@@ -334,7 +341,7 @@ function InviteCard({ workspaceId, team, inviter, rolesOn, onSent }: { workspace
           <ul className="nx-error nx-invite-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
         )}
         <button type="submit" className="nx-btn nx-btn-primary" disabled={busy || valid.length === 0}>
-          {busy ? "Sending..." : valid.length > 1 ? `Send ${valid.length} invitations` : "Send invitation"}
+          {isPreview ? (busy ? "Saving..." : "Save sample invitation") : busy ? "Sending..." : valid.length > 1 ? `Send ${valid.length} invitations` : "Send invitation"}
         </button>
       </form>
     </section>
