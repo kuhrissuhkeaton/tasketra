@@ -15,6 +15,9 @@ import Workload from './src/next/pages/Workload'
 import People from './src/next/pages/People'
 import Programs from './src/next/pages/Programs'
 import Settings from './src/next/pages/Settings'
+import Help from './src/next/pages/Help'
+import Guide from './src/next/pages/Guide'
+import Me from './src/next/pages/Me'
 import Team from './src/next/pages/Team'
 import { ProjectPicker } from './src/next/ProjectPicker'
 import Tasks from './src/next/pages/Tasks'
@@ -70,6 +73,9 @@ function WorkspacePreview() {
           <Route path="timeline" element={<TimelinePicker />} />
           <Route path="programs" element={<Programs />} />
           <Route path="programs/:programId" element={<Programs />} />
+          <Route path="help" element={<Help />} />
+          <Route path="help/guides/:slug" element={<Guide />} />
+          <Route path="me" element={<Me />} />
           <Route path="settings" element={<Settings />} />
           <Route path="people" element={<People />} />
           <Route path="projects/:id/team" element={<Team />} />
