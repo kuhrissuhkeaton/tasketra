@@ -13,44 +13,20 @@ try {
  put('src/next/useBilling.ts','export const useBilling=()=>null, clearBillingCache=()=>{}')
  put('src/lib/api.ts',`
  import {localISODate} from "../next/today"
- export const seed=[
- ["Confirm the clinic floor plan","Clinic construction",-2],
- ["Review the launch checklist","Customer portal",0],
- ["Send the weekly sponsor update","Clinic construction",0],
- ["Confirm workshop facilitators","Leadership summit",1],
- ["Review the accessibility audit","Customer portal",3],
- ["Approve the signage proof","Clinic construction",5]
- ].map(([title,project_name,n],i)=>{
- const d=new Date();d.setDate(d.getDate()+Number(n))
- return {title,project_name,id:String(i+1),project_id:"sample",status:"open",due_date:localISODate(d)}
- })
- const database = new Promise<IDBDatabase>((resolve,reject)=>{
-   const req=indexedDB.open("tasketra-review-v1",1)
-   req.onupgradeneeded=()=>req.result.createObjectStore("completed")
-   req.onsuccess=()=>resolve(req.result)
-   req.onerror=()=>reject(req.error)
- })
- export async function change(id?:string,done=true){
-   const db=await database
-   return new Promise<void>((resolve,reject)=>{
-     const tx=db.transaction("completed","readwrite")
-     const store=tx.objectStore("completed")
-     if(!id) store.clear()
-     else if(done) store.put(true,id)
-     else store.delete(id)
-     tx.oncomplete=()=>resolve()
-     tx.onabort=()=>reject(tx.error)
+ let tasks=[]
+ export async function read(action?){
+   const response=await fetch('/.netlify/functions/review',action?
+     {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}:{cache:'no-store'})
+   if(!response.ok) throw Error('Review unavailable')
+   const rows=await response.json()
+   tasks=rows.map(({id,title,project_name,day_offset,completed})=>{
+     const d=new Date()
+     d.setDate(d.getDate()+Number(day_offset))
+     return {title,project_name,id:String(id),project_id:'sample',status:completed?'done':'open',due_date:localISODate(d)}
    })
+   return tasks
  }
- export async function read(){
-   const db=await database
-   return new Promise<typeof seed>((resolve,reject)=>{
-     const req=db.transaction("completed").objectStore("completed").getAllKeys()
-     req.onsuccess=()=>resolve(seed.map(t=>req.result.includes(t.id)?{...t,status:"done"}:t))
-     req.onerror=()=>reject(req.error)
-   })
- }
- export const api={getMyToday:async()=>({tasks:await read()})}
+ export const api={getMyToday:async()=>({tasks})}
  `)
  put('preview.tsx',`
  import {createRoot} from 'react-dom/client'
@@ -58,28 +34,28 @@ try {
  import './src/next/next.css'
  import {Shell} from './src/next/Shell'
  import Home from './src/next/pages/Home'
- import {read,change,seed} from './src/lib/api'
+ import {read} from './src/lib/api'
  import {useState,useEffect} from 'react'
  function Review(){
  const {pathname}=useLocation()
- const [tasks,setTasks]=useState(seed)
+ const [tasks,setTasks]=useState([])
  const [epoch,setEpoch]=useState(0)
  const [error,setError]=useState(false)
  const [pending,setPending]=useState(true)
  useEffect(()=>{read().then(setTasks).catch(()=>setError(true)).finally(()=>setPending(false))},[])
  async function save(id?:string,done?:boolean){
    setPending(true)
-   try {await change(id,done);setTasks(await read());setEpoch(x=>x+1);setError(false)}
+   try {setTasks(await read(id?{id,done}:{reset:true}));setEpoch(x=>x+1);setError(false)}
    catch {setError(true)} finally {setPending(false)}
  }
  const task=tasks.find(t=>pathname==='/projects/sample/tasks/'+t.id)
  return <Shell>
  <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',justifyContent:'space-between',marginBottom:16}}>
- <span className="nx-crumb">Private preview · Sample data on this device</span>
- <button className="nx-btn" disabled={pending} onClick={()=>save()}>Reset sample tasks</button>
+ <span className="nx-crumb">Private preview · Shared test data · Refresh to see team changes</span>
+ <button className="nx-btn" disabled={pending} onClick={()=>{if(window.confirm("Reopen all six sample tasks for everyone in staging?")) save()}}>Reset sample tasks</button>
  </div>
- {error&&<p role="alert">Sample storage unavailable. Allow site storage and reload.</p>}
- {pathname==='/'?<Home key={epoch}/>:<section className="nx-card">
+ {error&&<p role="alert">Shared tasks unavailable. Reload to try again.</p>}
+ {error?null:pending?<p role="status">Loading shared tasks…</p>:pathname==='/'?<Home key={epoch}/>:<section className="nx-card">
  <h1 className="nx-h1">{task?.title || "Home preview"}</h1>
  <p>{task?task.project_name+" · Due "+task.due_date:"This section is outside the Home review."}</p>
  {task&&<p><button disabled={pending||error} className="nx-btn nx-btn-lime" onClick={()=>save(task.id,task.status!=='done')}>{task.status==='done'?'Reopen task':'Mark complete'}</button></p>}
