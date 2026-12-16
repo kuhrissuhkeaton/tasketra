@@ -3,6 +3,7 @@ import { getDatabase } from '@netlify/database'
 const origin = 'https://staging--tasketra-staging.netlify.app'
 const fixtureProjects = new Set(['sample', 'customer-portal', 'leadership-summit'])
 const validProject = id => fixtureProjects.has(id) || validRegisterId(id)
+const priorProjectStage = new Map([['plan', 'initiate'], ['execute', 'plan'], ['close', 'execute']])
 const stages = new Set(['not_started', 'in_progress', 'blocked', 'done'])
 const closureKeys = new Set([
   'finalLessons', 'openItemsResolved', 'budgetReconciled', 'stakeholderSignoff', 'documentsArchived',
@@ -267,6 +268,16 @@ export default async function review(request, context) {
         WHERE id=${action.id}::uuid AND kind='decisions' AND NOT removed
           AND (${action.choice}::text IS NULL OR details->'options' ? ${action.choice}::text) RETURNING id`
       return rows.length ? response({ ok: true }) : response(null, 404)
+    }
+
+    if (action.type === 'project-advance') {
+      const { projectId, stage } = action
+      const previous = priorProjectStage.get(stage)
+      if (!validProject(projectId) || !previous) return response(null, 400)
+      const rows = await db.sql`UPDATE review_project_closure SET start_stage=${stage}
+        WHERE project_id=${projectId} AND closed_at IS NULL AND start_stage IN (${previous}, ${stage})
+        RETURNING project_id`
+      return rows.length ? response({ ok: true }) : response(null, 409)
     }
 
     if (action.type === 'project-rename') {
