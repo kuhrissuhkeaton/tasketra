@@ -2,6 +2,7 @@ import { getDatabase } from '@netlify/database'
 
 const origin = 'https://staging--tasketra-staging.netlify.app'
 const projects = new Set(['sample', 'customer-portal', 'leadership-summit'])
+const isProjectId = value => projects.has(value) || validId(value)
 let database
 
 const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -31,7 +32,7 @@ async function writeBudget(db, data) {
   switch (data.type) {
     case 'settings': {
       const { total, reserve, month } = data
-      if (!projects.has(data.projectId) ||
+      if (!isProjectId(data.projectId) ||
         (total !== null && (!money(total) || total === 0)) ||
         (reserve !== null && (!money(reserve) || total === null || reserve > total)) ||
         (month !== null && (!Number.isInteger(month) || month < 1 || month > 12))) return reply(null, 400)
@@ -42,7 +43,7 @@ async function writeBudget(db, data) {
     case 'line-edit': {
       if (!textWithin(data.category, 120) || !money(data.planned) || !money(data.committed)) return reply(null, 400)
       if (data.type === 'line-add') {
-        if (!projects.has(data.projectId)) return reply(null, 400)
+        if (!isProjectId(data.projectId)) return reply(null, 400)
         const rows = await db.sql`INSERT INTO review_budget_lines (project_id,category,planned,committed)
           VALUES (${data.projectId},${data.category.trim()},${data.planned},${data.committed})
           RETURNING id,category,planned::float8,committed::float8,sort_order::int AS "sortOrder"`
@@ -61,7 +62,7 @@ async function writeBudget(db, data) {
       return rows.length ? reply({ ok: true }) : reply(null, 404)
     }
     case 'cost-add': {
-      if (!projects.has(data.projectId) || !textWithin(data.description, 300) || !money(data.amount) ||
+      if (!isProjectId(data.projectId) || !textWithin(data.description, 300) || !money(data.amount) ||
           data.amount === 0 || !validDate(data.date) || (data.lineId !== null && !validId(data.lineId))) return reply(null, 400)
       const rows = await db.sql`INSERT INTO review_budget_spending (project_id,description,amount,incurred_date,budget_line_id)
         VALUES (${data.projectId},${data.description.trim()},${data.amount},${data.date}::date,${data.lineId}::uuid)
@@ -89,7 +90,7 @@ export default async function reviewBudget(request, context) {
     const db = database ??= getDatabase()
     if (request.method === 'GET') {
       const projectId = url.searchParams.get('project')
-      return projects.has(projectId) ? await readBudget(db, projectId) : reply(null, 404)
+      return isProjectId(projectId) ? await readBudget(db, projectId) : reply(null, 404)
     }
     const body = await request.text()
     if (body.length > 2500) return reply(null, 413)
