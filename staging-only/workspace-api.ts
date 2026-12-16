@@ -3,6 +3,7 @@ import { addDays } from '../next/schedule'
 
 const viewerId = 'sample-alex'
 const viewerName = 'Alex Morgan'
+const samplePeople = [{ key: viewerId, userId: viewerId, name: viewerName }, { key: 'sample-jordan', userId: 'sample-jordan', name: 'Jordan Lee' }]
 const projectList = [
   { id: 'sample', name: 'Clinic construction', description: 'Prepare the clinic for opening day.' },
   { id: 'customer-portal', name: 'Customer portal', description: 'Prepare the self-service portal for launch.' },
@@ -51,9 +52,10 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
+    : area === 'workload' ? '/.netlify/functions/workspace-workload'
     : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
@@ -178,7 +180,35 @@ function meetingFromRow(row: MeetingRow) {
   }
 }
 
+type ReviewTimeOff = { id: string; person: string | null; startDate: string; endDate: string; note: string | null }
+type ReviewCapacity = { person: string; hoursPerWeek: number }
+const readCapacity = () => readReviewData<{ capacity: ReviewCapacity[]; timeOff: ReviewTimeOff[] }>('workload')
+const writeCapacity = (input: Record<string, unknown>) => writeReviewChange(input, 'workspace-workload')
+
 const reviewApi = {
+  async getWorkload() {
+    const [tasks, portfolio, schedule] = await Promise.all([readTasks(), reviewApi.getPortfolio(), readCapacity()])
+    const active = new Map(portfolio.projects.filter(project => !project.closed_at).map(project => [project.id, project.health]))
+    const today = todayKeyInZone()
+    const windowStart = addDays(today, -new Date(today + 'T00:00:00Z').getUTCDay())
+    const windowEnd = addDays(windowStart, 27)
+    return {
+      tasks: tasks.filter(task => task.status !== 'done' && active.has(task.project_id)).map(task => ({
+        id: task.id, title: task.title, owner: task.owner_name?.trim() || 'Unassigned',
+        projectId: task.project_id, projectName: task.project_name, projectHealth: active.get(task.project_id),
+        dueDate: task.due_date, startDate: task.start_date, effortHours: task.effort_hours,
+      })),
+      windowStart, milestones: [], capacity: schedule.capacity,
+      timeOff: schedule.timeOff.filter(off => off.startDate <= windowEnd && off.endDate >= windowStart),
+    }
+  },
+  async setCapacity(person: string, hours: number | null) {
+    return writeCapacity({ type: 'capacity', person, hours })
+  },
+  async addTimeOff(person: string | null, start: string, end: string, note?: string) {
+    return writeCapacity({ type: 'time-off-add', person, start, end, note: note ?? null })
+  },
+  async deleteTimeOff(id: string) { return writeCapacity({ type: 'time-off-remove', id }) },
   async listMeetings(projectId: string) {
     const rows = await readReviewData<MeetingRow[]>('meetings', projectId)
     return { meetings: rows.map(meetingFromRow) }
@@ -237,7 +267,10 @@ const reviewApi = {
     const [allTasks, records] = await Promise.all([readTasks(), readClosureRecords()])
     const closed = new Set(records.filter(record => record.closed_at).map(record => record.project_id))
     const tasks = allTasks.filter(task => !closed.has(task.project_id))
-    return { tasks, recentlyDone: tasks.filter(task => task.status === 'done'), truncated: false, owner_resolution: 'member_first' }
+    return {
+      tasks: tasks.filter(task => task.owner_user_id ? task.owner_user_id === viewerId : !task.owner_name || task.owner_name === viewerName),
+      recentlyDone: tasks.filter(task => task.status === 'done'), truncated: false, owner_resolution: 'member_first',
+    }
   },
   async getPortfolio() {
     const [tasks, records, register] = await Promise.all([readTasks(), readClosureRecords(), readRegister()])
@@ -309,7 +342,7 @@ const reviewApi = {
     }
   },
   async getProjectPeople() {
-    return { people: [{ key: viewerId, userId: viewerId, name: viewerName }] }
+    return { people: samplePeople }
   },
   async createTask(projectId: string, title: string) {
     return { task: taskFromRow(await writeReviewChange({ type: 'create', projectId, title })) }
@@ -322,7 +355,11 @@ const reviewApi = {
   async listDeletedProjects() { return { projects: [] } },
   async listDocuments() { return { documents: [] } },
   async getCharterApproval() { return { approval: null } },
-  async listTimeOff() { return { timeOff: [] } },
+  async listTimeOff(from: string) {
+    const { timeOff } = await readCapacity()
+    const through = addDays(from, 6)
+    return { timeOff: timeOff.filter(off => off.startDate <= through && off.endDate >= from) }
+  },
   async getNotifications() { return { items: [] } },
   async getMyActivity() { return { items: [] } },
   async listRisks(id: string) { return { risks: await listRegister(id, 'risks') } },
