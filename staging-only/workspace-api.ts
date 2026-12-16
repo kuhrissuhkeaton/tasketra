@@ -4,19 +4,17 @@ import { addDays } from '../next/schedule'
 const viewerId = 'sample-alex'
 const viewerName = 'Alex Morgan'
 const samplePeople = [{ key: viewerId, userId: viewerId, name: viewerName }, { key: 'sample-jordan', userId: 'sample-jordan', name: 'Jordan Lee' }]
-const projectList = [
-  { id: 'sample', name: 'Clinic construction', description: 'Prepare the clinic for opening day.' },
-  { id: 'customer-portal', name: 'Customer portal', description: 'Prepare the self-service portal for launch.' },
-  { id: 'leadership-summit', name: 'Leadership summit', description: 'Get the summit program and facilitators ready.' },
-].map(project => ({
-  ...project, created_at: '2026-12-15T00:00:00Z', stage: 'execute',
-  can_manage: false, is_owner: false, owner_name: viewerName,
-}))
+type ReviewProject = {
+  id: string; name: string; description: string | null; created_at: string;
+  stage: 'initiate' | 'plan' | 'execute' | 'close'; can_manage: boolean; is_owner: boolean; owner_name: string;
+}
+let projectList: ReviewProject[] = []
 
 type ReviewRow = {
   id: number
   title: string
   project_name: string
+  project_id: string | null
   day_offset: number
   completed: boolean
   updated_at: string
@@ -38,7 +36,7 @@ function projectFor(id: string) {
 }
 
 function taskFromRow(row: ReviewRow) {
-  const project = projectList.find(item => item.name === row.project_name)
+  const project = row.project_id ? projectFor(row.project_id) : projectList.find(item => item.name === row.project_name)
   if (!project) throw new Error('Sample project not found.')
   const today = todayKeyInZone()
   return {
@@ -81,7 +79,8 @@ async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'mee
 
 let inFlight: Promise<ReturnType<typeof taskFromRow>[]> | undefined
 function readTasks() {
-  inFlight ??= readReviewData<ReviewRow[]>().then((rows) => rows.map(taskFromRow)).finally(() => { inFlight = undefined })
+  inFlight ??= Promise.all([readReviewData<ReviewRow[]>(), readClosureRecords()])
+    .then(([rows]) => rows.map(taskFromRow)).finally(() => { inFlight = undefined })
   return inFlight
 }
 
@@ -99,16 +98,31 @@ type ClosureRecord = {
   checklist: Record<string, boolean>
   notes: string
   lessons: string[]
+  project_name: string
+  project_description: string | null
+  created_at: string
+  start_stage: ReviewProject['stage']
+  roadmap: { id: string; title: string; type: string; start_date: string; end_date: string; status: string }[]
+  roster_notes: unknown[]
+}
+
+function projectFromRecord(record: ClosureRecord): ReviewProject {
+  return {
+    id: record.project_id, name: record.project_name, description: record.project_description,
+    stage: record.start_stage, created_at: record.created_at, can_manage: false, is_owner: false, owner_name: viewerName,
+  }
 }
 
 let closureRead: Promise<ClosureRecord[]> | undefined
 function readClosureRecords() {
-  closureRead ??= readReviewData<ClosureRecord[]>('closure').finally(() => { closureRead = undefined })
+  closureRead ??= readReviewData<ClosureRecord[]>('closure').then(records => {
+    projectList = records.map(projectFromRecord)
+    return records
+  }).finally(() => { closureRead = undefined })
   return closureRead
 }
 
 async function closureFor(id: string) {
-  projectFor(id)
   const record = (await readClosureRecords()).find(item => item.project_id === id)
   if (!record) throw new Error('Sample closure record not found.')
   return record
@@ -151,7 +165,6 @@ function readRegister() {
 }
 
 async function listRegister(projectId: string, kind: RegisterKind) {
-  projectFor(projectId)
   return (await readRegister()).filter(row => row.project_id === projectId && row.kind === kind).map(registerItem)
 }
 
@@ -236,6 +249,15 @@ function readSettings() {
 const writeSettings = (input: Record<string, unknown>): Promise<ReviewSettings> => writeReviewChange(input, 'workspace-settings')
 
 const reviewApi = {
+  async listUserTemplates() { return { templates: [] } },
+  async createProject(name: string, _description?: string, _seedExample?: boolean, setup?: { template?: string }) {
+    const record: ClosureRecord = await writeReviewChange({
+      name, templateId: setup?.template ?? '', startDate: todayKeyInZone(),
+    }, 'workspace-projects')
+    const project = projectFromRecord(record)
+    projectList = [...projectList, project]
+    return { project }
+  },
   async submitFeedback(message: string, pagePath: string) {
     return writeReviewChange({ message, pagePath }, 'workspace-feedback')
   },
@@ -310,7 +332,7 @@ const reviewApi = {
     return writePeople({ type: 'invite-withdraw', scopeId: projectId, id })
   },
   async listMembers(projectId: string) {
-    projectFor(projectId)
+    await closureFor(projectId)
     const { workspace, projects, invites } = await readPeople()
     const users = new Map(workspace.map(member => [member.id, member]))
     const members = projects.filter(row => row.project_id === projectId).flatMap(row => {
@@ -334,12 +356,12 @@ const reviewApi = {
     return writePeople({ type: 'project-role', projectId, memberId, role, expiresAt })
   },
   async listStakeholders(projectId: string) {
-    projectFor(projectId)
+    const record = await closureFor(projectId)
     return {
       stakeholders: projectId === 'sample' ? [{
         id: 'sample-dana', name: 'Dana Reyes', role: 'Clinic sponsor', email: 'dana@example.invalid', phone: null,
         power_level: 'high', interest_level: 'high', preferred_contact: 'email', notes: null,
-      }] : [],
+      }] : record.roster_notes,
     }
   },
   async getWorkload() {
@@ -389,7 +411,6 @@ const reviewApi = {
   },
   async deleteDecision(id: string) { return writeReviewChange({ type: 'remove-meeting-decision', id }) },
   async getBudget(projectId: string) {
-    projectFor(projectId)
     const [budget, tasks] = await Promise.all([readReviewData<ReviewBudget>('budget', projectId), forProject(projectId)])
     return {
       budgetAtCompletion: budget.total,
@@ -464,11 +485,16 @@ const reviewApi = {
       title: row.details.title, context: row.details.context ?? null, deadline: row.details.deadline ?? null,
       createdAt: row.created_at, recipients: [], publicToken: '',
     }))
-    return { projects, upcomingMilestones: [], undatedMilestones: 0, openRisks, openDecisions }
+    const upcomingMilestones = records.filter(record => !record.closed_at).flatMap(record =>
+      record.roadmap.filter(item => item.type !== 'phase' && item.end_date >= todayKeyInZone()).map(item => ({
+        id: item.id, title: item.title, date: item.end_date, status: item.status,
+        projectId: record.project_id, projectName: record.project_name,
+      })))
+    return { projects, upcomingMilestones, undatedMilestones: 0, openRisks, openDecisions }
   },
   async getProject(id: string) {
-    const project = projectFor(id)
     const record = await closureFor(id)
+    const project = projectFromRecord(record)
     return {
       project: {
         ...project,
@@ -497,8 +523,9 @@ const reviewApi = {
   },
   async listTasks(id: string) { return { tasks: await forProject(id) } },
   async getStage(id: string) {
+    const record = await closureFor(id)
     return {
-      stage: projectFor(id).stage, gatesEnabled: false,
+      stage: record.start_stage, gatesEnabled: false,
       checklist: { title: 'Delivery checklist', items: [], done: 0, total: 0, optionalNote: null },
       band: { state: 'quiet', message: '' },
     }
@@ -523,7 +550,15 @@ const reviewApi = {
   async updateTask(id: string, patch: Record<string, unknown>) {
     return { task: taskFromRow(await writeReviewChange({ type: 'update', id, patch })) }
   },
-  async listRoadmapItems() { return { items: [] } },
+  async listRoadmapItems(id: string) {
+    const [record, tasks] = await Promise.all([closureFor(id), forProject(id)])
+    return {
+      items: record.roadmap.map(item => {
+        const phaseTasks = tasks.filter(task => task.roadmap_item_id === item.id)
+        return { ...item, task_total: phaseTasks.length, task_done: phaseTasks.filter(task => task.status === 'done').length }
+      }),
+    }
+  },
   async listTaskDependencies() { return { links: [] } },
   async listDeletedProjects() { return { projects: [] } },
   async listDocuments() { return { documents: [] } },
