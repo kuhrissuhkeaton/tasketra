@@ -3,6 +3,7 @@ import { getDatabase } from '@netlify/database'
 const origin = 'https://staging--tasketra-staging.netlify.app'
 const fixtureProjects = new Set(['sample', 'customer-portal', 'leadership-summit'])
 const validProject = id => fixtureProjects.has(id) || validRegisterId(id)
+const validTaskId = id => typeof id === 'string' && /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647
 const priorProjectStage = new Map([['plan', 'initiate'], ['execute', 'plan'], ['close', 'execute']])
 const stages = new Set(['not_started', 'in_progress', 'blocked', 'done'])
 const closureKeys = new Set([
@@ -108,6 +109,16 @@ export default async function review(request, context) {
   try {
     const db = database ??= getDatabase()
     const area = new URL(request.url).searchParams.get('area')
+    if (!action && area === 'task-dependencies') {
+      const projectId = new URL(request.url).searchParams.get('project')
+      if (!validProject(projectId)) return response(null, 404)
+      return response(await db.sql`SELECT link.id::text, waiting.id::text AS task_id, prerequisite.id::text AS depends_on_task_id,
+          waiting.title AS task_title, prerequisite.title AS depends_on_title
+        FROM review_task_dependencies link
+        JOIN review_home_tasks waiting ON waiting.id=link.task_id AND waiting.deleted_at IS NULL
+        JOIN review_home_tasks prerequisite ON prerequisite.id=link.depends_on_task_id AND prerequisite.deleted_at IS NULL
+        WHERE link.project_id=${projectId} ORDER BY waiting.id, prerequisite.id`)
+    }
     if (!action && area === 'trash') {
       const projectId = new URL(request.url).searchParams.get('project')
       if (!validProject(projectId)) return response(null, 404)
@@ -359,6 +370,20 @@ export default async function review(request, context) {
         SELECT project_id,${action.title.trim()},project_name,0,${details}::jsonb
         FROM review_project_closure WHERE project_id=${action.projectId} RETURNING *`
       return rows.length ? response(rows[0], 201) : response(null, 404)
+    }
+
+    if (action.type === 'task-dependency-add') {
+      const { projectId, taskId, dependsOnTaskId } = action
+      if (!validProject(projectId) || !validTaskId(taskId) || !validTaskId(dependsOnTaskId)) return response(null, 400)
+      const rows = await db.sql`SELECT * FROM add_review_task_dependency(${projectId}, ${Number(taskId)}, ${Number(dependsOnTaskId)})`
+      return rows.length ? response({ link: rows[0] }, 201) : response(null, 409)
+    }
+
+    if (action.type === 'task-dependency-remove') {
+      if (!validRegisterId(action.id)) return response(null, 400)
+      await db.sql`DELETE FROM review_task_dependencies link USING review_project_closure project
+        WHERE link.id=${action.id}::uuid AND project.project_id=link.project_id AND project.closed_at IS NULL`
+      return response({ ok: true })
     }
 
     if (action.type === 'task-trash' || action.type === 'task-restore') {
