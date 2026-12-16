@@ -45,6 +45,18 @@ function readProjectUpdates(projectId: string) {
   return readReviewData<ProjectUpdate[]>('status', projectId)
 }
 
+export type ScheduleDateChange = {
+  id: string
+  fromStart: string | null
+  fromDue: string | null
+  toStart: string | null
+  toDue: string | null
+}
+
+export function saveScheduleDates(projectId: string, dates: ScheduleDateChange[]) {
+  return writeReviewChange({ type: 'schedule-dates', projectId, dates, today: todayKeyInZone() })
+}
+
 export const statusPreview = {
   listUpdates: readProjectUpdates,
   saveReport(projectId: string, body: string, health: StatusHealth) {
