@@ -141,6 +141,7 @@ export function guideForClassicArticle(slug: string | null): string | null {
  * What's new page.
  */
 export const RECENTLY_ADDED: { when: string; title: string; text: string }[] = [
+  { when: "December 2026", title: "Collapse the desktop sidebar", text: "Use the button beside the Tasketra logo to make more room for your work. Tasketra remembers your choice on this browser." },
   { when: "December 2026", title: "Settings for each project", text: "Rename a project, remove the example data, or delete it, from Project settings on its Overview." },
   { when: "December 2026", title: "Guides in Help", text: "Short reading on risks, decisions, meetings, budgets and more, right here in Help." },
   { when: "December 2026", title: "Close a project properly", text: "A wrap-up checklist, notes and lessons on each project's Close tab." },

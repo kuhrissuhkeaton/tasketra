@@ -162,7 +162,7 @@ export default function Close() {
                     {fact && (
                       <div className={`nx-row-sub${look ? " nx-warn" : ""}`} id={factId}>
                         {fact}{" "}
-                        {!closed && item.area !== "lessons" && <Link className="nx-no-print" to={projectHref(id, item.area)}>Open</Link>}
+                        {!closed && item.area !== "lessons" && <Link className="nx-no-print" to={projectHref(id, item.area)}>{item.area === "risks" ? "Review risks and issues" : item.area === "budget" ? "Review budget" : "Open"}</Link>}
                       </div>
                     )}
                     {item.key === "finalLessons" && !closed && canEdit && <AddLesson projectId={id} onAdded={() => setFacts({ ...facts, lessons: (facts.lessons ?? 0) + 1 })} />}

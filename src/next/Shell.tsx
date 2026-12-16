@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth-context";
+import { readSidebarCollapsed, writeSidebarCollapsed } from "../lib/sidebarState";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
 import { MAIN_NAV, MORE_NAV, HOME_PATH, NEXT_BASE, PHONE_TABS, activeNav, isMePath, navHref, tabFor, type NavItem } from "./nav";
@@ -23,6 +24,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const moved = useMovedNotice((state as { nxMoved?: boolean } | null)?.nxMoved === true);
   const rootAttrs = useRootAttrs();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const sidebarAction = sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
   const menuBtn = useRef<HTMLButtonElement>(null);
   // Whichever button opened the menu (top bar or tab bar) gets focus back.
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -68,15 +71,23 @@ export function Shell({ children }: { children: ReactNode }) {
     navigate(`${NEXT_BASE}/login`, { replace: true });
   }
 
+  function toggleSidebar() {
+    const collapsed = !sidebarCollapsed;
+    setSidebarCollapsed(collapsed);
+    writeSidebarCollapsed(collapsed);
+  }
+
   const link = (item: NavItem) => (
     <Link
       key={item.label}
       to={navHref(item)}
       className="nx-nav-link"
       aria-current={current === item ? "page" : undefined}
+      aria-label={item.label}
+      title={sidebarCollapsed ? item.label : undefined}
     >
       <Icon name={item.icon} />
-      {item.label}
+      <span className="nx-side-text">{item.label}</span>
     </Link>
   );
 
@@ -98,9 +109,25 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
         </header>
 
-        <nav id="nx-side" aria-label="Main" className={`nx-side${menuOpen ? " nx-side-open" : ""}`}>
+        <nav
+          id="nx-side"
+          aria-label="Main"
+          className={`nx-side${menuOpen ? " nx-side-open" : ""}`}
+          data-collapsed={sidebarCollapsed ? "true" : undefined}
+        >
           <div className="nx-side-head">
             <Logo to={HOME_PATH} />
+            <button
+              type="button"
+              className="nx-side-toggle"
+              aria-label={sidebarAction}
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="nx-side"
+              title={sidebarAction}
+              onClick={toggleSidebar}
+            >
+              <Icon name={sidebarCollapsed ? "sidebarExpand" : "sidebarCollapse"} size={16} />
+            </button>
             <button
               type="button"
               className="nx-menu-btn nx-side-close"
@@ -114,8 +141,28 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="nx-side-group" id="nx-more-label">More</div>
           <div role="group" aria-labelledby="nx-more-label">{MORE_NAV.map(link)}</div>
           <div className="nx-side-foot">
-            {user && <Link to={`${NEXT_BASE}/me`} className="nx-side-user" title={user.email} aria-current={isMePath(pathname) ? "page" : undefined}>{user.display_name || user.email}</Link>}
-            <button type="button" className="nx-side-signout" onClick={signOut}>Sign out</button>
+            {user && (
+              <Link
+                to={`${NEXT_BASE}/me`}
+                className="nx-side-user"
+                aria-label={user.display_name || user.email}
+                title={sidebarCollapsed ? user.display_name || user.email : user.email}
+                aria-current={isMePath(pathname) ? "page" : undefined}
+              >
+                <span className="nx-side-foot-icon"><Icon name="me" /></span>
+                <span className="nx-side-text">{user.display_name || user.email}</span>
+              </Link>
+            )}
+            <button
+              type="button"
+              className="nx-side-signout"
+              aria-label="Sign out"
+              title={sidebarCollapsed ? "Sign out" : undefined}
+              onClick={signOut}
+            >
+              <span className="nx-side-foot-icon"><Icon name="signout" /></span>
+              <span className="nx-side-text">Sign out</span>
+            </button>
           </div>
         </nav>
 
@@ -174,7 +221,7 @@ export function MovedNotice({ onDone }: { onDone: () => void }) {
         <p>Your projects and work are all here, just easier to find.</p>
       </div>
       <div className="nx-moved-actions">
-        <Link to={`${NEXT_BASE}/help#nx-help-moved`} className="nx-btn nx-btn-outline" onClick={onDone}>See what moved</Link>
+        <Link to={`${NEXT_BASE}/help#nx-help-path`} className="nx-btn nx-btn-outline" onClick={onDone}>Find your way around</Link>
         <button type="button" className="nx-btn nx-btn-primary" onClick={onDone}>Got it</button>
       </div>
     </section>

@@ -104,6 +104,11 @@
   display: flex; flex-direction: column;
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
 }
+/* Keep the desktop sidebar scrollable without a visible scrollbar. */
+@media (width > 860px) and (forced-colors: none) {
+  .nx:not([data-contrast="more"]) .nx-side { scrollbar-width: none; }
+  .nx:not([data-contrast="more"]) .nx-side::-webkit-scrollbar { display: none; }
+}
 .nx-side-head { display: flex; align-items: center; padding: 4px 8px 18px; }
 .nx-side-group {
   font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--nx-muted);
@@ -150,6 +155,27 @@
 }
 .nx-side-close { display: none; }
 @media (max-width: 860px) { .nx-side-close { display: inline-flex; margin-left: auto; } }
+
+.nx-side-toggle, .nx-side-foot-icon { display: none; }
+@media (width > 860px) {
+  .nx-side-head { justify-content: space-between; padding-right: 0; }
+  .nx-side-toggle {
+    display: inline-grid; place-items: center; flex: none;
+    width: 40px; height: 44px; padding: 0;
+    border: 0; border-radius: var(--nx-radius-sm); background: transparent; color: var(--nx-muted);
+  }
+  .nx-side-toggle:hover { background: var(--nx-paper); color: var(--nx-ink); }
+  .nx-side[data-collapsed="true"] { width: 72px; }
+  .nx-side[data-collapsed="true"] .nx-side-head { flex-direction: column; gap: 8px; padding-inline: 0; }
+  .nx-side[data-collapsed="true"] :is(.nx-logo-word, .nx-side-text, .nx-side-group) { display: none; }
+  .nx-side[data-collapsed="true"] [role="group"] { margin-top: 8px; border-top: 1px solid var(--nx-line); padding-top: 8px; }
+  .nx-side[data-collapsed="true"] :is(.nx-nav-link, .nx-side-user, .nx-side-signout) {
+    display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0;
+  }
+  .nx-side[data-collapsed="true"] .nx-side-user { border-radius: var(--nx-radius-sm); }
+  .nx-side[data-collapsed="true"] .nx-side-user:hover { background: var(--nx-paper); }
+  .nx-side[data-collapsed="true"] .nx-side-foot-icon { display: flex; }
+}
 
 /* ---------- Page header ---------- */
 .nx-page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -407,7 +433,7 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 .nx-more-body { display: flex; flex-direction: column; gap: 14px; padding-top: 8px; }
 .nx-detail-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--nx-line); padding-top: 16px; }
 @media (max-width: 960px) {
-  .nx-master-open { grid-template-columns: 1fr; }
+  .nx-master-open { grid-template-columns: minmax(0, 1fr); }
   .nx-master-open .nx-detail { order: -1; position: static; }
 }
 
@@ -954,11 +980,16 @@ tbody .nx-wl-person { padding: 10px 12px 10px 16px !important; font-weight: 600;
 /* ---------- Help (mockups R19, R27) ---------- */
 .nx-help { display: flex; flex-direction: column; gap: 18px; max-width: 820px; }
 .nx-help .nx-card-pad { display: flex; flex-direction: column; gap: 12px; }
-.nx-help-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.nx-help-step { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--nx-line); flex-wrap: wrap; }
+.nx-help-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.nx-help-step { display: grid; grid-template-columns: 32px minmax(0, 1fr) 11rem; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--nx-line); }
 .nx-help-step:first-child { border-top: 0; padding-top: 0; }
 .nx-help-num { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--nx-lime-soft); color: var(--nx-olive); }
-.nx-help-step-text { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+.nx-help-step-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-help-step-action { text-align: center; overflow-wrap: anywhere; }
+@container (max-width: 500px) {
+  .nx-help-step { grid-template-columns: 32px minmax(0, 1fr); align-items: start; row-gap: 8px; }
+  .nx-help-step-action { grid-column: 2; justify-self: start; inline-size: min(100%, 11rem); }
+}
 .nx-faq { display: flex; flex-direction: column; }
 .nx-faq-item { border-top: 1px solid var(--nx-line); }
 .nx-faq-item:first-child { border-top: 0; }
@@ -1158,6 +1189,8 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 }
 .nx-waits .nx-mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 36px; }
 .nx-waits .nx-inline { margin-top: 8px; }
+.nx-waits .nx-inline .nx-input { min-width: 0; max-width: 100%; }
+.nx-waits .nx-mini-list a { min-width: 0; overflow-wrap: anywhere; }
 .nx-waits-sub { margin-top: 12px; }
 
 /* Files card on the project Overview */
@@ -1323,7 +1356,7 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-webhook-to { margin-top: 8px; }
 
 /* v249: asking for and confirming decisions */
-.nx-dec-ask { margin: 14px 16px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.nx-dec-ask { margin: 14px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .nx-dec-form { width: 100%; display: flex; flex-direction: column; gap: 12px; }
 .nx-dec-form .nx-field { margin: 0; }
 /* v254: edit, stop sharing and delete on a decision. */
@@ -1466,3 +1499,21 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-admin-hold input { margin-top: 2px; }
 .nx-admin-progress { margin: 12px 0 0; font-weight: 600; }
 .nx-admin-past { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Keep the dropdown indicator aligned with the inset used by other fields. */
+@media (forced-colors: none) {
+  .nx select.nx-input:not([multiple]):not([size]:not([size="1"])) {
+    appearance: none;
+    padding-inline-end: 36px;
+    background-image:
+      linear-gradient(45deg, transparent 39%, var(--nx-muted) 40% 60%, transparent 61%),
+      linear-gradient(-45deg, transparent 39%, var(--nx-muted) 40% 60%, transparent 61%);
+    background-repeat: no-repeat;
+    background-size: 6px 6px;
+    background-position: right 19px center, right 14px center;
+  }
+
+  .nx select.nx-input:not([multiple]):not([size]:not([size="1"])):dir(rtl) {
+    background-position: left 14px center, left 19px center;
+  }
+}

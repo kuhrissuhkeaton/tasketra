@@ -15,10 +15,12 @@ vi.mock("../lib/auth-context", () => ({
 
 const billingStatus = vi.fn();
 const getMyToday = vi.fn();
+const listProjects = vi.fn();
 vi.mock("../lib/api", () => ({
   api: {
     billingStatus: (...a: unknown[]) => billingStatus(...a),
     getMyToday: (...a: unknown[]) => getMyToday(...a),
+    listProjects: (...a: unknown[]) => listProjects(...a),
     login: vi.fn(),
     register: vi.fn(),
   },
@@ -29,6 +31,7 @@ import Home from "../next/pages/Home";
 import SignIn from "../next/pages/SignIn";
 import { clearBillingCache } from "../next/useBilling";
 import { localISODate } from "../next/today";
+import { readSidebarCollapsed, writeSidebarCollapsed } from "../lib/sidebarState";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -40,6 +43,7 @@ beforeEach(() => {
   clearBillingCache();
   billingStatus.mockReset();
   getMyToday.mockReset();
+  listProjects.mockReset().mockResolvedValue({ projects: [{ id: "p1" }] });
   currentUser = { id: "u1", email: "jordan@example.com", display_name: "Jordan Lee", plan: "active", emailVerified: true };
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -76,6 +80,33 @@ describe("Shell", () => {
     expect(container.textContent).toContain("Your account is paused");
     expect(container.textContent).toContain("Your work is safe");
     expect(container.querySelector('a[href="/billing"]')?.textContent).toBe("Subscribe now");
+  });
+
+  it("remembers the desktop sidebar choice after the shell reloads", async () => {
+    writeSidebarCollapsed(false);
+    try {
+      await render(<Shell><p>BODY</p></Shell>, "/projects");
+      const toggle = () => container.querySelector<HTMLButtonElement>(".nx-side-toggle")!;
+      const nav = () => container.querySelector("#nx-side")!;
+      const collapseButton = toggle();
+      expect(collapseButton.getAttribute("aria-label")).toBe("Collapse sidebar");
+      await act(async () => { collapseButton.click(); });
+      expect(toggle()).toBe(collapseButton);
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      expect(nav().querySelector('[aria-current="page"]')?.getAttribute("aria-label")).toBe("Projects");
+      expect(readSidebarCollapsed()).toBe(true);
+
+      await act(async () => { root.unmount(); });
+      root = createRoot(container);
+      await render(<Shell><p>BODY</p></Shell>, "/projects");
+      expect(nav().getAttribute("data-collapsed")).toBe("true");
+      expect(toggle().getAttribute("aria-label")).toBe("Expand sidebar");
+      await act(async () => { toggle().click(); });
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(readSidebarCollapsed()).toBe(false);
+    } finally {
+      writeSidebarCollapsed(false);
+    }
   });
 
   it("opens and closes the phone menu with the keyboard", async () => {
@@ -132,9 +163,15 @@ describe("Home", () => {
     ], recentlyDone: [], truncated: false });
     await render(<Home />);
     expect(container.querySelector("h1")?.textContent).toMatch(/^Good (morning|afternoon|evening), Jordan$/);
-    const rows = [...container.querySelectorAll(".nx-row")].map((r) => r.textContent);
-    expect(rows).toEqual(["Send site access listPilot rollout2 days late", "Confirm training room bookingPilot rolloutToday"]);
+    const focus = container.querySelector('[aria-label="Priority task"]');
+    expect(focus?.querySelector("h2")?.textContent).toBe("Send site access list");
+    expect(focus?.querySelector(".nx-pill")?.textContent).toBe("2 days late");
+    expect(focus?.querySelector("a")?.getAttribute("href")).toBe("/projects/p1/tasks/a");
+    const rows = [...container.querySelectorAll(".nx-row")];
+    expect(rows.map((row) => row.querySelector("a")?.textContent)).toEqual(["Confirm training room booking", "Later thing"]);
+    expect(rows[0].querySelector(".nx-pill")?.textContent).toBe("Today");
     expect(billingStatus).not.toHaveBeenCalled();
+    expect(listProjects).not.toHaveBeenCalled();
   });
 
   it("says when you are all caught up", async () => {
@@ -142,8 +179,43 @@ describe("Home", () => {
       { id: "c", title: "Later thing", status: "not_started", due_date: inDays(2), project_id: "p1", project_name: "P" },
     ], recentlyDone: [], truncated: false });
     await render(<Home />);
-    expect(container.textContent).toContain("You are all caught up");
-    expect(container.textContent).toContain("1 task is due in the next 7 days.");
+    expect(container.textContent).toContain("Nothing is overdue or due today.");
+    expect(container.textContent).toContain("Coming up");
+    expect(container.querySelector(".nx-row a")?.textContent).toBe("Later thing");
+  });
+
+  it("offers the existing new-project flow when there is no work and no visible project", async () => {
+    getMyToday.mockResolvedValue({ tasks: [] });
+    listProjects.mockResolvedValue({ projects: [] });
+    await render(<Home />);
+    const link = container.querySelector('a[href="/projects/new"]');
+    expect(link?.textContent).toBe("Create your first project");
+    expect(container.textContent).toContain("Start from a template or build your own plan.");
+    expect(container.textContent).not.toContain("Nothing is overdue or due today.");
+  });
+
+  it("keeps the agenda when you have a project but no assigned tasks", async () => {
+    getMyToday.mockResolvedValue({ tasks: [] });
+    await render(<Home />);
+    expect(container.textContent).toContain("Nothing is overdue or due today.");
+    expect(container.querySelector('a[href="/projects/new"]')).toBeNull();
+  });
+
+  it("keeps the agenda when the project list cannot be verified", async () => {
+    getMyToday.mockResolvedValue({ tasks: [] });
+    listProjects.mockRejectedValue(new Error("offline"));
+    await render(<Home />);
+    expect(container.textContent).toContain("Nothing is overdue or due today.");
+    expect(container.querySelector('a[href="/projects/new"]')).toBeNull();
+  });
+
+  it.each(["paused", "free"])("does not offer project creation on the %s plan", async (plan) => {
+    currentUser = { ...currentUser, plan };
+    billingStatus.mockResolvedValue({ plan, trialEnd: null });
+    getMyToday.mockResolvedValue({ tasks: [] });
+    await render(<Home />);
+    expect(container.querySelector('a[href="/projects/new"]')).toBeNull();
+    expect(listProjects).not.toHaveBeenCalled();
   });
 
   it("explains a failed load and offers to try again", async () => {
@@ -154,7 +226,8 @@ describe("Home", () => {
     const retry = [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
     await act(async () => { retry.click(); });
     await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain("You are all caught up");
+    expect(container.textContent).toContain("Nothing is overdue or due today.");
+    expect(container.textContent).toContain("No tasks due in the next 7 days.");
   });
 
   it("shows the trial banner and card while trialing", async () => {
@@ -168,6 +241,30 @@ describe("Home", () => {
     expect(container.textContent).toContain("Day 6 of 14");
     expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("36");
     expect(billingStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers a dismissed banner for the same trial and leaves the trial card available", async () => {
+    currentUser = { ...currentUser, id: "trial-dismiss-test", plan: "trialing" };
+    const trialEnd = new Date(Date.now() + 9 * 86_400_000).toISOString();
+    billingStatus.mockResolvedValue({ plan: "trialing", trialEnd, interval: "month", cancelAtPeriodEnd: false });
+    getMyToday.mockResolvedValue({ tasks: [] });
+    await render(<Home />);
+    const dismiss = container.querySelector<HTMLButtonElement>('[aria-label="Dismiss trial banner"]')!;
+    await act(async () => { dismiss.click(); });
+    expect(container.querySelector('[aria-label="Your free trial"]')).toBeNull();
+    expect(container.querySelector("#nx-trial-title")?.textContent).toBe("Your trial");
+    expect(document.activeElement).toBe(container.querySelector("h1"));
+
+    await render(null);
+    await render(<Home />);
+    expect(container.querySelector('[aria-label="Your free trial"]')).toBeNull();
+    expect(container.querySelector("#nx-trial-title")).not.toBeNull();
+
+    await render(null);
+    clearBillingCache();
+    billingStatus.mockResolvedValue({ plan: "trialing", trialEnd: new Date(Date.now() + 14 * 86_400_000).toISOString() });
+    await render(<Home />);
+    expect(container.querySelector('[aria-label="Your free trial"]')).not.toBeNull();
   });
 });
 

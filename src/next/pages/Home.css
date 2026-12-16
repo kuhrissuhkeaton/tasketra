@@ -1,0 +1,35 @@
+/* Home agenda. Keep the app's scheme, contrast and type preferences. */
+.nx-agenda {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  overflow-wrap: anywhere;
+}
+@media screen {
+  .nx:not([data-scheme="dark"]):not([data-contrast="more"]):has(.nx-agenda) {
+    background: radial-gradient(ellipse 88% 100% at 12% 0%, var(--nx-lime-wash), transparent 80%), var(--nx-card);
+  }
+}
+.nx-trial-banner-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nx-trial-dismiss { width: 44px; padding: 0; color: var(--nx-on-ink); background: transparent; }
+.nx-trial-dismiss:hover { border-color: currentColor; }
+.nx .nx-trial-dismiss:focus-visible { outline-color: currentColor; }
+.nx-agenda .nx-h1 { font-size: clamp(26px, 3vw, 38px); font-weight: 600; }
+.nx-agenda h2 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+.nx-agenda-focus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: clamp(16px, 2vw, 24px);
+}
+.nx-agenda-focus > div { flex: 1 1 280px; min-width: 0; }
+.nx-agenda-focus h2 { margin: 8px 0 4px; }
+.nx-agenda ul { list-style: none; padding: 0; margin: 0; }
+.nx-agenda .nx-row:first-child { border-top: 0; }
+.nx-agenda .nx-row-title { font-weight: 500; }
+.nx-agenda .nx-row-title, .nx-agenda .nx-row-sub { white-space: normal; overflow: visible; }
+@media (max-width: 480px) {
+  .nx-agenda .nx-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+}

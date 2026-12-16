@@ -523,7 +523,7 @@ function MeetingDecisions({ meeting, data, base, readOnly, onChanged }: {
   const found = decisionsInNotes(meeting.notes, data.decisions);
   const waiting = openDecisions(data.decisions);
   const picked = waiting.find((d) => d.id === waitingId) ?? null;
-  const decisionsLink = `${base}/risks`;
+  const decisionsLink = `${base}/risks?show=decisions`;
 
   const failed = (err: unknown) => setError(kindMessage(err, "That did not save. Nothing was lost. Try again in a moment."));
 

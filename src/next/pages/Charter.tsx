@@ -238,7 +238,7 @@ function ReadyCard({ charter }: { charter: CharterData }) {
   const done = CHARTER_ESSENTIALS.filter((e) => !!charter[e.key]?.trim()).length;
   return (
     <section className="nx-card nx-card-pad" aria-labelledby="nx-charter-ready">
-      <h2 className="nx-eyebrow" id="nx-charter-ready">Ready for approval?</h2>
+      <h2 className="nx-eyebrow" id="nx-charter-ready">Charter essentials</h2>
       <p className="nx-muted nx-people-note">
         {isCharterComplete(charter) ? "All four essentials are written." : `${done} of 4 essentials written.`}
       </p>

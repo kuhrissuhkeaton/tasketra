@@ -10,6 +10,12 @@ export type ChangeEntry = { version: string; date: string; title: string; body: 
 // they can do.
 export const CHANGES: ChangeEntry[] = [
   {
+    version: "v229",
+    date: "Dec 16, 2026",
+    title: "Collapse the desktop sidebar",
+    body: "Use the button beside the Tasketra logo to make more room for your work. You can still navigate by icon, and Tasketra remembers your choice on this browser.",
+  },
+  {
     version: "v228.1",
     date: "Dec 7, 2026",
     title: "You can delete a charter now",

@@ -42,7 +42,7 @@ export default function Timeline() {
   const [whatIfTask, setWhatIfTask] = useState("");
   const [whatIfDays, setWhatIfDays] = useState(14);
   const [applying, setApplying] = useState(false);
-  const readOnly = user?.plan === "paused";
+  const readOnly = user?.plan === "paused" || Boolean(data?.project.closed_at);
   useDocumentTitle(data ? `Timeline · ${data.project.name}` : "Timeline");
 
   async function load() {
@@ -75,7 +75,23 @@ export default function Timeline() {
   async function applyMoves() {
     if (!data || moves.length === 0) return;
     setApplying(true);
+    const original = new Map(data.tasks.map((task) => [task.id, {
+      start_date: task.start_date ?? null,
+      due_date: task.due_date ?? null,
+    }]));
     const saved: Move[] = [];
+    async function restoreDates() {
+      let restored = true;
+      for (const move of saved) {
+        try {
+          await api.updateTask(move.id, original.get(move.id)!);
+        } catch {
+          restored = false;
+        }
+      }
+      await load();
+      return restored;
+    }
     try {
       for (const m of moves) {
         await api.updateTask(m.id, { start_date: m.toStart, due_date: m.toEnd });
@@ -88,15 +104,17 @@ export default function Timeline() {
         title: `${count} ${count === 1 ? "date" : "dates"} moved`,
         detail: "The timeline now shows the new plan.",
         undo: async () => {
-          for (const m of saved) await api.updateTask(m.id, { start_date: m.fromStart, due_date: m.fromEnd });
-          await load();
+          if (!(await restoreDates())) {
+            toast.show({ title: "Some dates could not be restored", detail: "Review the dates in the timeline." });
+          }
         },
       });
     } catch {
-      // Put back whatever already moved, so the plan is never half-changed.
-      for (const m of saved) { try { await api.updateTask(m.id, { start_date: m.fromStart, due_date: m.fromEnd }); } catch { /* reload shows the truth */ } }
-      await load();
-      toast.show({ title: "The change did not save", detail: "Nothing moved. Try again in a moment." });
+      const restored = await restoreDates();
+      toast.show({
+        title: "The change could not be completed",
+        detail: restored ? "Try again in a moment." : "Some dates may have changed. Review the dates in the timeline.",
+      });
     } finally {
       setApplying(false);
     }
@@ -154,14 +172,14 @@ export default function Timeline() {
               <div className="nx-whatif-controls">
                 <label className="nx-field" style={{ margin: 0, flex: "1 1 260px" }}>
                   <span className="nx-field-label">Task</span>
-                  <select className="nx-input" value={whatIfTask} onChange={(e) => setWhatIfTask(e.target.value)}>
+                  <select className="nx-input" disabled={applying} value={whatIfTask} onChange={(e) => setWhatIfTask(e.target.value)}>
                     <option value="">Choose a task</option>
                     {dated.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
                   </select>
                 </label>
                 <label className="nx-field" style={{ margin: 0, flex: "0 1 180px" }}>
                   <span className="nx-field-label">Slips by</span>
-                  <select className="nx-input" value={whatIfDays} onChange={(e) => setWhatIfDays(Number(e.target.value))}>
+                  <select className="nx-input" disabled={applying} value={whatIfDays} onChange={(e) => setWhatIfDays(Number(e.target.value))}>
                     {SLIPS.map((s) => <option key={s.days} value={s.days}>{s.label}</option>)}
                   </select>
                 </label>
@@ -171,13 +189,23 @@ export default function Timeline() {
                   <p><strong>What if "{whatIf.title}" slips {slipLabel}?</strong></p>
                   <p>
                     {moves.length <= 1
-                      ? "Nothing else moves. No other task waits on it."
+                      ? "No other task needs to move for this delay."
                       : `${moves.length - 1} other ${moves.length - 1 === 1 ? "task moves" : "tasks move"}.`}
                     {lastNow && lastAfter && lastAfter > lastNow ? ` The last date moves from ${fmtDay(lastNow)} to ${fmtDay(lastAfter)}.` : " The last date does not move."}
                   </p>
+                  {moves.length > 0 && (
+                    <ul aria-label="Due date changes">
+                      {moves.map((move) => (
+                        <li key={move.id}>
+                          <strong>{data.tasks.find((task) => task.id === move.id)?.title}</strong>
+                          {" · "}{fmtDay(move.fromEnd, { year: false })} to {fmtDay(move.toEnd, { year: false })}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="nx-detail-actions">
                     <button type="button" className="nx-btn nx-btn-primary" disabled={applying} onClick={applyMoves}>{applying ? "Applying..." : "Apply change"}</button>
-                    <button type="button" className="nx-btn nx-btn-outline" onClick={() => setWhatIfTask("")}>Cancel</button>
+                    <button type="button" className="nx-btn nx-btn-outline" disabled={applying} onClick={() => setWhatIfTask("")}>Cancel</button>
                   </div>
                 </div>
               )}

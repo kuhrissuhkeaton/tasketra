@@ -26,6 +26,7 @@ export default function Tasks() {
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [newTitle, setNewTitle] = useState("");
+  const [removing, setRemoving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const readOnly = user?.plan === "paused";
   useDocumentTitle(data ? `Tasks · ${data.project.name}` : "Tasks");
@@ -52,7 +53,7 @@ export default function Tasks() {
 
   /** Save a change, show it at once, and offer Undo. */
   async function change(task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) {
-    if (!data) return;
+    if (!data) return false;
     const before: Partial<Task> = {};
     for (const k of Object.keys(patch) as (keyof Task)[]) (before as any)[k] = task[k];
     const apply = (p: Partial<Task>) => setData((d) => d && { ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, ...p } : t)) });
@@ -66,9 +67,11 @@ export default function Tasks() {
           try { await api.updateTask(task.id, before as any); } catch { await load(); }
         },
       });
+      return true;
     } catch {
       apply(before);
       toast.show({ title: "That change did not save", detail: "Nothing was lost. Try again in a moment." });
+      return false;
     }
   }
 
@@ -87,9 +90,24 @@ export default function Tasks() {
     }
   }
 
+  async function removeTask(task: Task) {
+    setRemoving(true);
+    try {
+      await api.deleteTask(task.id);
+      setData((current) => current && { ...current, tasks: current.tasks.filter((item) => item.id !== task.id) });
+      navigate(`${NEXT_BASE}/projects/${id}/tasks`);
+      toast.show({ title: "Task moved to Deleted items" });
+    } catch {
+      toast.show({ title: "The task could not be moved", detail: "Try again or refresh the task list." });
+    } finally {
+      setRemoving(false);
+    }
+  }
+
   if (failed) return <LoadError what="the tasks" onRetry={load} />;
   if (!data) return <Loading label="Loading the tasks" />;
 
+  const canManageTasks = data.project.can_manage === true && !readOnly && !data.project.closed_at;
   const todayISO = todayKeyInZone();
   const base = `${NEXT_BASE}/projects/${id}`;
 
@@ -146,10 +164,17 @@ export default function Tasks() {
             key={selected.id}
             task={selected}
             data={data}
-            readOnly={readOnly}
+            readOnly={readOnly || Boolean(data.project.closed_at)}
             base={base}
             onChange={change}
-            canPlan={data.project.can_manage === true && !readOnly}
+            onRemove={canManageTasks ? () => removeTask(selected) : undefined}
+            removing={removing}
+            onAddStep={canManageTasks && !selected.parent_task_id ? async (title) => {
+              const { task } = await api.createTask(id, title, undefined, undefined, selected.id);
+              setData((current) => current && { ...current, tasks: [...current.tasks, task] });
+            } : undefined}
+            canRename={canManageTasks}
+            canPlan={canManageTasks}
             onLinks={(fn) => setData((d) => d && { ...d, links: fn(d.links) })}
           />
         )}
@@ -158,13 +183,17 @@ export default function Tasks() {
   );
 }
 
-function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: {
+function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, onRemove, removing, onAddStep, canRename }: {
   task: Task;
   data: Data;
   readOnly: boolean;
   base: string;
-  onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<void>;
+  onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<boolean>;
   canPlan: boolean;
+  onRemove?: () => Promise<void>;
+  onAddStep?: (title: string) => Promise<void>;
+  removing: boolean;
+  canRename: boolean;
   onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
 }) {
   const [doneMeans, setDoneMeans] = useState(task.description ?? "");
@@ -172,7 +201,14 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
   const [otherMode, setOtherMode] = useState(!task.owner_user_id && !!task.owner_name);
   const [otherName, setOtherName] = useState(!task.owner_user_id ? task.owner_name ?? "" : "");
   const [showMore, setShowMore] = useState(false);
-  const phase = data.items.find((i) => i.id === task.roadmap_item_id);
+  const [stepTitle, setStepTitle] = useState("");
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [addingStep, setAddingStep] = useState(false);
+  const [stepError, setStepError] = useState(false);
+  const [movingPhase, setMovingPhase] = useState(false);
+  const phases = data.items.filter((i) => i.type === "phase");
+  const phase = phases.find((i) => i.id === task.roadmap_item_id);
   const steps = stepsOf(data.tasks, task.id);
   const people = data.people.filter((p) => p.userId);
   const ownerValue = otherMode ? "other" : task.owner_user_id ? `u:${task.owner_user_id}` : "";
@@ -191,7 +227,58 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
         <p className="nx-crumb">{phase ? `${phase.title} / ` : ""}Task</p>
         <Link to={`${base}/tasks`} className="nx-link-muted">Close</Link>
       </div>
-      <h2 className="nx-detail-title" id="nx-task-title">{task.title}</h2>
+      <div>
+        <h2 className="nx-detail-title" id="nx-task-title">{task.title}</h2>
+        {canRename && titleDraft === null && (
+          <button type="button" className="nx-btn nx-btn-outline" style={{ marginTop: 10 }} onClick={() => setTitleDraft(task.title)}>
+            Rename task
+          </button>
+        )}
+        {canRename && titleDraft !== null && (
+          <form className="nx-inline" onSubmit={async (e) => {
+            e.preventDefault();
+            const title = titleDraft.trim();
+            if (!title || title === task.title || renaming) return;
+            setRenaming(true);
+            try {
+              if (await onChange(task, { title }, { title: "Task renamed" })) setTitleDraft(null);
+            } finally {
+              setRenaming(false);
+            }
+          }}>
+            <label className="nx-sr-only" htmlFor="nx-rename-task">Task name</label>
+            <input id="nx-rename-task" className="nx-input" style={{ minWidth: 0 }} autoFocus maxLength={300}
+              value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} disabled={renaming} />
+            <button type="submit" className="nx-btn nx-btn-primary" disabled={renaming || !titleDraft.trim() || titleDraft.trim() === task.title}>
+              {renaming ? "Saving..." : "Save name"}
+            </button>
+            <button type="button" className="nx-btn nx-btn-outline" disabled={renaming} onClick={() => setTitleDraft(null)}>Cancel</button>
+          </form>
+        )}
+      </div>
+
+      {!task.parent_task_id && (
+        <div className="nx-field">
+          <label className="nx-field-label" htmlFor="nx-task-phase">Phase</label>
+          <select id="nx-task-phase" className="nx-input" value={phase?.id ?? ""} disabled={!canPlan || movingPhase || phases.length === 0}
+            onChange={async (e) => {
+              const phaseId = e.target.value || null;
+              const name = phases.find((item) => item.id === phaseId)?.title;
+              setMovingPhase(true);
+              try {
+                await onChange(task, { roadmap_item_id: phaseId }, { title: name ? `Task moved to ${name}` : "Task removed from its phase" });
+              } finally {
+                setMovingPhase(false);
+              }
+            }}>
+            <option value="">No phase</option>
+            {phases.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+          {canPlan && phases.length === 0 && (
+            <p className="nx-hint">Add a phase under <Link to={`${base}/timeline`}>Timeline</Link> to group this task.</p>
+          )}
+        </div>
+      )}
 
       <div className="nx-seg" role="radiogroup" aria-label="Status">
         {STATUS_ORDER.map((s) => (
@@ -208,6 +295,50 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
           </button>
         ))}
       </div>
+
+      {(steps.length > 0 || onAddStep) && (
+        <div className="nx-field">
+          <p className="nx-field-label">Steps</p>
+          {steps.length > 0 && onAddStep && <p className="nx-hint">{steps.filter((step) => step.status === "done").length} of {steps.length} done</p>}
+          {steps.length > 0 && <ul className="nx-list nx-mini-list">
+            {steps.map((s) => (
+              <li key={s.id}>
+                <label className="nx-check-row">
+                  <input
+                    type="checkbox"
+                    checked={s.status === "done"}
+                    disabled={readOnly}
+                    onChange={() => onChange(s, { status: s.status === "done" ? "not_started" : "done" }, { title: s.status === "done" ? "Step reopened" : "Step done" })}
+                  />
+                  {s.title}
+                </label>
+              </li>
+            ))}
+          </ul>}
+          {onAddStep && (
+            <form className="nx-inline" onSubmit={async (e) => {
+              e.preventDefault();
+              if (!stepTitle.trim() || addingStep) return;
+              setAddingStep(true);
+              setStepError(false);
+              try {
+                await onAddStep(stepTitle.trim());
+                setStepTitle("");
+              } catch {
+                setStepError(true);
+              } finally {
+                setAddingStep(false);
+              }
+            }}>
+              <label className="nx-sr-only" htmlFor="nx-step-title">New step</label>
+              <input id="nx-step-title" className="nx-input" style={{ minWidth: 0 }} placeholder="Add a step"
+                value={stepTitle} onChange={(e) => setStepTitle(e.target.value)} maxLength={300} disabled={addingStep} />
+              <button type="submit" className="nx-btn nx-btn-outline" disabled={addingStep || !stepTitle.trim()}>Add step</button>
+            </form>
+          )}
+          {stepError && <p className="nx-error" role="alert">The step could not be added. Try again.</p>}
+        </div>
+      )}
 
       <div className="nx-field">
         <label className="nx-field-label" htmlFor="nx-owner">Who is doing it</label>
@@ -264,27 +395,6 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
         />
       </div>
 
-      {steps.length > 0 && (
-        <div className="nx-field">
-          <p className="nx-field-label">Steps</p>
-          <ul className="nx-list nx-mini-list">
-            {steps.map((s) => (
-              <li key={s.id}>
-                <label className="nx-check-row">
-                  <input
-                    type="checkbox"
-                    checked={s.status === "done"}
-                    disabled={readOnly}
-                    onChange={() => onChange(s, { status: s.status === "done" ? "not_started" : "done" }, { title: s.status === "done" ? "Step reopened" : "Step done" })}
-                  />
-                  {s.title}
-                </label>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       <button type="button" className="nx-more" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
         {showMore ? "Fewer fields" : "More fields: priority and start date"}
       </button>
@@ -313,6 +423,11 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
           <button type="button" className="nx-btn nx-btn-primary" onClick={() => onChange(task, { status: "done" }, { title: "Marked done" })}>Mark done</button>
         </div>
       )}
+      {onRemove && steps.length === 0 && (
+        <button type="button" className="nx-more" disabled={removing} onClick={onRemove}>
+          {removing ? "Moving..." : "Move to Deleted items"}
+        </button>
+      )}
       <p className="nx-older-link">
         <Link to={`${NEXT_BASE}/projects/${data.project.id}#nx-files`}>Project files</Link>
         <span className="nx-muted">Files belong to the whole project and live on its Home.</span>
@@ -326,7 +441,7 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
 function EffortField({ task, readOnly, onChange }: {
   task: Task;
   readOnly: boolean;
-  onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<void>;
+  onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<unknown>;
 }) {
   const stored = task.effort_hours ?? null;
   const [value, setValue] = useState(stored === null ? "" : String(stored));
@@ -427,10 +542,10 @@ function WaitsOn({ task, data, base, canPlan, onLinks }: {
         <ul className="nx-list nx-mini-list" aria-labelledby="nx-waits-label">
           {waitsOn.map((l) => (
             <li key={l.id}>
-              <Link to={`${base}/tasks/${l.depends_on_task_id}`}>{l.depends_on_title}</Link>
+              <Link to={`${base}/tasks/${l.depends_on_task_id}`}>{taskById.get(l.depends_on_task_id)?.title ?? l.depends_on_title}</Link>
               {pill(l.depends_on_task_id)}
               {canPlan && (
-                <button type="button" className="nx-more" onClick={() => remove(l)} aria-label={`Stop waiting on ${l.depends_on_title}`}>Remove</button>
+                <button type="button" className="nx-more" onClick={() => remove(l)} aria-label={`Stop waiting on ${taskById.get(l.depends_on_task_id)?.title ?? l.depends_on_title}`}>Remove</button>
               )}
             </li>
           ))}
@@ -455,7 +570,7 @@ function WaitsOn({ task, data, base, canPlan, onLinks }: {
           <ul className="nx-list nx-mini-list" aria-labelledby="nx-needed-label">
             {neededBy.map((l) => (
               <li key={l.id}>
-                <Link to={`${base}/tasks/${l.task_id}`}>{l.task_title}</Link>
+                <Link to={`${base}/tasks/${l.task_id}`}>{taskById.get(l.task_id)?.title ?? l.task_title}</Link>
                 {pill(l.task_id)}
               </li>
             ))}

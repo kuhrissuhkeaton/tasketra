@@ -127,9 +127,9 @@ export type Sender = { id: string; email: string; display_name: string | null; t
 export async function deliverReport(
   database: DatabaseConnection,
   send: (to: string, subject: string, text: string, replyTo?: string, html?: string) => Promise<{ sent: boolean }>,
-  input: { projectId: string; sender: Sender; audience: Audience; sections: Section[]; note?: string | null; when?: string; recipients: { email: string; token: string | null }[] },
+  input: { projectId: string; sender: Sender; audience: Audience; sections: Section[]; note?: string | null; when?: string; todayKey?: string; recipients: { email: string; token: string | null }[] },
 ): Promise<{ sent: number; total: number; missing?: boolean }> {
-  const today = localClock(new Date(), input.sender.timezone).dayKey;
+  const today = input.todayKey ?? localClock(new Date(), input.sender.timezone).dayKey;
   const report = await buildProjectReport(database, input.projectId, input.audience, today);
   if (!report) return { sent: 0, total: input.recipients.length, missing: true };
   const senderName = input.sender.display_name?.trim() || input.sender.email;

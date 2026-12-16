@@ -20,7 +20,6 @@ vi.mock("../lib/api", () => ({
 
 import { ToNext } from "../App";
 import { FoundingCard, ReferralCard } from "../next/pages/SettingsAccount";
-import { WHERE_MOVED } from "../next/help";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -62,10 +61,6 @@ describe("classic My activity and Founder hub", () => {
     expect(container.querySelector("[data-where]")!.textContent).toBe("/settings#nx-set-founding");
   });
 
-  it("are listed in Help's Where things moved", () => {
-    expect(WHERE_MOVED.find((m) => m.was === "My activity")).toEqual({ was: "My activity", now: "part of Me", to: "/me" });
-    expect(WHERE_MOVED.find((m) => m.was === "Founder hub")?.to).toBe("/settings#nx-set-founding");
-  });
 });
 
 describe("Founding member card", () => {

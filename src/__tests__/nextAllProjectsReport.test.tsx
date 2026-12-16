@@ -23,7 +23,6 @@ import Reports from "../next/pages/Reports";
 import { ToastProvider } from "../next/Toast";
 import { ToNext } from "../App";
 import { rollupBlocks } from "../next/weeklyRollup";
-import { WHERE_MOVED } from "../next/help";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -156,6 +155,5 @@ describe("the classic Weekly sync address", () => {
       </Routes></MemoryRouter>);
     });
     expect(container.querySelector("[data-where]")!.textContent).toBe("/reports?project=all");
-    expect(WHERE_MOVED.find((m) => m.was === "Weekly sync")?.to).toBe("/reports?project=all");
   });
 });

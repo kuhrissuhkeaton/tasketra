@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
+import "./Home.css";
 import { Link } from "react-router-dom";
 import { api, type BillingStatus } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useBilling } from "../useBilling";
 import { greeting, trialDayOf, trialDaysLeft, trialDetail, trialHeadline, trialPercentUsed } from "../trial";
-import { todayKeyInZone } from "../../lib/format";
+import { fmtDayWithWeekday, todayKeyInZone } from "../../lib/format";
+import { Icon } from "../icons";
+import { NEXT_BASE } from "../nav";
 import { taskHref } from "../project";
 import { comingUpCount, dueState, firstName, todayList, type MyTask } from "../today";
 
@@ -12,40 +15,118 @@ import { comingUpCount, dueState, firstName, todayList, type MyTask } from "../t
 export default function Home() {
   const { user } = useAuth();
   const billing = useBilling(user);
-  const [tasks, setTasks] = useState<MyTask[] | null>(null);
+  const [agenda, setAgenda] = useState<{ tasks: MyTask[]; showFirstProject: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
+
+  const canCreateProject = !!user && user.plan !== "paused" && user.plan !== "free";
 
   function load() {
     setFailed(false);
-    setTasks(null);
-    api.getMyToday().then((d) => setTasks(d.tasks)).catch(() => setFailed(true));
+    setAgenda(null);
+    api.getMyToday().then(async ({ tasks }) => {
+      // Assigned work already proves the user has a project.
+      const showFirstProject = canCreateProject && tasks.length === 0
+        && await api.listProjects().then(({ projects }) => projects.length === 0).catch(() => false);
+      setAgenda({ tasks, showFirstProject });
+    }).catch(() => setFailed(true));
   }
   useEffect(load, []);
 
   const name = firstName(user?.display_name);
-  const showTrial = user?.plan === "trialing" && !!billing?.trialEnd;
+  const trial = user?.plan === "trialing" && billing?.trialEnd ? billing : null;
+
+  return (
+    <div className="nx-agenda">
+      {user && trial && <TrialBanner key={`${user.id}:${trial.trialEnd}`} billing={trial} userId={user.id} />}
+      <Agenda name={name} tasks={agenda?.tasks ?? null} showFirstProject={canCreateProject && agenda?.showFirstProject === true} failed={failed} onRetry={load} />
+      {trial && <TrialCard billing={trial} />}
+    </div>
+  );
+}
+
+type AgendaProps = {
+  name: string | null | undefined;
+  tasks: MyTask[] | null;
+  showFirstProject: boolean;
+  failed: boolean;
+  onRetry: () => void;
+};
+
+function Agenda({ name, tasks, showFirstProject, failed, onRetry }: AgendaProps) {
+  const day = todayKeyInZone();
+  const date = fmtDayWithWeekday(day);
+  const [first, ...remaining] = todayList(tasks ?? [], day);
+  const upcoming = (tasks ?? [])
+    .filter((task) => comingUpCount([task], day) > 0)
+    .sort((a, b) => a.due_date!.localeCompare(b.due_date!) || a.title.localeCompare(b.title));
 
   return (
     <>
-      {showTrial && <TrialBanner billing={billing!} />}
-      <div className="nx-page-head">
-        <div>
-          <p className="nx-crumb">Home</p>
-          <h1 className="nx-h1">{name ? `${greeting()}, ${name}` : greeting()}</h1>
-        </div>
-      </div>
-      <div className="nx-grid">
-        <section className="nx-card" style={{ flex: "1 1 520px", minWidth: 0, overflow: "hidden" }} aria-labelledby="nx-today-title">
-          <h2 className="nx-card-title" id="nx-today-title">Today</h2>
-          <TodayBody tasks={tasks} failed={failed} onRetry={load} />
+      <header>
+        <p className="nx-crumb">{date}</p>
+        <h1 id="nx-home-heading" className="nx-h1" tabIndex={-1}>{name ? `${greeting()}, ${name}` : greeting()}</h1>
+      </header>
+      {failed || !tasks ? (
+        <section className="nx-card" aria-label="Today">
+          <TodayBody failed={failed} onRetry={onRetry} />
         </section>
-        {showTrial && <TrialCard billing={billing!} />}
-      </div>
+      ) : showFirstProject ? (
+        <section className="nx-card nx-agenda-focus" aria-labelledby="nx-first-project-title">
+          <div>
+            <h2 id="nx-first-project-title">Start your first project</h2>
+            <p className="nx-row-sub">Start from a template or build your own plan.</p>
+          </div>
+          <Link className="nx-btn nx-btn-lime" to={`${NEXT_BASE}/projects/new`}>Create your first project</Link>
+        </section>
+      ) : (
+        <>
+          {first ? (
+            <section className="nx-card nx-agenda-focus" aria-label="Priority task">
+              <div>
+                <span className={dueState(first.due_date, day)?.kind === "late" ? "nx-pill nx-pill-late" : "nx-pill nx-pill-today"}>
+                  {dueState(first.due_date, day)?.label}
+                </span>
+                <h2>{first.title}</h2>
+                <p className="nx-row-sub">{first.project_name}</p>
+              </div>
+              <Link className="nx-btn nx-btn-lime" to={taskHref(first.project_id, first.id)}>Open task</Link>
+            </section>
+          ) : (
+            <div className="nx-card nx-agenda-focus">Nothing is overdue or due today.</div>
+          )}
+          <AgendaList heading="Also due or overdue" items={remaining} day={day} />
+          <AgendaList heading="Coming up" items={upcoming} day={day} />
+          {!upcoming.length && <p className="nx-crumb">No tasks due in the next 7 days.</p>}
+        </>
+      )}
     </>
   );
 }
 
-function TodayBody({ tasks, failed, onRetry }: { tasks: MyTask[] | null; failed: boolean; onRetry: () => void }) {
+function AgendaList({ heading, items, day }: { heading: string; items: MyTask[]; day: string }) {
+  if (!items.length) return null;
+  return (
+    <section>
+      <h2>{heading}</h2>
+      <ul className="nx-card">
+        {items.map((task) => {
+          const due = dueState(task.due_date, day)!;
+          return (
+            <li key={task.id} className="nx-row">
+              <span className={`nx-pill nx-pill-${due.kind}`}>{due.label}</span>
+              <div className="nx-row-main">
+                <Link className="nx-row-title" to={taskHref(task.project_id, task.id)}>{task.title}</Link>
+                <p className="nx-row-sub">{task.project_name}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function TodayBody({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   if (failed) {
     return (
       <div className="nx-empty" role="alert">
@@ -55,58 +136,43 @@ function TodayBody({ tasks, failed, onRetry }: { tasks: MyTask[] | null; failed:
       </div>
     );
   }
-  if (!tasks) {
-    return (
-      <div className="nx-empty" aria-busy="true" aria-label="Loading your tasks">
-        <div className="nx-skel" style={{ width: "60%" }} />
-        <div className="nx-skel" style={{ width: "85%" }} />
-        <div className="nx-skel" style={{ width: "45%" }} />
-      </div>
-    );
-  }
-  // Today in the viewer's stored zone, the same day key the rest of the app uses.
-  const todayISO = todayKeyInZone();
-  const list = todayList(tasks, todayISO);
-  if (list.length === 0) {
-    const ahead = comingUpCount(tasks, todayISO);
-    return (
-      <div className="nx-empty">
-        <p className="nx-empty-title">You are all caught up</p>
-        <p>
-          Nothing is due today.
-          {ahead > 0 && ` ${ahead} ${ahead === 1 ? "task is" : "tasks are"} due in the next 7 days.`}
-        </p>
-      </div>
-    );
-  }
+
   return (
-    <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-      {list.map((t) => {
-        const due = dueState(t.due_date, todayISO)!;
-        return (
-          <li key={t.id} className="nx-row">
-            <div className="nx-row-main">
-              <Link className="nx-row-title" to={taskHref(t.project_id, t.id)} title={t.title}>{t.title}</Link>
-              <div className="nx-row-sub" title={t.project_name}>{t.project_name}</div>
-            </div>
-            <span className={`nx-pill nx-pill-${due.kind}`}>{due.label}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="nx-empty" aria-busy="true" aria-label="Loading your tasks">
+      <div className="nx-skel" style={{ width: "60%" }} />
+      <div className="nx-skel" style={{ width: "85%" }} />
+      <div className="nx-skel" style={{ width: "45%" }} />
+    </div>
   );
 }
 
-export function TrialBanner({ billing }: { billing: BillingStatus }) {
-  const left = trialDaysLeft(billing.trialEnd);
-  if (left === null || !billing.trialEnd) return null;
+function TrialBanner({ billing, userId }: { billing: BillingStatus; userId: string }) {
+  const { trialEnd } = billing;
+  const storageKey = `nx-trial-banner-dismissed:${userId}`;
+  const [dismissed, setDismissed] = useState(() => {
+    try { return !!trialEnd && localStorage.getItem(storageKey) === trialEnd; } catch { return false; }
+  });
+  const left = trialDaysLeft(trialEnd);
+  if (dismissed || left === null || !trialEnd) return null;
+
+  const dismiss = () => {
+    setDismissed(true);
+    try { localStorage.setItem(storageKey, trialEnd); } catch { /* Storage may be blocked. */ }
+    document.getElementById("nx-home-heading")?.focus();
+  };
+
   return (
     <section className="nx-banner" aria-label="Your free trial">
       <p className="nx-banner-text">
         <b>{trialHeadline(left)}</b>{" "}
-        {trialDetail({ trialEnd: billing.trialEnd, interval: billing.interval, cancelAtPeriodEnd: billing.cancelAtPeriodEnd })}
+        {trialDetail({ trialEnd, interval: billing.interval, cancelAtPeriodEnd: billing.cancelAtPeriodEnd })}
       </p>
-      <Link to="/app/billing" className="nx-btn nx-btn-lime">Manage plan</Link>
+      <div className="nx-trial-banner-actions">
+        <Link to="/app/billing" className="nx-btn nx-btn-lime">Manage plan</Link>
+        <button type="button" className="nx-btn nx-trial-dismiss" aria-label="Dismiss trial banner" onClick={dismiss}>
+          <Icon name="close" />
+        </button>
+      </div>
     </section>
   );
 }

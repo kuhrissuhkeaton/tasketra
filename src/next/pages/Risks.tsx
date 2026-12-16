@@ -253,6 +253,7 @@ function IssueList({ issues, ...p }: ListProps<Issue> & { issues: Issue[] }) {
           title={x.title}
           tag={`I${i + 1}`}
           facts={[`Severity: ${SEVERITY_LABEL[x.severity]}`, `Owner: ${x.owner_name || "No one yet"}`, ISSUE_STATUS_LABEL[x.status]]}
+          next={!x.owner_name ? "Needs an owner" : undefined}
           warn={!x.owner_name}
         >
           <div className="nx-edit-grid">
@@ -285,6 +286,7 @@ function AssumptionList({ items, ...p }: ListProps<Assumption> & { items: Assump
           title={a.statement}
           tag={`A${i + 1}`}
           facts={[ASSUMPTION_STATUS_LABEL[a.status], `Owner: ${a.owner_name || "No one yet"}`, a.check_by ? `Check by ${fmtDay(a.check_by, { year: false })}` : "No check date"]}
+          next={!a.owner_name ? "Needs an owner" : a.status === "invalidated" ? "Review what this changes in the project plan." : undefined}
           warn={a.status === "invalidated" || !a.owner_name}
         >
           <div className="nx-edit-grid">
@@ -431,7 +433,6 @@ function Item({ id, title, tag, facts, next, warn, openId, setOpenId, readOnly, 
         <p className="nx-row-title"><span className="nx-tag nx-tag-soft">{tag}</span> {title}</p>
         <p className="nx-row-sub">{facts.join(" · ")}</p>
         {next && <p className={`nx-row-sub${warn ? " nx-warn" : ""}`}>{next}</p>}
-        {!next && warn && <p className="nx-row-sub nx-warn">Needs an owner</p>}
         {open && <div className="nx-log-edit">{children}</div>}
       </div>
       <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" aria-expanded={open} aria-label={`${open ? "Close" : readOnly ? "View" : "Edit"}: ${title}`} onClick={() => setOpenId(open ? null : id)}>

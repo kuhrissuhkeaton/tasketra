@@ -26,7 +26,7 @@ import { rememberTrialIntent } from "../lib/trialIntent";
 import { newProjectHref } from "../next/project";
 import { MovedNotice, useMovedNotice } from "../next/Shell";
 import Help from "../next/pages/Help";
-import { HELP_QUESTIONS, WHERE_MOVED } from "../next/help";
+import { HELP_QUESTIONS, HELP_STEPS } from "../next/help";
 import { ToastProvider } from "../next/Toast";
 
 let container: HTMLDivElement;
@@ -129,8 +129,8 @@ describe("the welcome note", () => {
     expect(note.getAttribute("role")).toBe("status");
     expect(note.textContent).toContain("Tasketra has a new look");
     expect(note.textContent).toContain("Your projects and work are all here");
-    expect(container.querySelector("a")!.textContent).toBe("See what moved");
-    expect(container.querySelector("a")!.getAttribute("href")).toBe("/help#nx-help-moved");
+    expect(container.querySelector("a")!.textContent).toBe("Find your way around");
+    expect(container.querySelector("a")!.getAttribute("href")).toBe("/help#nx-help-path");
     expect(container.querySelector("button")!.textContent).toBe("Got it");
   });
 
@@ -158,14 +158,12 @@ describe("Help", () => {
     await flush();
   }
 
-  it("lists where things moved, with an Open link for each", async () => {
+  it("opens the getting-started path without the old navigation list", async () => {
     await renderHelp();
-    const card = container.querySelector("#nx-help-moved")!;
-    expect(card.querySelector("h2")!.textContent).toBe("Where things moved");
-    expect(card.textContent).toContain("Account is now Settings");
-    const links = card.querySelectorAll("a");
-    expect(links.length).toBe(WHERE_MOVED.length);
-    links.forEach((a) => expect(a.getAttribute("aria-label")).toMatch(/^Open /));
+    expect(container.querySelector("#nx-help-moved")).toBeNull();
+    const path = container.querySelector('section[aria-labelledby="nx-help-path"]')!;
+    expect(path.querySelector("h2")!.textContent).toBe("Find your way around");
+    expect(path.querySelectorAll("a.nx-help-step-action")).toHaveLength(HELP_STEPS.length);
   });
 
   it("no longer offers the classic app", async () => {

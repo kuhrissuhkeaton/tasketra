@@ -325,7 +325,7 @@ describe("Timeline", () => {
     await choose(taskSelect, "a");
     await click(button("Apply change"));
     expect(mocks.updateTask).toHaveBeenLastCalledWith("a", { start_date: "2027-01-01", due_date: "2027-01-10" });
-    expect(text()).toContain("Nothing moved");
+    expect(text()).toContain("The change could not be completed");
   });
 
   it("asks for dates when nothing is dated", async () => {
