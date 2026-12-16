@@ -161,10 +161,10 @@ export default function ProjectHome({ preview = false }: { preview?: boolean } =
             ))}
           </ul>}
           {stage.checklist.optionalNote && <p className="nx-card-foot nx-muted">{stage.checklist.optionalNote}</p>}
-          {following && !closed && !paused && project.can_manage !== false && (
+          {following && !closed && !paused && (preview || project.can_manage !== false) && (
             <div className="nx-card-foot">
               <p className="nx-muted" style={{ marginBottom: 10 }}>
-                {allDone ? `Everything here is done. Ready for ${STAGE_LABEL[following]}?` : `You can move on before every item is done. Nothing is locked.`}
+                {preview ? "Moving to the next stage keeps all open tasks in the project." : allDone ? `Everything here is done. Ready for ${STAGE_LABEL[following]}?` : `You can move on before every item is done. Nothing is locked.`}
               </p>
               {moveError && <p className="nx-error" role="alert">{moveError}</p>}
               <button type="button" className={`nx-btn ${allDone ? "nx-btn-primary" : "nx-btn-outline"}`} disabled={moving} onClick={() => moveTo(following)}>
