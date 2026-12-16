@@ -166,7 +166,7 @@ export default function Tasks({ preview = false }: { preview?: boolean } = {}) {
             onChange={change}
             onRemove={preview && !readOnly && !data.project.closed_at ? () => removeTask(selected) : undefined}
             removing={removing}
-            canPlan={data.project.can_manage === true && !readOnly}
+            canPlan={(preview ? !data.project.closed_at : data.project.can_manage === true) && !readOnly}
             onLinks={(fn) => setData((d) => d && { ...d, links: fn(d.links) })}
           />
         )}
