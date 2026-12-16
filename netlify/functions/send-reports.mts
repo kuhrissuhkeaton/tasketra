@@ -63,7 +63,7 @@ export async function runDueReports(now = new Date(), send = sendEmail) {
     }
     const sender: Sender = { id: s.user_id, email: s.email, display_name: s.display_name, timezone: s.timezone };
     const result = await deliverReport(database, send, {
-      projectId: s.project_id, sender, audience: isAudience(s.audience) ? s.audience : "sponsor",
+      scheduledDay: clock.dayKey, projectId: s.project_id, sender, audience: isAudience(s.audience) ? s.audience : "sponsor",
       sections: s.sections as Section[], note: s.note, when: scheduleWords(s),
       recipients: recipients.map((r) => ({ email: r.email, token: r.unsubscribe_token })),
     });
