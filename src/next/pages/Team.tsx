@@ -138,6 +138,11 @@ export default function Team() {
                       </div>
                     </div>
                     <div className="nx-person-controls">
+                      {canChange && role === "guest" && editingDate !== m.id && (
+                        <button type="button" className="nx-more" onClick={() => setEditingDate(m.id)} aria-label={`Change when access ends for ${m.email}`}>
+                          {ended ? "Give access again" : "Change end date"}
+                        </button>
+                      )}
                       {canChange ? (
                         <>
                           <label htmlFor={selectId} className="nx-sr-only">Role for {m.email} on this project</label>
@@ -149,11 +154,6 @@ export default function Team() {
                       ) : rolesOn ? (
                         <span className={`nx-pill ${ended ? "nx-pill-soon" : "nx-pill-neutral"}`}>{fiveRoleLabel(role)}{ended ? " · access ended" : ""}</span>
                       ) : null}
-                      {canChange && role === "guest" && editingDate !== m.id && (
-                        <button type="button" className="nx-more" onClick={() => setEditingDate(m.id)} aria-label={`Change when access ends for ${m.email}`}>
-                          {ended ? "Give access again" : "Change end date"}
-                        </button>
-                      )}
                       {(!isPreview || m.status === "invited") && (canManage || me(m)) && !readOnly && (
                         <button type="button" className="nx-more" onClick={() => setConfirming(m.id)} aria-label={me(m) ? "Leave this project" : `Remove ${m.email}`}>
                           {me(m) ? "Leave" : "Remove"}
