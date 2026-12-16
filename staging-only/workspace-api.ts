@@ -1,4 +1,4 @@
-import type { WeeklyReport } from '../lib/api'
+import type { TrashItem, WeeklyReport } from '../lib/api'
 import { weekOf } from '../next/report'
 import { dayKeyInZone, todayKeyInZone } from '../lib/format'
 import type { Charter } from '../lib/charter'
@@ -73,14 +73,14 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs' | 'settings' | 'status', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs' | 'settings' | 'status' | 'trash', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
     : area === 'workload' ? '/.netlify/functions/workspace-workload'
     : area === 'people' ? '/.netlify/functions/workspace-people'
     : area === 'programs' ? '/.netlify/functions/workspace-programs'
     : area === 'settings' ? '/.netlify/functions/workspace-settings'
-    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' || area === 'status' ? '&project=' + encodeURIComponent(projectId) : '')
+    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' || area === 'status' || area === 'trash' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
   for (let attempt = 0; ; attempt++) {
@@ -643,6 +643,14 @@ const reviewApi = {
     }
   },
   async listTaskDependencies() { return { links: [] } },
+  async getTrash(projectId: string) {
+    return { items: await readReviewData<TrashItem[]>('trash', projectId) }
+  },
+  async deleteTask(id: string) { return writeReviewChange({ type: 'task-trash', id }) },
+  async restoreItem(kind: TrashItem['entity_type'], id: string) {
+    if (kind !== 'task') throw new Error('Only tasks can be restored in this preview.')
+    return writeReviewChange({ type: 'task-restore', id })
+  },
   async listDeletedProjects() { return { projects: [] } },
   async listDocuments() { return { documents: [] } },
   async getCharterApproval() { return { approval: null } },
