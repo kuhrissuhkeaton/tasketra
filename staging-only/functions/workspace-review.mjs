@@ -484,21 +484,28 @@ export default async function review(request, context) {
     if (action.type === 'update') {
       if (typeof action.id !== 'string' || !/^[1-9]\d{0,9}$/.test(action.id) ||
           Number(action.id) > 2147483647 || !validPatch(action.patch)) return response(null, 400)
+      if (Object.hasOwn(action.patch, 'roadmap_item_id')) {
+        const phaseId = action.patch.roadmap_item_id
+        if (Object.keys(action.patch).length !== 1) return response(null, 400)
+        const rows = await db.sql`UPDATE review_home_tasks AS task
+          SET details=task.details || ${JSON.stringify(action.patch)}::jsonb, updated_at=now()
+          FROM review_project_closure AS project
+          WHERE task.id=${Number(action.id)} AND task.deleted_at IS NULL
+            AND project.project_id=task.project_id AND project.closed_at IS NULL
+            AND (${phaseId}::text IS NULL OR EXISTS (
+              SELECT 1 FROM jsonb_array_elements(project.roadmap) AS phase(item)
+              WHERE phase.item->>'id'=${phaseId}::text AND phase.item->>'type'='phase'
+            ))
+          RETURNING task.*`
+        return rows.length ? response(rows[0]) : response(null, 409)
+      }
       const patch = JSON.stringify(action.patch)
       const completed = action.patch.status === undefined ? null : action.patch.status === 'done'
-      const changesPhase = Object.hasOwn(action.patch, 'roadmap_item_id')
-      const phaseId = action.patch.roadmap_item_id ?? null
-      const rows = await db.sql`UPDATE review_home_tasks task
+      const rows = await db.sql`UPDATE review_home_tasks
         SET details=details || ${patch}::jsonb,
             completed=COALESCE(${completed}::boolean, completed),
             updated_at=now()
-        WHERE task.id=${Number(action.id)} AND task.deleted_at IS NULL
-          AND (NOT ${changesPhase} OR EXISTS (
-            SELECT 1 FROM review_project_closure project
-            WHERE project.project_id=task.project_id AND project.closed_at IS NULL
-              AND (${phaseId}::text IS NULL OR project.roadmap @> jsonb_build_array(jsonb_build_object('id', ${phaseId}::text, 'type', 'phase')))
-          ))
-        RETURNING task.*`
+        WHERE id=${Number(action.id)} AND deleted_at IS NULL RETURNING *`
       return rows.length ? response(rows[0]) : response(null, 404)
     }
 
