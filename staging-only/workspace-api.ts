@@ -533,7 +533,10 @@ const reviewApi = {
   async createLesson(projectId: string, summary: string) {
     return writeReviewChange({ type: 'closure-lesson', projectId, summary })
   },
-  async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string; charter?: Charter }) {
+  async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string; charter?: Charter; name?: string }) {
+    if (typeof patch.name === 'string') {
+      return writeReviewChange({ type: 'project-rename', projectId, name: patch.name })
+    }
     if (patch.charter) {
       const { charter } = await writeReviewChange({ type: 'charter-save', projectId, charter: patch.charter })
       return { project: { charter } }
