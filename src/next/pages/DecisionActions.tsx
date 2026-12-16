@@ -47,7 +47,7 @@ function CopyLink({ url, id }: { url: string; id: string }) {
 }
 
 /** Ask someone outside the team to decide something, with a date and a set of choices. */
-export function AskDecision({ projectId, onAsked }: { projectId: string; onAsked: () => Promise<void> }) {
+export function AskDecision({ projectId, onAsked, preview = false }: { projectId: string; onAsked: () => Promise<void>; preview?: boolean }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [people, setPeople] = useState<Stakeholder[] | null>(null);
@@ -62,9 +62,9 @@ export function AskDecision({ projectId, onAsked }: { projectId: string; onAsked
 
   // The people outside the team are only needed once the form is open.
   useEffect(() => {
-    if (!open || people) return;
+    if (!open || people || preview) return;
     api.listStakeholders(projectId).then(({ stakeholders }) => setPeople(stakeholders)).catch(() => setPeople([]));
-  }, [open, people, projectId]);
+  }, [open, people, projectId, preview]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -75,10 +75,10 @@ export function AskDecision({ projectId, onAsked }: { projectId: string; onAsked
     setBusy(true);
     try {
       const { decision } = await api.createDecision(projectId, title.trim(), context.trim(), opts, deadline || undefined, picked);
-      setAsked({ title: decision.title, url: decisionLink(decision.public_token) });
+      if (!preview) setAsked({ title: decision.title, url: decisionLink(decision.public_token) });
       setTitle(""); setContext(""); setChoices("Approve, Reject"); setDeadline(""); setPicked([]);
       setOpen(false);
-      toast.show({ title: "Decision asked", detail: "Send the link to the people deciding." });
+      toast.show(preview ? { title: "Decision added" } : { title: "Decision asked", detail: "Send the link to the people deciding." });
       await onAsked();
     } catch (err) {
       setError(kindMessage(err, "We could not ask for the decision. Nothing was lost. Try again in a moment."));
@@ -96,11 +96,11 @@ export function AskDecision({ projectId, onAsked }: { projectId: string; onAsked
         </div>
       )}
       <button type="button" className="nx-btn nx-btn-outline" aria-expanded={open} aria-controls="nx-ask-form" onClick={() => { setOpen(!open); setError(null); }}>
-        {open ? "Cancel" : "Ask for a decision"}
+        {open ? "Cancel" : preview ? "Add a decision" : "Ask for a decision"}
       </button>
       {open && (
         <form id="nx-ask-form" className="nx-card nx-card-pad nx-dec-form" noValidate onSubmit={submit} aria-labelledby="nx-ask-head">
-          <h3 className="nx-report-h" id="nx-ask-head">Ask for a decision</h3>
+          <h3 className="nx-report-h" id="nx-ask-head">{preview ? "Add a decision" : "Ask for a decision"}</h3>
           <label className="nx-field">
             <span className="nx-field-label">What needs deciding?</span>
             <input id="nx-ask-title" className="nx-input" value={title} maxLength={200} placeholder="Approve the vendor shortlist" onChange={(e) => setTitle(e.target.value)} />
@@ -118,7 +118,7 @@ export function AskDecision({ projectId, onAsked }: { projectId: string; onAsked
             <span className="nx-field-label">Needed by (optional)</span>
             <input id="nx-ask-deadline" className="nx-input" type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
           </label>
-          <fieldset className="nx-dec-who">
+          {!preview && <fieldset className="nx-dec-who">
             <legend className="nx-field-label">Who decides?</legend>
             {people === null ? (
               <p className="nx-hint">Loading the people outside your team…</p>
@@ -133,9 +133,9 @@ export function AskDecision({ projectId, onAsked }: { projectId: string; onAsked
                 </label>
               ))
             )}
-          </fieldset>
+          </fieldset>}
           {error && <p className="nx-error" role="alert" style={{ margin: 0 }}>{error}</p>}
-          <button type="submit" className="nx-btn nx-btn-primary" disabled={busy}>Ask for the decision</button>
+          <button type="submit" className="nx-btn nx-btn-primary" disabled={busy}>{preview ? "Save decision" : "Ask for the decision"}</button>
         </form>
       )}
     </div>
