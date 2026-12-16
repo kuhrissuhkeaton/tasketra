@@ -83,6 +83,7 @@ function validDate(value) {
 function validPatch(patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return false
   const checks = {
+    title: value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 300,
     status: value => stages.has(value),
     description: value => value === null || (typeof value === 'string' && value.length <= 10000),
     owner_name: value => value === null || (typeof value === 'string' && value.length <= 200),
@@ -520,10 +521,12 @@ export default async function review(request, context) {
           RETURNING task.*`
         return rows.length ? response(rows[0]) : response(null, 409)
       }
-      const patch = JSON.stringify(action.patch)
+      const { title, ...details } = action.patch
+      const patch = JSON.stringify(details)
       const completed = action.patch.status === undefined ? null : action.patch.status === 'done'
       const rows = await db.sql`UPDATE review_home_tasks
         SET details=details || ${patch}::jsonb,
+            title=COALESCE(${title?.trim() ?? null}::text, title),
             completed=COALESCE(${completed}::boolean, completed),
             updated_at=now()
         WHERE id=${Number(action.id)} AND deleted_at IS NULL RETURNING *`
