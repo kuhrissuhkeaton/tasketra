@@ -678,8 +678,8 @@ const reviewApi = {
   async getProjectPeople() {
     return { people: samplePeople }
   },
-  async createTask(projectId: string, title: string) {
-    return { task: taskFromRow(await writeReviewChange({ type: 'create', projectId, title })) }
+  async createTask(projectId: string, title: string, _ownerName?: string, _dueDate?: string, parentTaskId?: string) {
+    return { task: taskFromRow(await writeReviewChange({ type: 'create', projectId, title, parentTaskId })) }
   },
   async updateTask(id: string, patch: Record<string, unknown>) {
     return { task: taskFromRow(await writeReviewChange({ type: 'update', id, patch })) }
