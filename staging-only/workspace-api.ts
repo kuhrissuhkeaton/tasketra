@@ -22,10 +22,10 @@ type ReviewRow = {
   details: Record<string, unknown>
 }
 
-async function request(action?: Record<string, unknown>) {
-  const response = await fetch('/.netlify/functions/workspace-review', action ? {
+async function writeTaskChange(action: Record<string, unknown>) {
+  const response = await fetch('/.netlify/functions/workspace-review', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
-  } : { cache: 'no-store' })
+  })
   if (!response.ok) throw new Error('Shared testing data is unavailable.')
   return response.json()
 }
@@ -51,9 +51,29 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
+async function readTaskRows(): Promise<ReviewRow[]> {
+  const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
+  const backoffMs = [500, 1500]
+  for (let attempt = 0; ; attempt++) {
+    let response: Response | undefined
+    try {
+      response = await fetch('/.netlify/functions/workspace-review', { cache: 'no-store' })
+    } catch (error) {
+      if (attempt >= backoffMs.length) throw error
+    }
+
+    if (response?.ok) return response.json()
+    if (attempt >= backoffMs.length || (response && !retryableStatuses.has(response.status))) {
+      throw new Error('Shared testing data is unavailable.')
+    }
+
+    await new Promise(resolve => setTimeout(resolve, backoffMs[attempt]))
+  }
+}
+
 let inFlight: Promise<ReturnType<typeof taskFromRow>[]> | undefined
 function readTasks() {
-  inFlight ??= request().then((rows: ReviewRow[]) => rows.map(taskFromRow)).finally(() => { inFlight = undefined })
+  inFlight ??= readTaskRows().then((rows) => rows.map(taskFromRow)).finally(() => { inFlight = undefined })
   return inFlight
 }
 
@@ -62,7 +82,7 @@ const isOverdue = (task: ReturnType<typeof taskFromRow>) =>
   task.status !== 'done' && !!task.due_date && task.due_date < todayKeyInZone()
 
 export async function resetStatuses() {
-  await request({ type: 'reset-statuses' })
+  await writeTaskChange({ type: 'reset-statuses' })
 }
 
 const reviewApi = {
@@ -110,10 +130,10 @@ const reviewApi = {
     return { people: [{ key: viewerId, userId: viewerId, name: viewerName }] }
   },
   async createTask(projectId: string, title: string) {
-    return { task: taskFromRow(await request({ type: 'create', projectId, title })) }
+    return { task: taskFromRow(await writeTaskChange({ type: 'create', projectId, title })) }
   },
   async updateTask(id: string, patch: Record<string, unknown>) {
-    return { task: taskFromRow(await request({ type: 'update', id, patch })) }
+    return { task: taskFromRow(await writeTaskChange({ type: 'update', id, patch })) }
   },
   async listRoadmapItems() { return { items: [] } },
   async listTaskDependencies() { return { links: [] } },
