@@ -266,6 +266,21 @@ export default async function review(request, context) {
         WHERE id=${action.id}::uuid AND kind='dependencies' RETURNING id`
       return rows.length ? response({ ok: true }) : response(null, 404)
     }
+    if (action.type === 'decision-add') {
+      const { projectId, title, context, options, deadline = null } = action
+      if (!validProject(projectId) || !shortText(title) || title.trim().length > 200
+          || !nullableText(context) || (context?.length ?? 0) > 2000 || !validDate(deadline)
+          || !Array.isArray(options) || options.length < 2 || options.length > 20
+          || options.some(option => !shortText(option))
+          || new Set(options.map(option => option.trim())).size !== options.length) return response(null, 400)
+      const details = { title: title.trim(), context: context?.trim() || null, options: options.map(option => option.trim()),
+        deadline, status: 'open' }
+      const rows = await db.sql`INSERT INTO review_project_register (project_id,kind,details)
+        SELECT project_id,'decisions',${JSON.stringify(details)}::jsonb
+        FROM review_project_closure WHERE project_id=${projectId} AND closed_at IS NULL RETURNING *`
+      return rows.length ? response(rows[0], 201) : response(null, 409)
+    }
+
     if (action.type === 'decision-outcome') {
       if (!validRegisterId(action.id) || (action.choice !== null && !shortText(action.choice))) return response(null, 400)
       let meeting = null
