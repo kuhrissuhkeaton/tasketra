@@ -18,7 +18,7 @@ type Data = { project: Project; tasks: Task[]; items: RoadmapItem[]; links: Task
  * Tasks with the task detail beside them (mockup U4): one owner, one date,
  * what "done" means, the steps, and what it waits on.
  */
-export default function Tasks() {
+export default function Tasks({ preview = false }: { preview?: boolean } = {}) {
   const { id = "", taskId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -26,6 +26,7 @@ export default function Tasks() {
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [newTitle, setNewTitle] = useState("");
+  const [removing, setRemoving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const readOnly = user?.plan === "paused";
   useDocumentTitle(data ? `Tasks · ${data.project.name}` : "Tasks");
@@ -84,6 +85,20 @@ export default function Tasks() {
       toast.show({ title: "Task added", detail: "Give it one owner and one date." });
     } catch {
       setAddError("We could not add the task. Try again in a moment.");
+    }
+  }
+
+  async function removeTask(task: Task) {
+    setRemoving(true);
+    try {
+      await api.deleteTask(task.id);
+      setData((current) => current && { ...current, tasks: current.tasks.filter((item) => item.id !== task.id) });
+      navigate(`${NEXT_BASE}/projects/${id}/tasks`);
+      toast.show({ title: "Task moved to Deleted items" });
+    } catch {
+      toast.show({ title: "The task could not be moved", detail: "Try again or refresh the task list." });
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -149,6 +164,8 @@ export default function Tasks() {
             readOnly={readOnly}
             base={base}
             onChange={change}
+            onRemove={preview && !readOnly && !data.project.closed_at ? () => removeTask(selected) : undefined}
+            removing={removing}
             canPlan={data.project.can_manage === true && !readOnly}
             onLinks={(fn) => setData((d) => d && { ...d, links: fn(d.links) })}
           />
@@ -158,13 +175,15 @@ export default function Tasks() {
   );
 }
 
-function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: {
+function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, onRemove, removing }: {
   task: Task;
   data: Data;
   readOnly: boolean;
   base: string;
   onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<void>;
   canPlan: boolean;
+  onRemove?: () => Promise<void>;
+  removing: boolean;
   onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
 }) {
   const [doneMeans, setDoneMeans] = useState(task.description ?? "");
@@ -312,6 +331,11 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks }: 
         <div className="nx-detail-actions">
           <button type="button" className="nx-btn nx-btn-primary" onClick={() => onChange(task, { status: "done" }, { title: "Marked done" })}>Mark done</button>
         </div>
+      )}
+      {onRemove && steps.length === 0 && (
+        <button type="button" className="nx-more" disabled={removing} onClick={onRemove}>
+          {removing ? "Moving..." : "Move to Deleted items"}
+        </button>
       )}
       <p className="nx-older-link">
         <Link to={`${NEXT_BASE}/projects/${data.project.id}#nx-files`}>Project files</Link>
