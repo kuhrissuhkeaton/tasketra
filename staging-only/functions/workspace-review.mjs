@@ -10,6 +10,38 @@ const stages = new Set(['not_started', 'in_progress', 'blocked', 'done'])
 const closureKeys = new Set([
   'finalLessons', 'openItemsResolved', 'budgetReconciled', 'stakeholderSignoff', 'documentsArchived',
 ])
+const levels = new Set(['low', 'medium', 'high'])
+const shortText = value => typeof value === 'string' && !!value.trim() && value.length <= 500
+const nullableText = value => value === null || (typeof value === 'string' && value.length <= 5000)
+const validOwner = value => value === null || (typeof value === 'string' && value.length <= 200)
+const oneOf = (...choices) => value => choices.includes(value)
+const registerFields = {
+  risks: {
+    title: shortText, probability: value => levels.has(value), impact: value => levels.has(value),
+    owner_name: validOwner, mitigation: nullableText, status: oneOf('open', 'monitoring', 'resolved'),
+  },
+  issues: {
+    title: shortText, severity: oneOf('low', 'medium', 'high', 'critical'),
+    owner_name: validOwner, status: oneOf('open', 'in_progress', 'resolved'),
+  },
+  assumptions: {
+    statement: shortText, status: oneOf('unconfirmed', 'confirmed', 'invalidated'),
+    owner_name: validOwner, check_by: validDate,
+  },
+  dependencies: {
+    title: shortText, direction: oneOf('internal', 'external'), status: oneOf('blocked', 'in_progress', 'resolved'),
+    owner_name: validOwner, description: nullableText, needed_by: validDate,
+  },
+}
+
+function validRegisterPatch(kind, patch) {
+  if (!Object.hasOwn(registerFields, kind) || !patch || typeof patch !== 'object' || Array.isArray(patch)) return false
+  const fields = registerFields[kind]
+  const entries = Object.entries(patch)
+  return entries.length > 0 && entries.every(([key, value]) => Object.hasOwn(fields, key) && fields[key](value))
+}
+
+const validRegisterId = value => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 let database
 
 function response(body, status = 200) {
@@ -52,11 +84,44 @@ export default async function review(request, context) {
 
   try {
     const db = database ??= getDatabase()
-    if (!action && new URL(request.url).searchParams.get('area') === 'closure') {
+    const area = new URL(request.url).searchParams.get('area')
+    if (!action && area === 'register') {
+      return response(await db.sql`SELECT * FROM review_project_register WHERE NOT removed ORDER BY created_at, id`)
+    }
+    if (!action && area === 'closure') {
       return response(await db.sql`SELECT * FROM review_project_closure ORDER BY project_id`)
     }
     if (!action) {
       return response(await db.sql`SELECT * FROM review_home_tasks ORDER BY id`)
+    }
+
+    if (action.type === 'register-add') {
+      if (!projectNames.has(action.projectId) || !validRegisterPatch(action.kind, action.patch)
+          || !shortText(action.kind === 'assumptions' ? action.patch.statement : action.patch.title)) return response(null, 400)
+      const rows = await db.sql`INSERT INTO review_project_register (project_id,kind,details)
+        VALUES (${action.projectId},${action.kind},${JSON.stringify(action.patch)}::jsonb) RETURNING *`
+      return response(rows[0], 201)
+    }
+    if (action.type === 'register-edit') {
+      if (!validRegisterId(action.id) || !validRegisterPatch(action.kind, action.patch)) return response(null, 400)
+      const rows = await db.sql`UPDATE review_project_register SET details=details || ${JSON.stringify(action.patch)}::jsonb, updated_at=now()
+        WHERE id=${action.id}::uuid AND kind=${action.kind} AND NOT removed RETURNING *`
+      return rows.length ? response(rows[0]) : response(null, 404)
+    }
+    if (action.type === 'dependency-visibility') {
+      if (!validRegisterId(action.id) || typeof action.removed !== 'boolean') return response(null, 400)
+      const rows = await db.sql`UPDATE review_project_register SET removed=${action.removed}, updated_at=now()
+        WHERE id=${action.id}::uuid AND kind='dependencies' RETURNING id`
+      return rows.length ? response({ ok: true }) : response(null, 404)
+    }
+    if (action.type === 'decision-outcome') {
+      if (!validRegisterId(action.id) || (action.choice !== null && !shortText(action.choice))) return response(null, 400)
+      const patch = action.choice === null ? { status: 'open', chosen_option: null, outcome_confirmed_at: null, responder_name: null }
+        : { status: 'resolved', chosen_option: action.choice, outcome_confirmed_at: new Date().toISOString(), responder_name: 'Alex Morgan' }
+      const rows = await db.sql`UPDATE review_project_register SET details=details || ${JSON.stringify(patch)}::jsonb, updated_at=now()
+        WHERE id=${action.id}::uuid AND kind='decisions'
+          AND (${action.choice}::text IS NULL OR details->'options' ? ${action.choice}::text) RETURNING id`
+      return rows.length ? response({ ok: true }) : response(null, 404)
     }
 
     if (['closure-status', 'closure-notes', 'closure-checklist', 'closure-lesson'].includes(action.type)) {
