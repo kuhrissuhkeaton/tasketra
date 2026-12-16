@@ -171,7 +171,7 @@ export default function Timeline() {
                   <p><strong>What if "{whatIf.title}" slips {slipLabel}?</strong></p>
                   <p>
                     {moves.length <= 1
-                      ? "Nothing else moves. No other task waits on it."
+                      ? "No other task needs to move for this delay."
                       : `${moves.length - 1} other ${moves.length - 1 === 1 ? "task moves" : "tasks move"}.`}
                     {lastNow && lastAfter && lastAfter > lastNow ? ` The last date moves from ${fmtDay(lastNow)} to ${fmtDay(lastAfter)}.` : " The last date does not move."}
                   </p>
