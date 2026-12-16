@@ -10,6 +10,7 @@ import ProjectHome from './src/next/pages/ProjectHome'
 import Close from './src/next/pages/Close'
 import Risks from './src/next/pages/Risks'
 import Budget from './src/next/pages/Budget'
+import Meetings from './src/next/pages/Meetings'
 import { ProjectPicker } from './src/next/ProjectPicker'
 import Tasks from './src/next/pages/Tasks'
 import Timeline, { TimelinePicker } from './src/next/pages/Timeline'
@@ -53,6 +54,9 @@ function WorkspacePreview() {
           <Route path="projects/:id/close" element={<Close />} />
           <Route path="projects/:id/risks" element={<Risks />} />
           <Route path="projects/:id/budget" element={<Budget />} />
+          <Route path="projects/:id/meetings" element={<Meetings />} />
+          <Route path="projects/:id/meetings/:meetingId" element={<Meetings />} />
+          <Route path="meetings" element={<ProjectPicker title="Meetings" area="meetings" />} />
           <Route path="budget" element={<ProjectPicker title="Budget" area="budget" />} />
           <Route path="risks" element={<ProjectPicker title="Risks and decisions" area="risks" />} />
           <Route path="projects/:id/tasks" element={<Tasks />} />
