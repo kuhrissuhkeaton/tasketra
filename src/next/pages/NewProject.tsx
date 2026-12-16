@@ -89,7 +89,10 @@ export default function NewProject() {
             {selected.phases.length > 0 && (
               <ol className="nx-steps">
                 {selected.phases.map((p, i) => (
-                  <li key={p}><span className="nx-step-num" aria-hidden="true">{i + 1}</span>{p}</li>
+                  <li key={p} style={{ display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "0.625rem", alignItems: "baseline" }}>
+                    <span className="nx-step-num" aria-hidden="true">{i + 1}</span>
+                    <span>{p}</span>
+                  </li>
                 ))}
               </ol>
             )}
