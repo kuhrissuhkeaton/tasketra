@@ -29,7 +29,7 @@ export default function NewProject() {
   const paused = user?.plan === "paused";
   // No free tier (Dec 6-7 offer): an account with no trial or plan starts the
   // trial to create its own projects; invited projects keep working.
-  const needsTrial = user?.plan === "free";
+  const needsTrial = user?.plan === "free" && import.meta.env.VITE_HOME_PREVIEW !== "1";
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
