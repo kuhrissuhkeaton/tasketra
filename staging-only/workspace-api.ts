@@ -52,12 +52,13 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs' | 'settings', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
     : area === 'workload' ? '/.netlify/functions/workspace-workload'
     : area === 'people' ? '/.netlify/functions/workspace-people'
     : area === 'programs' ? '/.netlify/functions/workspace-programs'
+    : area === 'settings' ? '/.netlify/functions/workspace-settings'
     : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
@@ -222,7 +223,30 @@ function reviewProgram(row: ProgramRow, closures: ClosureRecord[], people: Sampl
 
 const writeProgram = (action: Record<string, unknown>) => writeReviewChange(action, 'workspace-programs')
 
+type ReviewSettings = {
+  display_name: string; job_title: string; timezone: string;
+  email_prefs: Record<'decisionResponses' | 'inviteAccepted' | 'founderNews', boolean>;
+}
+let settingsRead: Promise<ReviewSettings> | undefined
+function readSettings() {
+  settingsRead ??= readReviewData<ReviewSettings>('settings').finally(() => { settingsRead = undefined })
+  return settingsRead
+}
+
+const writeSettings = (input: Record<string, unknown>): Promise<ReviewSettings> => writeReviewChange(input, 'workspace-settings')
+
 const reviewApi = {
+  async getReviewProfile() { return readSettings() },
+  async updateProfile(profile: { displayName: string; jobTitle: string; timezone: string }) {
+    return writeSettings({ type: 'profile', ...profile })
+  },
+  async getEmailPreferences() {
+    return { prefs: (await readSettings()).email_prefs, foundingMember: false }
+  },
+  async updateEmailPreferences(prefs: Record<string, boolean>) {
+    const saved = await writeSettings({ type: 'notifications', prefs })
+    return { prefs: saved.email_prefs, foundingMember: false }
+  },
   async listPrograms() {
     const [{ programs }, closures, { workspace }] = await Promise.all([readPrograms(), readClosureRecords(), readPeople()])
     return {
