@@ -266,7 +266,8 @@ export default function Timeline({ saveSchedule }: { saveSchedule?: SaveSchedule
         </>
       )}
 
-      <TimelinePlan project={data.project} items={data.items} canEdit={data.project.can_manage === true && !readOnly} onChanged={load} />
+      <TimelinePlan project={data.project} items={data.items} preview={Boolean(saveSchedule)}
+        canEdit={(Boolean(saveSchedule) || data.project.can_manage === true) && !readOnly} onChanged={load} />
     </>
   );
 }
