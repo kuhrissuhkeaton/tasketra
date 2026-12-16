@@ -80,7 +80,7 @@ function taskFromRow(row: ReviewRow) {
     status: row.completed ? 'done' : 'not_started',
     description: null, owner_name: viewerName, owner_user_id: viewerId,
     start_date: null, due_date: addDays(today, row.day_offset),
-    stakeholder_id: null, parent_task_id: null, roadmap_item_id: null,
+    stakeholder_id: null, parent_task_id: null, roadmap_item_id: null, priority: null,
     effort_hours: null, ...row.details, updated_at: row.updated_at,
   }
 }
