@@ -51,7 +51,7 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure'): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register'): Promise<T> {
   const url = '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
@@ -107,6 +107,55 @@ async function closureFor(id: string) {
   return record
 }
 
+type RegisterKind = 'risks' | 'issues' | 'assumptions' | 'dependencies' | 'decisions'
+type RegisterRow = {
+  id: string
+  project_id: string
+  kind: RegisterKind
+  details: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+const registerDefaults = {
+  risks: { status: 'open', probability: 'medium', impact: 'medium', probability_score: null, impact_score: null, mitigation: null },
+  issues: { status: 'open', severity: 'medium', resolution: null },
+  assumptions: { status: 'unconfirmed', notes: null, check_by: null, validated_at: null },
+  dependencies: { status: 'in_progress', direction: 'internal', needed_by: null },
+  decisions: {
+    status: 'open', context: null, deadline: null, records: [], recipients: [], options: [],
+    public_token: '', chosen_option: null, responder_name: null, responded_at: null,
+    outcome_confirmed_at: null, owner: { id: viewerId, name: viewerName, role: null },
+  },
+}
+
+function registerItem(row: RegisterRow) {
+  return {
+    id: row.id, created_at: row.created_at, updated_at: row.updated_at,
+    owner_name: null, description: null, resolved_at: null,
+    ...registerDefaults[row.kind], ...row.details,
+  }
+}
+
+let registerRead: Promise<RegisterRow[]> | undefined
+function readRegister() {
+  registerRead ??= readReviewData<RegisterRow[]>('register').finally(() => { registerRead = undefined })
+  return registerRead
+}
+
+async function listRegister(projectId: string, kind: RegisterKind) {
+  projectFor(projectId)
+  return (await readRegister()).filter(row => row.project_id === projectId && row.kind === kind).map(registerItem)
+}
+
+async function addRegister(projectId: string, kind: RegisterKind, patch: Record<string, unknown>) {
+  return registerItem(await writeTaskChange({ type: 'register-add', projectId, kind, patch }))
+}
+
+async function editRegister(id: string, kind: RegisterKind, patch: Record<string, unknown>) {
+  return registerItem(await writeTaskChange({ type: 'register-edit', id, kind, patch }))
+}
+
 const reviewApi = {
   async getMyToday() {
     const [allTasks, records] = await Promise.all([readTasks(), readClosureRecords()])
@@ -115,16 +164,20 @@ const reviewApi = {
     return { tasks, recentlyDone: tasks.filter(task => task.status === 'done'), truncated: false, owner_resolution: 'member_first' }
   },
   async getPortfolio() {
-    const [tasks, records] = await Promise.all([readTasks(), readClosureRecords()])
+    const [tasks, records, register] = await Promise.all([readTasks(), readClosureRecords(), readRegister()])
     const projects = projectList.map(project => {
       const scoped = tasks.filter(task => task.project_id === project.id)
       const overdueTasks = scoped.filter(isOverdue).length
+      const open = register.filter(row => row.project_id === project.id && row.details.status !== 'resolved')
+      const risks = open.filter(row => row.kind === 'risks')
+      const issues = open.filter(row => row.kind === 'issues')
       return {
         id: project.id, name: project.name, stage: project.stage, nextUp: null,
         closed_at: records.find(record => record.project_id === project.id)?.closed_at ?? null,
         escalations: [], totalTasks: scoped.length,
         doneTasks: scoped.filter(task => task.status === 'done').length,
-        overdueTasks, openRisks: 0, highRisks: 0, openIssues: 0, highIssues: 0,
+        overdueTasks, openRisks: risks.length, highRisks: risks.filter(row => row.details.impact === 'high').length,
+        openIssues: issues.length, highIssues: issues.filter(row => ['high', 'critical'].includes(String(row.details.severity))).length,
         cpi: null, spi: null, objectivesCount: 0, avgObjectiveProgress: null,
         health: overdueTasks ? 'at_risk' : 'on_track',
       }
@@ -196,8 +249,27 @@ const reviewApi = {
   async listTimeOff() { return { timeOff: [] } },
   async getNotifications() { return { items: [] } },
   async getMyActivity() { return { items: [] } },
-  async listRisks() { return { risks: [] } },
-  async listDecisions() { return { decisions: [] } },
+  async listRisks(id: string) { return { risks: await listRegister(id, 'risks') } },
+  async listIssues(id: string) { return { issues: await listRegister(id, 'issues') } },
+  async listAssumptions(id: string) { return { assumptions: await listRegister(id, 'assumptions') } },
+  async listDependencies(id: string) { return { dependencies: await listRegister(id, 'dependencies') } },
+  async listDecisions(id: string) { return { decisions: await listRegister(id, 'decisions') } },
+  async createRisk(id: string, title: string, _description: unknown, probability: string, impact: string) {
+    return { risk: await addRegister(id, 'risks', { title, probability, impact }) }
+  },
+  async createIssue(id: string, title: string) { return { issue: await addRegister(id, 'issues', { title }) } },
+  async createAssumption(id: string, statement: string) { return { assumption: await addRegister(id, 'assumptions', { statement }) } },
+  async createDependency(id: string, title: string) { return { dependency: await addRegister(id, 'dependencies', { title }) } },
+  async updateRisk(id: string, patch: Record<string, unknown>) { return { risk: await editRegister(id, 'risks', patch) } },
+  async updateIssue(id: string, patch: Record<string, unknown>) { return { issue: await editRegister(id, 'issues', patch) } },
+  async updateAssumption(id: string, patch: Record<string, unknown>) { return { assumption: await editRegister(id, 'assumptions', patch) } },
+  async updateDependency(id: string, patch: Record<string, unknown>) { return { dependency: await editRegister(id, 'dependencies', patch) } },
+  async deleteDependency(id: string) { return writeTaskChange({ type: 'dependency-visibility', id, removed: true }) },
+  async restoreDependency(id: string) { return writeTaskChange({ type: 'dependency-visibility', id, removed: false }) },
+  async confirmDecision(id: string, outcome: { chosenOption: string }) {
+    return writeTaskChange({ type: 'decision-outcome', id, choice: outcome.chosenOption })
+  },
+  async reopenDecision(id: string) { return writeTaskChange({ type: 'decision-outcome', id, choice: null }) },
   async listReportSchedules() { return { schedules: [] } },
 }
 
