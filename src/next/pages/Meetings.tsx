@@ -16,6 +16,11 @@ import { openDecisions } from "../risks";
 import { kindMessage } from "../people";
 
 type Person = ProjectPeoplePayload["people"][number];
+const meetingTaskPreview = api as typeof api & {
+  createMeetingTask?: (projectId: string, meetingId: string, actionId: string, ownerName: string | null, ownerId: string | null, dueDate: string | null) => Promise<{ task_id: string }>;
+  undoMeetingTask?: (meetingId: string, actionId: string, taskId: string) => Promise<unknown>;
+};
+const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
 type Data = { project: Project; meetings: Meeting[]; people: Person[]; decisions: Decision[] };
 
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `a${Date.now()}${Math.random().toString(36).slice(2)}`);
@@ -311,6 +316,11 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
       const pick = pickOf(a);
       const person = people.find((p) => `u:${p.userId}` === pick.owner);
       try {
+        if (isPreview && meetingTaskPreview.createMeetingTask) {
+          const { task_id } = await meetingTaskPreview.createMeetingTask(data.project.id, meeting.id, a.id, person?.name ?? null, person?.userId ?? null, pick.due || null);
+          made.set(a.id, task_id);
+          continue;
+        }
         const { task } = await api.createTask(
           data.project.id, a.text, person?.name, pick.due || undefined,
           undefined, undefined, undefined, undefined, undefined, undefined,
@@ -330,7 +340,8 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
     const next = actions.map((a) => (made.has(a.id) ? { ...a, taskId: made.get(a.id) } : a));
     onSaved({ ...meeting, action_items: next });
     try {
-      await api.updateMeeting(meeting.id, { action_items: next });
+      if (isPreview) await onReload();
+      else await api.updateMeeting(meeting.id, { action_items: next });
     } catch {
       await onReload();
     }
@@ -341,8 +352,14 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
       undo: async () => {
         onSaved({ ...meeting, action_items: before });
         try {
-          await Promise.all([...made.values()].map((t) => api.deleteTask(t)));
-          await api.updateMeeting(meeting.id, { action_items: before });
+          const undoPreviewTask = meetingTaskPreview.undoMeetingTask;
+          if (isPreview && undoPreviewTask) {
+            await Promise.all([...made].map(([actionId, taskId]) => undoPreviewTask(meeting.id, actionId, taskId)));
+            await onReload();
+          } else {
+            await Promise.all([...made.values()].map((t) => api.deleteTask(t)));
+            await api.updateMeeting(meeting.id, { action_items: before });
+          }
         } catch {
           await onReload();
         }
@@ -523,7 +540,7 @@ function MeetingDecisions({ meeting, data, base, readOnly, onChanged }: {
   const found = decisionsInNotes(meeting.notes, data.decisions);
   const waiting = openDecisions(data.decisions);
   const picked = waiting.find((d) => d.id === waitingId) ?? null;
-  const decisionsLink = `${base}/risks`;
+  const decisionsLink = `${base}/risks?show=decisions`;
 
   const failed = (err: unknown) => setError(kindMessage(err, "That did not save. Nothing was lost. Try again in a moment."));
 
