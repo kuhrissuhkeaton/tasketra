@@ -5,7 +5,7 @@ import { api, type BillingStatus } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useBilling } from "../useBilling";
 import { greeting, trialDayOf, trialDaysLeft, trialDetail, trialHeadline, trialPercentUsed } from "../trial";
-import { todayKeyInZone } from "../../lib/format";
+import { fmtDayWithWeekday, todayKeyInZone } from "../../lib/format";
 import { taskHref } from "../project";
 import { comingUpCount, dueState, firstName, todayList, type MyTask } from "../today";
 
@@ -65,9 +65,7 @@ type AgendaProps = {
 
 function Agenda({ name, tasks, failed, onRetry }: AgendaProps) {
   const day = todayKeyInZone();
-  const date = new Date(day + "T12:00:00Z").toLocaleDateString("en-US", {
-    weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
-  });
+  const date = fmtDayWithWeekday(day);
   const [first, ...remaining] = todayList(tasks ?? [], day);
   const upcoming = (tasks ?? [])
     .filter((task) => comingUpCount([task], day) > 0)
