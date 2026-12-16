@@ -174,7 +174,7 @@ export function MovedNotice({ onDone }: { onDone: () => void }) {
         <p>Your projects and work are all here, just easier to find.</p>
       </div>
       <div className="nx-moved-actions">
-        <Link to={`${NEXT_BASE}/help#nx-help-moved`} className="nx-btn nx-btn-outline" onClick={onDone}>See what moved</Link>
+        <Link to={`${NEXT_BASE}/help#nx-help-path`} className="nx-btn nx-btn-outline" onClick={onDone}>Find your way around</Link>
         <button type="button" className="nx-btn nx-btn-primary" onClick={onDone}>Got it</button>
       </div>
     </section>
