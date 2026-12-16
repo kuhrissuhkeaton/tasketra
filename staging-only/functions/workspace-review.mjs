@@ -62,6 +62,7 @@ function validMeetingPatch(patch) {
   return patch && typeof patch === 'object' && !Array.isArray(patch) &&
     Object.entries(patch).every(([key, value]) => Object.hasOwn(meetingFields, key) && meetingFields[key](value))
 }
+const sampleOwners = new Map([['sample-alex', 'Alex Morgan'], ['sample-jordan', 'Jordan Lee']])
 let database
 
 function response(body, status = 200) {
@@ -81,7 +82,7 @@ function validPatch(patch) {
     status: value => stages.has(value),
     description: value => value === null || (typeof value === 'string' && value.length <= 10000),
     owner_name: value => value === null || (typeof value === 'string' && value.length <= 200),
-    owner_user_id: value => value === null || value === 'sample-alex',
+    owner_user_id: value => value === null || sampleOwners.has(value),
     due_date: validDate,
     start_date: validDate,
     effort_hours: value => value === null || (typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 10000),
@@ -158,8 +159,8 @@ export default async function review(request, context) {
     if (action.type === 'meeting-task') {
       const { meetingId, projectId, actionId, ownerId, ownerName, dueDate } = action
       if (!validRegisterId(meetingId) || !projectNames.has(projectId) || !validActionId(actionId)
-          || !validDate(dueDate) || (ownerId !== null && ownerId !== 'sample-alex')
-          || (ownerId === null ? ownerName !== null : ownerName !== 'Alex Morgan')) return response(null, 400)
+          || !validDate(dueDate) || (ownerId !== null && !sampleOwners.has(ownerId))
+          || (ownerId === null ? ownerName !== null : ownerName !== sampleOwners.get(ownerId))) return response(null, 400)
       const taskDetails = JSON.stringify({ due_date: dueDate, owner_name: ownerName, owner_user_id: ownerId })
       const rows = await db.sql`WITH meeting AS MATERIALIZED (
           SELECT id,details FROM review_project_meetings WHERE id=${meetingId}::uuid AND project_id=${projectId} AND NOT removed FOR UPDATE
