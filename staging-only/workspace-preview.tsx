@@ -24,6 +24,7 @@ import Me from './src/next/pages/Me'
 import Team from './src/next/pages/Team'
 import { ProjectPicker } from './src/next/ProjectPicker'
 import Tasks from './src/next/pages/Tasks'
+import Trash from './src/next/pages/Trash'
 import Timeline, { TimelinePicker } from './src/next/pages/Timeline'
 import MyWork from './src/next/pages/MyWork'
 import Inbox from './src/next/pages/Inbox'
@@ -74,8 +75,9 @@ function WorkspacePreview() {
           <Route path="meetings" element={<ProjectPicker title="Meetings" area="meetings" />} />
           <Route path="budget" element={<ProjectPicker title="Budget" area="budget" />} />
           <Route path="risks" element={<ProjectPicker title="Risks and decisions" area="risks" />} />
-          <Route path="projects/:id/tasks" element={<Tasks />} />
-          <Route path="projects/:id/tasks/:taskId" element={<Tasks />} />
+          <Route path="projects/:id/tasks" element={<Tasks preview />} />
+          <Route path="projects/:id/trash" element={<Trash preview />} />
+          <Route path="projects/:id/tasks/:taskId" element={<Tasks preview />} />
           <Route path="projects/:id/timeline" element={<Timeline />} />
           <Route path="timeline" element={<TimelinePicker />} />
           <Route path="programs" element={<Programs />} />
