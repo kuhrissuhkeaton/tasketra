@@ -372,6 +372,46 @@ export default async function review(request, context) {
       return rows.length ? response(rows[0], 201) : response(null, 404)
     }
 
+    if (action.type === 'schedule-dates') {
+      const { projectId, dates, today } = action
+      if (!validProject(projectId) || !today || !validDate(today) || !Array.isArray(dates)
+          || dates.length === 0 || dates.length > 300
+          || dates.some(item => !item || !validTaskId(item.id)
+            || ![item.fromStart, item.fromDue, item.toStart, item.toDue].every(validDate)
+            || (item.toStart && item.toDue && item.toStart > item.toDue))
+          || new Set(dates.map(item => item.id)).size !== dates.length) return response(null, 400)
+
+      const rows = await db.sql`WITH requested AS (
+        SELECT * FROM jsonb_to_recordset(${JSON.stringify(dates)}::jsonb)
+        AS changes(id integer, "fromStart" text, "fromDue" text, "toStart" text, "toDue" text)
+      ), active_project AS MATERIALIZED (
+        SELECT project_id FROM review_project_closure
+        WHERE project_id=${projectId} AND closed_at IS NULL FOR UPDATE
+      ), locked AS MATERIALIZED (
+        SELECT task.id, task.details->>'start_date' AS current_start,
+          CASE WHEN task.details ? 'due_date' THEN task.details->>'due_date'
+            ELSE to_char(${today}::date + task.day_offset, 'YYYY-MM-DD') END AS current_due,
+          requested."fromStart", requested."fromDue", requested."toStart", requested."toDue"
+        FROM review_home_tasks task
+        JOIN active_project ON active_project.project_id=task.project_id
+        JOIN requested ON requested.id=task.id
+        WHERE task.deleted_at IS NULL
+        ORDER BY task.id FOR UPDATE OF task
+      ), applied AS (
+        UPDATE review_home_tasks task
+        SET details=task.details || jsonb_build_object('start_date', locked."toStart", 'due_date', locked."toDue"),
+            updated_at=now()
+        FROM locked WHERE task.id=locked.id AND (
+          SELECT count(*) FROM locked
+          WHERE (current_start IS NOT DISTINCT FROM "fromStart" AND current_due IS NOT DISTINCT FROM "fromDue")
+             OR (current_start IS NOT DISTINCT FROM "toStart" AND current_due IS NOT DISTINCT FROM "toDue")
+        ) = (SELECT count(*) FROM requested)
+        RETURNING task.id
+      )
+      SELECT count(*)::integer AS count FROM applied`
+      return rows[0].count === dates.length ? response({ ok: true }) : response(null, 409)
+    }
+
     if (action.type === 'task-dependency-add') {
       const { projectId, taskId, dependsOnTaskId } = action
       if (!validProject(projectId) || !validTaskId(taskId) || !validTaskId(dependsOnTaskId)) return response(null, 400)
