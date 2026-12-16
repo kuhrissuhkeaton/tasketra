@@ -102,7 +102,14 @@ export default function ProjectHome({ preview = false }: { preview?: boolean } =
             {closed ? <span className="nx-pill nx-pill-ok">Closed</span> : health && <span className={`nx-pill nx-pill-${health.kind}`}>{health.label}</span>}
           </div>
         </div>
-        <Link to={projectHref(id, "report")} className="nx-btn nx-btn-outline">Share status</Link>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {preview && following && !closed && !paused && (
+            <button type="button" className="nx-btn nx-btn-primary" disabled={moving} onClick={() => moveTo(following)}>
+              {moving ? "Moving..." : `Move to ${STAGE_LABEL[following]}`}
+            </button>
+          )}
+          <Link to={projectHref(id, "report")} className="nx-btn nx-btn-outline">Share status</Link>
+        </div>
       </div>
       <ProjectTabs projectId={id} />
 
@@ -117,6 +124,8 @@ export default function ProjectHome({ preview = false }: { preview?: boolean } =
           </li>
         ))}
       </ol>
+
+      {preview && moveError && <p className="nx-error" role="alert">{moveError}</p>}
 
       <div className="nx-grid">
         <div className="nx-stack" style={{ flex: "1 1 520px", minWidth: 0 }}>
@@ -161,10 +170,10 @@ export default function ProjectHome({ preview = false }: { preview?: boolean } =
             ))}
           </ul>}
           {stage.checklist.optionalNote && <p className="nx-card-foot nx-muted">{stage.checklist.optionalNote}</p>}
-          {following && !closed && !paused && (preview || project.can_manage !== false) && (
+          {!preview && following && !closed && !paused && project.can_manage !== false && (
             <div className="nx-card-foot">
               <p className="nx-muted" style={{ marginBottom: 10 }}>
-                {preview ? "Moving to the next stage keeps all open tasks in the project." : allDone ? `Everything here is done. Ready for ${STAGE_LABEL[following]}?` : `You can move on before every item is done. Nothing is locked.`}
+                {allDone ? `Everything here is done. Ready for ${STAGE_LABEL[following]}?` : `You can move on before every item is done. Nothing is locked.`}
               </p>
               {moveError && <p className="nx-error" role="alert">{moveError}</p>}
               <button type="button" className={`nx-btn ${allDone ? "nx-btn-primary" : "nx-btn-outline"}`} disabled={moving} onClick={() => moveTo(following)}>
