@@ -236,6 +236,9 @@ function readSettings() {
 const writeSettings = (input: Record<string, unknown>): Promise<ReviewSettings> => writeReviewChange(input, 'workspace-settings')
 
 const reviewApi = {
+  async submitFeedback(message: string, pagePath: string) {
+    return writeReviewChange({ message, pagePath }, 'workspace-feedback')
+  },
   async getReviewProfile() { return readSettings() },
   async updateProfile(profile: { displayName: string; jobTitle: string; timezone: string }) {
     return writeSettings({ type: 'profile', ...profile })
