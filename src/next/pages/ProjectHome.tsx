@@ -91,7 +91,6 @@ export default function ProjectHome() {
   const allDone = stage.checklist.total > 0 && stage.checklist.done === stage.checklist.total;
   const openCount = today.openTaskCount ?? tasks.filter((task) => task.status !== "done").length;
   const hasChecklist = stage.checklist.items.length > 0;
-  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
 
   return (
     <>
@@ -136,8 +135,7 @@ export default function ProjectHome() {
                 <p className="nx-muted" style={{ marginTop: 6 }}>
                   If the work is finished, confirm what was delivered, hand it off, and record any lessons before closing.
                 </p>
-                {!isPreview && <Link className="nx-btn nx-btn-outline" style={{ marginTop: 12 }} to={projectHref(id, "closure")}>Review project closeout</Link>}
-                {isPreview && <p className="nx-muted" style={{ marginTop: 6 }}>Project closeout is outside this preview.</p>}
+                <Link className="nx-btn nx-btn-outline" style={{ marginTop: 12 }} to={projectHref(id, "closure")}>Review project closeout</Link>
               </>
             ) : (
               <p className="nx-muted" style={{ marginTop: 6 }}>Review the stage checklist and add any remaining work in Tasks.</p>
