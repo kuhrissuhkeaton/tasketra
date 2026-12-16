@@ -26,8 +26,9 @@ import Tasks from './src/next/pages/Tasks'
 import Timeline, { TimelinePicker } from './src/next/pages/Timeline'
 import MyWork from './src/next/pages/MyWork'
 import Inbox from './src/next/pages/Inbox'
+import Report from './src/next/pages/Report'
 import Reports from './src/next/pages/Reports'
-import { resetStatuses } from './src/lib/api'
+import { resetStatuses, statusPreview } from './src/lib/api'
 
 function WorkspacePreview() {
   const [revision, setRevision] = useState(0)
@@ -62,6 +63,7 @@ function WorkspacePreview() {
           <Route path="projects/new" element={<NewProject />} />
           <Route path="projects/:id" element={<ProjectHome />} />
           <Route path="projects/:id/charter" element={<Charter preview />} />
+          <Route path="projects/:id/status" element={<Report preview={statusPreview} />} />
           <Route path="projects/:id/close" element={<Close />} />
           <Route path="projects/:id/risks" element={<Risks />} />
           <Route path="projects/:id/budget" element={<Budget />} />
