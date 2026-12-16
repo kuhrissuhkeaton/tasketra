@@ -216,6 +216,29 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
       </div>
       <h2 className="nx-detail-title" id="nx-task-title">{task.title}</h2>
 
+      {showPhasePicker && !task.parent_task_id && (
+        <div className="nx-field">
+          <label className="nx-field-label" htmlFor="nx-task-phase">Phase</label>
+          <select id="nx-task-phase" className="nx-input" value={phase?.id ?? ""} disabled={!canPlan || movingPhase || phases.length === 0}
+            onChange={async (e) => {
+              const phaseId = e.target.value || null;
+              const name = phases.find((item) => item.id === phaseId)?.title;
+              setMovingPhase(true);
+              try {
+                await onChange(task, { roadmap_item_id: phaseId }, { title: name ? `Task moved to ${name}` : "Task removed from its phase" });
+              } finally {
+                setMovingPhase(false);
+              }
+            }}>
+            <option value="">No phase</option>
+            {phases.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+          {phases.length === 0 && (
+            <p className="nx-hint">Add a phase under <Link to={`${base}/timeline`}>Timeline</Link> to group this task.</p>
+          )}
+        </div>
+      )}
+
       <div className="nx-seg" role="radiogroup" aria-label="Status">
         {STATUS_ORDER.map((s) => (
           <button
@@ -268,26 +291,6 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
         />
         {task.due_date ? <p className="nx-hint">{longDay(task.due_date)}</p> : <p className="nx-hint">Every task needs one date.</p>}
       </div>
-
-      {showPhasePicker && phases.length > 0 && !task.parent_task_id && (
-        <div className="nx-field">
-          <label className="nx-field-label" htmlFor="nx-task-phase">Phase</label>
-          <select id="nx-task-phase" className="nx-input" value={phase?.id ?? ""} disabled={!canPlan || movingPhase}
-            onChange={async (e) => {
-              const phaseId = e.target.value || null;
-              const name = phases.find((item) => item.id === phaseId)?.title;
-              setMovingPhase(true);
-              try {
-                await onChange(task, { roadmap_item_id: phaseId }, { title: name ? `Task moved to ${name}` : "Task removed from its phase" });
-              } finally {
-                setMovingPhase(false);
-              }
-            }}>
-            <option value="">No phase</option>
-            {phases.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-          </select>
-        </div>
-      )}
 
       <EffortField task={task} readOnly={readOnly} onChange={onChange} />
 
