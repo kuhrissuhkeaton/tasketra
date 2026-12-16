@@ -114,7 +114,7 @@ export default function Risks() {
   const dependencies = activeDependencies(data.dependencies);
   const counts: Record<Show, number> = { risks: risks.length, issues: issues.length, assumptions: assumptions.length, decisions: decisions.length, dependencies: dependencies.length };
   // Dependencies are part of the plan, so only those who can change the plan edit them.
-  const canPlan = data.project.can_manage === true && !readOnly;
+  const canPlan = (data.project.can_manage === true || import.meta.env.VITE_HOME_PREVIEW === "1") && !readOnly;
   const pick = (s: Show) => { setOpenId(null); setParams(s === "risks" ? {} : { show: s }, { replace: true }); };
   const added = <T,>(kind: Kind, item: T, title: string) => {
     setData((d) => d && { ...d, [kind]: [...(d[kind] as T[]), item] });
@@ -377,11 +377,12 @@ function DecisionList({ decisions, decided, projectId, readOnly, openId, setOpen
   decisions: Decision[]; decided: Decision[]; projectId: string; readOnly: boolean;
   openId: string | null; setOpenId: (id: string | null) => void; onChanged: () => Promise<void>;
 }) {
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
   const recent = [...decided].sort((a, b) => (b.outcome_confirmed_at ?? b.responded_at ?? b.created_at).localeCompare(a.outcome_confirmed_at ?? a.responded_at ?? a.created_at)).slice(0, 10);
   return (
     <>
       {decisions.length === 0 ? (
-        <Empty title="No decisions waiting" text="When you need an answer from someone, ask for it below so it has a name and a date." />
+        <Empty title="No decisions waiting" text={isPreview ? "There are no pending decisions in this sample project." : "When you need an answer from someone, ask for it below so it has a name and a date."} />
       ) : (
         <ul className="nx-list">
           {decisions.map((d, i) => (
@@ -405,16 +406,16 @@ function DecisionList({ decisions, decided, projectId, readOnly, openId, setOpen
                       <>Decided{d.responder_name ? ` by ${d.responder_name}` : ""}</>
                     )}
                   </p>
-                  {!readOnly && <DecisionManage d={d} canEdit={false} onChanged={onChanged} />}
+                  {!readOnly && !isPreview && <DecisionManage d={d} canEdit={false} onChanged={onChanged} />}
                 </div>
               </li>
             ))}
           </ul>
-          <p className="nx-drec-link"><Link to={`${NEXT_BASE}/projects/${projectId}/decision-record`}>See the full decision record</Link> <span className="nx-muted">Every settled decision, ready to print.</span></p>
+          {!isPreview && <p className="nx-drec-link"><Link to={`${NEXT_BASE}/projects/${projectId}/decision-record`}>See the full decision record</Link> <span className="nx-muted">Every settled decision, ready to print.</span></p>}
         </section>
       )}
-      {!readOnly && <AskDecision projectId={projectId} onAsked={onChanged} />}
-      <p className="nx-hint nx-log-foot">Decisions made in a meeting can be recorded from the meeting.</p>
+      {!readOnly && !isPreview && <AskDecision projectId={projectId} onAsked={onChanged} />}
+      <p className="nx-hint nx-log-foot">{isPreview ? "You can record a sample decision here. Sending requests is disabled in this preview." : "Decisions made in a meeting can be recorded from the meeting."}</p>
     </>
   );
 }
