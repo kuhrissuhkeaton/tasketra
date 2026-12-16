@@ -107,6 +107,13 @@ export default async function review(request, context) {
   try {
     const db = database ??= getDatabase()
     const area = new URL(request.url).searchParams.get('area')
+    if (!action && area === 'trash') {
+      const projectId = new URL(request.url).searchParams.get('project')
+      if (!validProject(projectId)) return response(null, 404)
+      return response(await db.sql`SELECT 'task' AS entity_type, id::text AS id, title, deleted_at
+        FROM review_home_tasks WHERE project_id=${projectId} AND in_project_trash AND deleted_at IS NOT NULL
+        ORDER BY deleted_at DESC`)
+    }
     if (!action && area === 'status') {
       const projectId = new URL(request.url).searchParams.get('project')
       if (!validProject(projectId)) return response(null, 404)
@@ -328,7 +335,7 @@ export default async function review(request, context) {
     if (action.type === 'reset-statuses') {
       await db.sql`UPDATE review_home_tasks
         SET completed=false, details=details - 'status', updated_at=now()
-        WHERE completed OR details ? 'status'`
+        WHERE deleted_at IS NULL AND (completed OR details ? 'status')`
       return response({ ok: true })
     }
 
@@ -341,6 +348,26 @@ export default async function review(request, context) {
         SELECT project_id,${action.title.trim()},project_name,0,${details}::jsonb
         FROM review_project_closure WHERE project_id=${action.projectId} RETURNING *`
       return rows.length ? response(rows[0], 201) : response(null, 404)
+    }
+
+    if (action.type === 'task-trash' || action.type === 'task-restore') {
+      if (typeof action.id !== 'string' || !/^[1-9]\d{0,9}$/.test(action.id)
+          || Number(action.id) > 2147483647) return response(null, 400)
+      const id = Number(action.id)
+      const removing = action.type === 'task-trash'
+      const rows = await db.sql`UPDATE review_home_tasks AS task
+        SET deleted_at=CASE WHEN ${removing} THEN now() ELSE NULL END, in_project_trash=${removing}
+        FROM review_project_closure project
+        WHERE task.id=${id} AND project.project_id=task.project_id AND project.closed_at IS NULL
+          AND (
+            (${removing} AND task.deleted_at IS NULL AND NOT EXISTS (
+              SELECT 1 FROM review_home_tasks child
+              WHERE child.project_id=task.project_id AND child.deleted_at IS NULL
+                AND child.details->>'parent_task_id'=task.id::text
+            )) OR (NOT ${removing} AND task.in_project_trash AND task.deleted_at IS NOT NULL)
+          )
+        RETURNING task.id`
+      return rows.length ? response({ ok: true }) : response(null, 409)
     }
 
     if (action.type === 'update') {
