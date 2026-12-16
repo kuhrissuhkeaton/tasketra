@@ -1,0 +1,72 @@
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { HashRouter, Link, Route, Routes } from 'react-router-dom'
+import './src/next/next.css'
+import { Shell } from './src/next/Shell'
+import { ToastProvider } from './src/next/Toast'
+import Home from './src/next/pages/Home'
+import Projects from './src/next/pages/Projects'
+import ProjectHome from './src/next/pages/ProjectHome'
+import Tasks from './src/next/pages/Tasks'
+import Timeline, { TimelinePicker } from './src/next/pages/Timeline'
+import MyWork from './src/next/pages/MyWork'
+import Inbox from './src/next/pages/Inbox'
+import Reports from './src/next/pages/Reports'
+import { resetStatuses } from './src/lib/api'
+
+function WorkspacePreview() {
+  const [revision, setRevision] = useState(0)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState(false)
+
+  async function reset() {
+    if (!window.confirm('Reset task statuses for everyone using this preview?')) return
+    setPending(true)
+    setError(false)
+    try {
+      await resetStatuses()
+      setRevision(value => value + 1)
+    } catch {
+      setError(true)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Shell>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 16 }}>
+        <span className="nx-crumb">Private preview · Shared sample data · Refresh to see team changes</span>
+        <button className="nx-btn" disabled={pending} onClick={reset}>Reset task statuses</button>
+      </div>
+      {error && <p role="alert">Could not reset the task statuses. Try again.</p>}
+      <ToastProvider>
+        <Routes key={revision}>
+          <Route index element={<Home />} />
+          <Route path="projects" element={<Projects />} />
+          <Route path="projects/new" element={<Unavailable />} />
+          <Route path="projects/:id" element={<ProjectHome />} />
+          <Route path="projects/:id/tasks" element={<Tasks />} />
+          <Route path="projects/:id/tasks/:taskId" element={<Tasks />} />
+          <Route path="projects/:id/timeline" element={<Timeline />} />
+          <Route path="timeline" element={<TimelinePicker />} />
+          <Route path="my-work" element={<MyWork />} />
+          <Route path="inbox" element={<Inbox />} />
+          <Route path="reports" element={<><p className="nx-muted">Report drafting preview. Delivery and scheduling are disabled in staging.</p><Reports /></>} />
+          <Route path="*" element={<Unavailable />} />
+        </Routes>
+      </ToastProvider>
+    </Shell>
+  )
+}
+
+function Unavailable() {
+  return (
+    <section className="nx-card nx-empty">
+      <h1 className="nx-empty-title">This screen is outside the current preview</h1>
+      <Link className="nx-btn nx-btn-outline" to="/">Back to Home</Link>
+    </section>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<HashRouter><WorkspacePreview /></HashRouter>)
