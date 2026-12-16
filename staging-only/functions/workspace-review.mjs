@@ -4,6 +4,7 @@ const origin = 'https://staging--tasketra-staging.netlify.app'
 const fixtureProjects = new Set(['sample', 'customer-portal', 'leadership-summit'])
 const validProject = id => fixtureProjects.has(id) || validRegisterId(id)
 const validTaskId = id => typeof id === 'string' && /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647
+const roadmapKinds = new Set(['phase', 'milestone', 'release', 'event', 'note'])
 const priorProjectStage = new Map([['plan', 'initiate'], ['execute', 'plan'], ['close', 'execute']])
 const stages = new Set(['not_started', 'in_progress', 'blocked', 'done'])
 const closureKeys = new Set([
@@ -370,6 +371,39 @@ export default async function review(request, context) {
         SELECT project_id,${action.title.trim()},project_name,0,${details}::jsonb
         FROM review_project_closure WHERE project_id=${action.projectId} RETURNING *`
       return rows.length ? response(rows[0], 201) : response(null, 404)
+    }
+
+    if (action.type === 'roadmap-add' || action.type === 'roadmap-edit') {
+      const { type, title, status, startDate = null, endDate = null, description = '' } = action.item ?? {}
+      if (!roadmapKinds.has(type) || typeof title !== 'string' || !title.trim() || title.trim().length > 200
+          || !stages.has(status) || !validDate(startDate) || !validDate(endDate)
+          || (startDate && endDate && startDate > endDate)
+          || typeof description !== 'string' || description.length > 4000) return response(null, 400)
+      const patch = { type, title: title.trim(), status, start_date: startDate, end_date: endDate,
+        description: description.trim() || null, updated_at: new Date().toISOString() }
+
+      if (action.type === 'roadmap-add') {
+        if (!validProject(action.projectId)) return response(null, 400)
+        const item = { ...patch, id: crypto.randomUUID(), created_at: patch.updated_at, created_by: null, swimlane: '' }
+        const rows = await db.sql`UPDATE review_project_closure SET roadmap=roadmap || jsonb_build_array(${JSON.stringify(item)}::jsonb)
+          WHERE project_id=${action.projectId} AND closed_at IS NULL RETURNING project_id`
+        return rows.length ? response({ item }, 201) : response(null, 409)
+      }
+
+      if (typeof action.id !== 'string' || !/^[a-z0-9-]{1,90}$/i.test(action.id)) return response(null, 400)
+      const rows = await db.sql`WITH matched AS (
+        SELECT project_id, (ord - 1)::integer AS position
+        FROM review_project_closure
+        CROSS JOIN LATERAL jsonb_array_elements(roadmap) WITH ORDINALITY AS entries(item, ord)
+        WHERE item->>'id'=${action.id} AND item->>'type'=${type}
+      )
+      UPDATE review_project_closure project
+      SET roadmap=jsonb_set(project.roadmap, ARRAY[matched.position::text],
+        (project.roadmap->matched.position) || ${JSON.stringify(patch)}::jsonb)
+      FROM matched
+      WHERE project.project_id=matched.project_id AND project.closed_at IS NULL
+      RETURNING project.roadmap->matched.position AS item`
+      return rows.length ? response(rows[0]) : response(null, 409)
     }
 
     if (action.type === 'schedule-dates') {
