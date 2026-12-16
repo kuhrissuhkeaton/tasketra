@@ -1,4 +1,6 @@
-import { todayKeyInZone } from '../lib/format'
+import type { WeeklyReport } from '../lib/api'
+import { weekOf } from '../next/report'
+import { dayKeyInZone, todayKeyInZone } from '../lib/format'
 import type { Charter } from '../lib/charter'
 import { addDays } from '../next/schedule'
 
@@ -30,6 +32,26 @@ async function writeReviewChange(action: Record<string, unknown>, endpoint = 'wo
   return response.json()
 }
 
+type StatusHealth = WeeklyReport['statusUpdates'][number]['health']
+type ProjectUpdate = {
+  id: string
+  body: string
+  health: StatusHealth
+  kind: 'checkin' | 'report'
+  created_at: string
+}
+
+function readProjectUpdates(projectId: string) {
+  return readReviewData<ProjectUpdate[]>('status', projectId)
+}
+
+export const statusPreview = {
+  listUpdates: readProjectUpdates,
+  saveReport(projectId: string, body: string, health: StatusHealth) {
+    return writeReviewChange({ type: 'status-post', projectId, body, health, kind: 'report' })
+  },
+}
+
 function projectFor(id: string) {
   const project = projectList.find(item => item.id === id)
   if (!project) throw new Error('Sample project not found.')
@@ -51,14 +73,14 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs' | 'settings', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings' | 'workload' | 'people' | 'programs' | 'settings' | 'status', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
     : area === 'workload' ? '/.netlify/functions/workspace-workload'
     : area === 'people' ? '/.netlify/functions/workspace-people'
     : area === 'programs' ? '/.netlify/functions/workspace-programs'
     : area === 'settings' ? '/.netlify/functions/workspace-settings'
-    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' ? '&project=' + encodeURIComponent(projectId) : '')
+    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' || area === 'status' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
   for (let attempt = 0; ; attempt++) {
@@ -536,15 +558,67 @@ const reviewApi = {
       band: { state: 'quiet', message: '' },
     }
   },
+  async createStatusUpdate(projectId: string, body: string, health?: StatusHealth) {
+    return writeReviewChange({ type: 'status-post', projectId, body, health: health ?? null, kind: 'checkin' })
+  },
+  async getWeeklyReport(id: string): Promise<WeeklyReport> {
+    const [tasks, record, items, updates, budget] = await Promise.all([
+      forProject(id), closureFor(id), readRegister(), readProjectUpdates(id), readReviewData<ReviewBudget>('budget', id),
+    ])
+    const today = todayKeyInZone()
+    const week = weekOf(today)
+    const inWeek = (timestamp: string | null | undefined) => {
+      if (!timestamp) return false
+      const day = dayKeyInZone(timestamp)
+      return day >= week.start && day <= today
+    }
+    const projectItems = items.filter(item => item.project_id === id)
+    const issues = projectItems.filter(item => item.kind === 'issues').map(registerItem) as Array<WeeklyReport['issuesOpened'][number] & { status: string }>
+    const risks = projectItems.filter(item => item.kind === 'risks').map(registerItem) as Array<WeeklyReport['risksOpened'][number] & { status: string }>
+    const decisions = projectItems.filter(item => item.kind === 'decisions')
+    const tasksDone = tasks.filter(task => task.status === 'done')
+    const openIssues = issues.filter(item => item.status !== 'resolved')
+    const charter = record.charter ?? (record.project_description ? { purpose: record.project_description } : {})
+    return {
+      rangeDays: 7,
+      generatedAt: new Date().toISOString(),
+      tasksCompleted: tasksDone.filter(task => inWeek(task.updated_at)),
+      tasksAdded: [],
+      issuesOpened: issues.filter(item => inWeek(item.created_at)),
+      issuesResolved: [],
+      risksOpened: risks.filter(item => inWeek(item.created_at)),
+      risksResolved: [],
+      decisionsMade: [],
+      statusUpdates: updates.filter(update => update.kind === 'checkin' && inWeek(update.created_at))
+        .map(update => ({ ...update, rawBody: update.body, author_user_id: viewerId, can_edit: false })),
+      snapshot: {
+        open_tasks: tasks.length - tasksDone.length,
+        blocked_tasks: tasks.filter(task => task.status === 'blocked').length,
+        open_issues: openIssues.length,
+        urgent_issues: openIssues.filter(item => ['high', 'critical'].includes(item.severity)).length,
+        open_risks: risks.filter(item => ['open', 'monitoring'].includes(item.status)).length,
+        open_decisions: decisions.filter(item => item.details.status === 'open').length,
+      },
+      stage: record.start_stage,
+      budget: {
+        bac: budget.total ?? 0,
+        ac: budget.costs.reduce((cents, entry) => cents + Math.round(entry.amount * 100), 0) / 100,
+        cpi: null, spi: null, eac: null, percentComplete: null,
+        tasksDone: tasksDone.length, tasksTotal: tasks.length,
+      },
+      charter: charter.purpose ? { purpose: charter.purpose, sponsor: charter.sponsor ?? null, success: charter.success ?? null, approval: null } : null,
+    }
+  },
   async getToday(id: string) {
-    const tasks = await forProject(id)
+    const [tasks, updates, items] = await Promise.all([forProject(id), readProjectUpdates(id), readRegister()])
+    const awaitingDecisions = items.filter(item => item.project_id === id && item.kind === 'decisions' && item.details.status === 'open').map(registerItem)
     const openTasks = tasks.filter(task => task.status !== 'done')
     return {
       totalTaskCount: tasks.length, datedTaskCount: tasks.filter(task => task.due_date).length,
       openTasks, openTaskCount: openTasks.length, overdueTasks: tasks.filter(isOverdue),
       blockedTasks: tasks.filter(task => task.status === 'blocked'),
-      staleTasks: [], awaitingDecisions: [], urgentIssues: [], urgentRisks: [],
-      stakeholderCount: 1, lastCheckInAt: todayKeyInZone(),
+      staleTasks: [], awaitingDecisions, urgentIssues: [], urgentRisks: [],
+      stakeholderCount: 1, lastCheckInAt: updates.find(update => update.kind === 'checkin')?.created_at ?? null,
     }
   },
   async getProjectPeople() {
