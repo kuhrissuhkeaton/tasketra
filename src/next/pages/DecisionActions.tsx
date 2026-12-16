@@ -214,8 +214,8 @@ export function WaitingDecision({ d, tag, readOnly, open, onToggle, onChanged }:
               </form>
             )}
             {error && <p className="nx-error" role="alert" style={{ margin: 0 }}>{error}</p>}
-            <CopyLink url={decisionLink(d.public_token)} id={`nx-dec-link-${d.id}`} />
-            {!readOnly && <DecisionManage d={d} canEdit onChanged={onChanged} />}
+            {import.meta.env.VITE_HOME_PREVIEW !== "1" && <CopyLink url={decisionLink(d.public_token)} id={`nx-dec-link-${d.id}`} />}
+            {!readOnly && import.meta.env.VITE_HOME_PREVIEW !== "1" && <DecisionManage d={d} canEdit onChanged={onChanged} />}
           </div>
         )}
       </div>
