@@ -29,7 +29,7 @@ type Loaded = {
  * stage should produce, the one next step, a coach tip and what is due
  * this week.
  */
-export default function ProjectHome() {
+export default function ProjectHome({ preview = false }: { preview?: boolean } = {}) {
   const { id = "" } = useParams();
   const { user } = useAuth();
   const [data, setData] = useState<Loaded | null>(null);
@@ -191,10 +191,10 @@ export default function ProjectHome() {
             <Link to={`${NEXT_BASE}/projects/${id}/trash`}>Deleted items</Link>
             <span className="nx-muted">Bring back anything removed from this project.</span>
           </p>
-          {project.can_manage === true && (
+          {(preview || project.can_manage === true) && (
             <p className="nx-older-link">
               <Link to={`${NEXT_BASE}/projects/${id}/settings`}>Project settings</Link>
-              <span className="nx-muted">Rename the project, save or add a template, or delete it.</span>
+              <span className="nx-muted">{preview ? "Rename the project." : "Rename the project, save or add a template, or delete it."}</span>
             </p>
           )}
         </div>
