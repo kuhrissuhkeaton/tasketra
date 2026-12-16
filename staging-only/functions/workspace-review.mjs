@@ -368,6 +368,26 @@ export default async function review(request, context) {
       if (typeof action.title !== 'string' || !action.title.trim() || action.title.length > 300 || !validProject(action.projectId)) {
         return response(null, 400)
       }
+      const { parentTaskId } = action
+      if (parentTaskId != null) {
+        if (!validTaskId(parentTaskId)) return response(null, 400)
+        const stepDetails = JSON.stringify({ due_date: null, owner_name: null, owner_user_id: null, parent_task_id: parentTaskId })
+        // A parent with steps cannot be trashed while its checklist is active.
+        const steps = await db.sql`WITH parent AS (
+          UPDATE review_home_tasks AS task
+          SET details=task.details || '{"has_steps":true}'::jsonb
+          FROM review_project_closure project
+          WHERE task.id=${Number(parentTaskId)} AND task.project_id=${action.projectId}
+            AND project.project_id=task.project_id AND project.closed_at IS NULL
+            AND task.deleted_at IS NULL AND task.details->>'parent_task_id' IS NULL
+          RETURNING project.project_id, project.project_name
+        )
+        INSERT INTO review_home_tasks (project_id,title,project_name,day_offset,details)
+        SELECT project_id,${action.title.trim()},project_name,0,${stepDetails}::jsonb FROM parent
+        RETURNING *`
+        return steps.length ? response(steps[0], 201) : response(null, 409)
+      }
+
       const details = JSON.stringify({ due_date: null, owner_name: null, owner_user_id: null })
       const rows = await db.sql`INSERT INTO review_home_tasks (project_id,title,project_name,day_offset,details)
         SELECT project_id,${action.title.trim()},project_name,0,${details}::jsonb
@@ -472,7 +492,7 @@ export default async function review(request, context) {
         FROM review_project_closure project
         WHERE task.id=${id} AND project.project_id=task.project_id AND project.closed_at IS NULL
           AND (
-            (${removing} AND task.deleted_at IS NULL AND NOT EXISTS (
+            (${removing} AND task.deleted_at IS NULL AND NOT (task.details @> '{"has_steps":true}'::jsonb) AND NOT EXISTS (
               SELECT 1 FROM review_home_tasks child
               WHERE child.project_id=task.project_id AND child.deleted_at IS NULL
                 AND child.details->>'parent_task_id'=task.id::text
