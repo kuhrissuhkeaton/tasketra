@@ -161,11 +161,15 @@ export default function Tasks({ preview = false }: { preview?: boolean } = {}) {
             key={selected.id}
             task={selected}
             data={data}
-            readOnly={readOnly}
+            readOnly={readOnly || (preview && Boolean(data.project.closed_at))}
             base={base}
             onChange={change}
             onRemove={preview && !readOnly && !data.project.closed_at ? () => removeTask(selected) : undefined}
             removing={removing}
+            onAddStep={preview && !readOnly && !data.project.closed_at && !selected.parent_task_id ? async (title) => {
+              const { task } = await api.createTask(id, title, undefined, undefined, selected.id);
+              setData((current) => current && { ...current, tasks: [...current.tasks, task] });
+            } : undefined}
             showPhasePicker={preview}
             canPlan={(preview ? !data.project.closed_at : data.project.can_manage === true) && !readOnly}
             onLinks={(fn) => setData((d) => d && { ...d, links: fn(d.links) })}
@@ -176,7 +180,7 @@ export default function Tasks({ preview = false }: { preview?: boolean } = {}) {
   );
 }
 
-function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, onRemove, removing, showPhasePicker }: {
+function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, onRemove, removing, showPhasePicker, onAddStep }: {
   task: Task;
   data: Data;
   readOnly: boolean;
@@ -184,6 +188,7 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
   onChange: (task: Task, patch: Partial<Task>, words: { title: string; detail?: string }) => Promise<void>;
   canPlan: boolean;
   onRemove?: () => Promise<void>;
+  onAddStep?: (title: string) => Promise<void>;
   removing: boolean;
   showPhasePicker: boolean;
   onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
@@ -193,6 +198,9 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
   const [otherMode, setOtherMode] = useState(!task.owner_user_id && !!task.owner_name);
   const [otherName, setOtherName] = useState(!task.owner_user_id ? task.owner_name ?? "" : "");
   const [showMore, setShowMore] = useState(false);
+  const [stepTitle, setStepTitle] = useState("");
+  const [addingStep, setAddingStep] = useState(false);
+  const [stepError, setStepError] = useState(false);
   const [movingPhase, setMovingPhase] = useState(false);
   const phases = data.items.filter((i) => i.type === "phase");
   const phase = phases.find((i) => i.id === task.roadmap_item_id);
@@ -310,10 +318,11 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
         />
       </div>
 
-      {steps.length > 0 && (
+      {(steps.length > 0 || onAddStep) && (
         <div className="nx-field">
           <p className="nx-field-label">Steps</p>
-          <ul className="nx-list nx-mini-list">
+          {steps.length > 0 && onAddStep && <p className="nx-hint">{steps.filter((step) => step.status === "done").length} of {steps.length} done</p>}
+          {steps.length > 0 && <ul className="nx-list nx-mini-list">
             {steps.map((s) => (
               <li key={s.id}>
                 <label className="nx-check-row">
@@ -327,7 +336,29 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
                 </label>
               </li>
             ))}
-          </ul>
+          </ul>}
+          {onAddStep && (
+            <form className="nx-inline" onSubmit={async (e) => {
+              e.preventDefault();
+              if (!stepTitle.trim() || addingStep) return;
+              setAddingStep(true);
+              setStepError(false);
+              try {
+                await onAddStep(stepTitle.trim());
+                setStepTitle("");
+              } catch {
+                setStepError(true);
+              } finally {
+                setAddingStep(false);
+              }
+            }}>
+              <label className="nx-sr-only" htmlFor="nx-step-title">New step</label>
+              <input id="nx-step-title" className="nx-input" style={{ minWidth: 0 }} placeholder="Add a step"
+                value={stepTitle} onChange={(e) => setStepTitle(e.target.value)} maxLength={300} disabled={addingStep} />
+              <button type="submit" className="nx-btn nx-btn-outline" disabled={addingStep || !stepTitle.trim()}>Add step</button>
+            </form>
+          )}
+          {stepError && <p className="nx-error" role="alert">The step could not be added. Try again.</p>}
         </div>
       )}
 
