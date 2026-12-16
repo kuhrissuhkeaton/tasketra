@@ -9,10 +9,11 @@ import { ITEM_STATUSES, ITEM_TYPES, datesProblem, datesToSend, itemSub, planSect
  * dates, and the link that shares them. These are the project's roadmap
  * items; the Roadmap tab's lanes are shown, not edited, here.
  */
-export function TimelinePlan({ project, items, canEdit, onChanged }: {
+export function TimelinePlan({ project, items, canEdit, onChanged, preview = false }: {
   project: Project;
   items: RoadmapItem[];
   canEdit: boolean;
+  preview?: boolean;
   onChanged: () => Promise<void> | void;
 }) {
   const toast = useToast();
@@ -45,6 +46,7 @@ export function TimelinePlan({ project, items, canEdit, onChanged }: {
           <PlanForm
             projectId={project.id}
             item={i}
+            lockKind={preview}
             onSaved={async (title) => { setEditing(null); await onChanged(); toast.show({ title: `${title} was saved` }); }}
             onCancel={() => setEditing(null)}
           />
@@ -65,7 +67,7 @@ export function TimelinePlan({ project, items, canEdit, onChanged }: {
         {canEdit && (
           <div className="nx-person-controls">
             <button type="button" className="nx-more" onClick={() => { setEditing(i.id); setConfirming(null); }} aria-label={`Edit ${i.title}`}>Edit</button>
-            <button type="button" className="nx-more" onClick={() => setConfirming(i.id)} aria-label={`Remove ${i.title}`}>Remove</button>
+            {!preview && <button type="button" className="nx-more" onClick={() => setConfirming(i.id)} aria-label={`Remove ${i.title}`}>Remove</button>}
           </div>
         )}
         {confirming === i.id && (
@@ -139,15 +141,16 @@ export function TimelinePlan({ project, items, canEdit, onChanged }: {
         )}
       </section>
 
-      {(canEdit || project.roadmap_share_enabled) && <ShareCard project={project} canEdit={canEdit} onChanged={onChanged} />}
+      {!preview && (canEdit || project.roadmap_share_enabled) && <ShareCard project={project} canEdit={canEdit} onChanged={onChanged} />}
     </>
   );
 }
 
-function PlanForm({ projectId, item, newType, onSaved, onCancel }: {
+function PlanForm({ projectId, item, newType, onSaved, onCancel, lockKind = false }: {
   projectId: string;
   item?: RoadmapItem;
   newType?: RoadmapItemType;
+  lockKind?: boolean;
   onSaved: (title: string) => void;
   onCancel: () => void;
 }) {
@@ -200,7 +203,7 @@ function PlanForm({ projectId, item, newType, onSaved, onCancel }: {
         </div>
         <div className="nx-field">
           <label htmlFor={f("type")} className="nx-field-label">Kind</label>
-          <select id={f("type")} className="nx-input" value={type} onChange={(e) => { setType(e.target.value as RoadmapItemType); setProblem(null); }} aria-describedby={f("type-help")}>
+          <select id={f("type")} className="nx-input" value={type} disabled={lockKind} onChange={(e) => { setType(e.target.value as RoadmapItemType); setProblem(null); }} aria-describedby={f("type-help")}>
             {ITEM_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
           </select>
           <p id={f("type-help")} className="nx-muted nx-people-note">{help}</p>
