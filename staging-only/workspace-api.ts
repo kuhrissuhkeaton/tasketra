@@ -1,7 +1,7 @@
-import type { TrashItem, WeeklyReport } from '../lib/api'
+import type { StageChecklistItem, StageData, TrashItem, WeeklyReport } from '../lib/api'
 import { weekOf } from '../next/report'
 import { dayKeyInZone, todayKeyInZone } from '../lib/format'
-import type { Charter } from '../lib/charter'
+import { isCharterComplete, type Charter } from '../lib/charter'
 import { addDays } from '../next/schedule'
 
 const viewerId = 'sample-alex'
@@ -533,7 +533,10 @@ const reviewApi = {
   async createLesson(projectId: string, summary: string) {
     return writeReviewChange({ type: 'closure-lesson', projectId, summary })
   },
-  async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string; charter?: Charter; name?: string }) {
+  async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string; charter?: Charter; name?: string; stage?: ReviewProject['stage'] }) {
+    if (patch.stage) {
+      return writeReviewChange({ type: 'project-advance', projectId, stage: patch.stage })
+    }
     if (typeof patch.name === 'string') {
       return writeReviewChange({ type: 'project-rename', projectId, name: patch.name })
     }
@@ -553,11 +556,45 @@ const reviewApi = {
     return writeReviewChange({ type: 'closure-status', projectId, closed })
   },
   async listTasks(id: string) { return { tasks: await forProject(id) } },
-  async getStage(id: string) {
-    const record = await closureFor(id)
+  async getStage(id: string): Promise<StageData> {
+    const [record, tasks, updates] = await Promise.all([closureFor(id), forProject(id), readProjectUpdates(id)])
+    const taskCount = tasks.length
+    const dated = tasks.filter(task => task.due_date).length
+    const doneTasks = tasks.filter(task => task.status === 'done').length
+    const hasPhases = record.roadmap.some(item => item.type === 'phase')
+    const charter = record.charter ?? (record.project_description ? { purpose: record.project_description } : {})
+    const checkInPosted = updates.some(update => update.kind === 'checkin')
+    const closeoutDone = ['finalLessons', 'openItemsResolved', 'budgetReconciled', 'stakeholderSignoff', 'documentsArchived']
+      .filter(key => record.checklist[key]).length
+
+    function item(id: string, title: string, tab: string, meta: string, status: StageChecklistItem['status']): StageChecklistItem {
+      return { id, title, tab, meta, status, action: title }
+    }
+    const countStatus = (done: number, total: number) => done === 0 ? 'todo' : done === total ? 'done' : 'partial'
+    const byStage = {
+      initiate: [
+        item('charter', 'Write the charter', 'charter', 'Set the purpose, objectives, scope and sponsor.',
+          isCharterComplete(charter) ? 'done' : Object.keys(charter).length ? 'partial' : 'todo'),
+        item('first-tasks', 'List the first tasks', 'tasks', taskCount ? `${taskCount} in Tasks` : 'Add the first piece of work.', taskCount ? 'done' : 'todo'),
+      ],
+      plan: [
+        item('timeline', 'Lay out the phases', 'timeline', hasPhases ? 'Phases are on the timeline.' : 'Outline when the work will happen.', hasPhases ? 'done' : 'todo'),
+        item('task-dates', 'Give the tasks dates', 'tasks', `${dated} of ${taskCount} tasks dated`, countStatus(dated, taskCount)),
+      ],
+      execute: [
+        item('delivery', 'Complete the project tasks', 'tasks', `${doneTasks} of ${taskCount} tasks done`, countStatus(doneTasks, taskCount)),
+        item('check-in', 'Post a check-in', 'report', checkInPosted ? 'A check-in is in project updates.' : 'Tell the team how the work is going.', checkInPosted ? 'done' : 'todo'),
+      ],
+      close: [
+        item('closeout', 'Review project closeout', 'closure', `${closeoutDone} of 5 closeout items done`, countStatus(closeoutDone, 5)),
+      ],
+    }
+    const items = byStage[record.start_stage]
     return {
       stage: record.start_stage, gatesEnabled: false,
-      checklist: { title: 'Delivery checklist', items: [], done: 0, total: 0, optionalNote: null },
+      checklist: { title: 'Stage checklist', items, done: items.filter(row => row.status === 'done').length, total: items.length,
+        optionalNote: record.start_stage === "close" && !record.closed_at ? "Review remaining work and use the Close tab when you are ready to close the project." : null,
+      },
       band: { state: 'quiet', message: '' },
     }
   },
