@@ -89,6 +89,9 @@ export default function ProjectHome() {
   const following = nextStage(current);
   const paused = user?.plan === "paused";
   const allDone = stage.checklist.total > 0 && stage.checklist.done === stage.checklist.total;
+  const openCount = today.openTaskCount ?? tasks.filter((task) => task.status !== "done").length;
+  const hasChecklist = stage.checklist.items.length > 0;
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
 
   return (
     <>
@@ -117,12 +120,34 @@ export default function ProjectHome() {
       </ol>
 
       <div className="nx-grid">
-        <section className="nx-card" style={{ flex: "1 1 520px", minWidth: 0, overflow: "hidden" }} aria-labelledby="nx-produce-title">
+        <div className="nx-stack" style={{ flex: "1 1 520px", minWidth: 0 }}>
+        {!closed && (
+          <section className="nx-card nx-card-pad" aria-labelledby="nx-open-work">
+            <h2 className="nx-card-head-title" id="nx-open-work">
+              {openCount === 1 ? "1 open task" : `${openCount} open tasks`}
+            </h2>
+            {openCount > 0 ? (
+              <Link className="nx-btn nx-btn-outline" style={{ marginTop: 12 }} to={projectHref(id, "tasks")}>View tasks</Link>
+            ) : current === "execute" || current === "close" ? (
+              <>
+                <p className="nx-muted" style={{ marginTop: 6 }}>
+                  If the work is finished, confirm what was delivered, hand it off, and record any lessons before closing.
+                </p>
+                {!isPreview && <Link className="nx-btn nx-btn-outline" style={{ marginTop: 12 }} to={projectHref(id, "closure")}>Review project closeout</Link>}
+                {isPreview && <p className="nx-muted" style={{ marginTop: 6 }}>Project closeout is outside this preview.</p>}
+              </>
+            ) : (
+              <p className="nx-muted" style={{ marginTop: 6 }}>Review the stage checklist and add any remaining work in Tasks.</p>
+            )}
+          </section>
+        )}
+        <section className="nx-card" style={{ minWidth: 0, overflow: "hidden" }} aria-labelledby="nx-produce-title">
           <div className="nx-card-head">
             <h2 className="nx-card-head-title" id="nx-produce-title">What you will have when {STAGE_LABEL[current]} is done</h2>
-            <span className="nx-muted">{stage.checklist.done} of {stage.checklist.total} done</span>
+            {hasChecklist && <span className="nx-muted">{stage.checklist.done} of {stage.checklist.total} done</span>}
           </div>
-          <ul className="nx-list">
+          {!hasChecklist && <p className="nx-card-foot nx-muted">No stage checklist has been set up.</p>}
+          {hasChecklist && <ul className="nx-list">
             {stage.checklist.items.map((item) => (
               <li key={item.id} className="nx-row">
                 <span className={`nx-tick nx-tick-${item.status}`} aria-hidden="true" />
@@ -133,9 +158,9 @@ export default function ProjectHome() {
                 <span className={`nx-pill nx-pill-${item.status === "done" ? "ok" : item.status === "partial" ? "soon" : "neutral"}`}>{CHECK_STATE_LABEL[item.status]}</span>
               </li>
             ))}
-          </ul>
+          </ul>}
           {stage.checklist.optionalNote && <p className="nx-card-foot nx-muted">{stage.checklist.optionalNote}</p>}
-          {following && !closed && !paused && (
+          {following && !closed && !paused && project.can_manage !== false && (
             <div className="nx-card-foot">
               <p className="nx-muted" style={{ marginBottom: 10 }}>
                 {allDone ? `Everything here is done. Ready for ${STAGE_LABEL[following]}?` : `You can move on before every item is done. Nothing is locked.`}
@@ -147,6 +172,7 @@ export default function ProjectHome() {
             </div>
           )}
         </section>
+        </div>
 
         <div className="nx-stack nx-stack-first" style={{ flex: "1 1 300px", maxWidth: 380, minWidth: 0 }}>
           <NextStepCard step={step} projectId={id} readOnly={paused || closed} onCheckedIn={load} />
