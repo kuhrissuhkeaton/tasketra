@@ -30,7 +30,16 @@ export function TimelinePicker() {
 }
 
 /** One project's timeline (mockup U5): bars, milestones, today, the critical path and a what-if preview. */
-export default function Timeline() {
+type ScheduleChange = {
+  id: string;
+  fromStart: string | null;
+  fromDue: string | null;
+  toStart: string | null;
+  toDue: string | null;
+};
+type SaveSchedule = (projectId: string, changes: ScheduleChange[]) => Promise<unknown>;
+
+export default function Timeline({ saveSchedule }: { saveSchedule?: SaveSchedule } = {}) {
   const { id = "" } = useParams();
   const { user } = useAuth();
   const toast = useToast();
@@ -42,7 +51,7 @@ export default function Timeline() {
   const [whatIfTask, setWhatIfTask] = useState("");
   const [whatIfDays, setWhatIfDays] = useState(14);
   const [applying, setApplying] = useState(false);
-  const readOnly = user?.plan === "paused";
+  const readOnly = user?.plan === "paused" || Boolean(saveSchedule && data?.project.closed_at);
   useDocumentTitle(data ? `Timeline · ${data.project.name}` : "Timeline");
 
   async function load() {
@@ -75,6 +84,45 @@ export default function Timeline() {
   async function applyMoves() {
     if (!data || moves.length === 0) return;
     setApplying(true);
+    if (saveSchedule) {
+      try {
+        const changes = moves.map((m) => {
+          const task = data.tasks.find((t) => t.id === m.id);
+          return {
+            id: m.id,
+            fromStart: task?.start_date?.slice(0, 10) ?? null,
+            fromDue: task?.due_date?.slice(0, 10) ?? null,
+            toStart: m.toStart,
+            toDue: m.toEnd,
+          };
+        });
+        await saveSchedule(id, changes);
+        setWhatIfTask("");
+        await load();
+        toast.show({
+          title: `Dates updated for ${changes.length} ${changes.length === 1 ? "task" : "tasks"}`,
+          detail: "The timeline now shows the new plan.",
+          undo: async () => {
+            try {
+              await saveSchedule(id, changes.map((m) => ({
+                id: m.id, fromStart: m.toStart, fromDue: m.toDue, toStart: m.fromStart, toDue: m.fromDue,
+              })));
+              await load();
+              toast.show({ title: "Original dates restored" });
+            } catch {
+              await load();
+              toast.show({ title: "Could not undo the change", detail: "Review the current dates on the timeline." });
+            }
+          },
+        });
+      } catch {
+        await load();
+        toast.show({ title: "The dates did not update", detail: "Review the refreshed timeline and try again." });
+      } finally {
+        setApplying(false);
+      }
+      return;
+    }
     const saved: Move[] = [];
     try {
       for (const m of moves) {
@@ -154,14 +202,14 @@ export default function Timeline() {
               <div className="nx-whatif-controls">
                 <label className="nx-field" style={{ margin: 0, flex: "1 1 260px" }}>
                   <span className="nx-field-label">Task</span>
-                  <select className="nx-input" value={whatIfTask} onChange={(e) => setWhatIfTask(e.target.value)}>
+                  <select className="nx-input" disabled={applying} value={whatIfTask} onChange={(e) => setWhatIfTask(e.target.value)}>
                     <option value="">Choose a task</option>
                     {dated.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
                   </select>
                 </label>
                 <label className="nx-field" style={{ margin: 0, flex: "0 1 180px" }}>
                   <span className="nx-field-label">Slips by</span>
-                  <select className="nx-input" value={whatIfDays} onChange={(e) => setWhatIfDays(Number(e.target.value))}>
+                  <select className="nx-input" disabled={applying} value={whatIfDays} onChange={(e) => setWhatIfDays(Number(e.target.value))}>
                     {SLIPS.map((s) => <option key={s.days} value={s.days}>{s.label}</option>)}
                   </select>
                 </label>
@@ -175,9 +223,19 @@ export default function Timeline() {
                       : `${moves.length - 1} other ${moves.length - 1 === 1 ? "task moves" : "tasks move"}.`}
                     {lastNow && lastAfter && lastAfter > lastNow ? ` The last date moves from ${fmtDay(lastNow)} to ${fmtDay(lastAfter)}.` : " The last date does not move."}
                   </p>
+                  {saveSchedule && moves.length > 0 && (
+                    <ul aria-label="Due date changes">
+                      {moves.map((move) => (
+                        <li key={move.id}>
+                          <strong>{data.tasks.find((task) => task.id === move.id)?.title}</strong>
+                          {" · "}{fmtDay(move.fromEnd, { year: false })} to {fmtDay(move.toEnd, { year: false })}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="nx-detail-actions">
                     <button type="button" className="nx-btn nx-btn-primary" disabled={applying} onClick={applyMoves}>{applying ? "Applying..." : "Apply change"}</button>
-                    <button type="button" className="nx-btn nx-btn-outline" onClick={() => setWhatIfTask("")}>Cancel</button>
+                    <button type="button" className="nx-btn nx-btn-outline" disabled={applying} onClick={() => setWhatIfTask("")}>Cancel</button>
                   </div>
                 </div>
               )}
