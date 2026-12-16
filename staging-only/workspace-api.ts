@@ -732,6 +732,10 @@ const reviewApi = {
   async listAssumptions(id: string) { return { assumptions: await listRegister(id, 'assumptions') } },
   async listDependencies(id: string) { return { dependencies: await listRegister(id, 'dependencies') } },
   async listDecisions(id: string) { return { decisions: await listRegister(id, 'decisions') } },
+  async createDecision(projectId: string, title: string, context: string, options: string[], deadline?: string) {
+    const row = await writeReviewChange({ type: 'decision-add', projectId, title, context, options, deadline })
+    return { decision: registerItem(row), shareUrl: '' }
+  },
   async createRisk(id: string, title: string, _description: unknown, probability: string, impact: string) {
     return { risk: await addRegister(id, 'risks', { title, probability, impact }) }
   },
