@@ -12,6 +12,7 @@ import { useToast } from "../Toast";
 export default function Help() {
   useDocumentTitle("Help");
   const { hash } = useLocation();
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
   }, [hash]);
@@ -27,12 +28,14 @@ export default function Help() {
       <div className="nx-help">
         <section className="nx-card nx-card-pad" id="nx-help-moved" aria-labelledby="nx-help-moved-title" tabIndex={-1}>
           <h2 className="nx-settings-title" id="nx-help-moved-title">Where things moved</h2>
-          <p className="nx-muted">Tasketra has one design now. Everything you made is here.</p>
+          <p className="nx-muted">{isPreview ? "Find the current home for features from the earlier design." : "Tasketra has one design now. Everything you made is here."}</p>
           <ul className="nx-settings-links">
             {WHERE_MOVED.map((m) => (
               <li key={m.was}>
                 <span>{m.was === m.now ? m.was : <>{m.was} {/ and /.test(m.was) ? "are" : "is"} now <b>{m.now}</b></>}</span>
-                <Link className="nx-btn nx-btn-outline" to={m.to} aria-label={`Open ${m.now.replace(/^part of /, "")}`}>Open</Link>
+                {isPreview && (m.to === "/billing" || m.to.endsWith("#nx-set-founding"))
+                  ? <span className="nx-muted">Outside this preview</span>
+                  : <Link className="nx-btn nx-btn-outline" to={m.to} aria-label={`Open ${m.now.replace(/^part of /, "")}`}>Open</Link>}
               </li>
             ))}
           </ul>
@@ -49,7 +52,9 @@ export default function Help() {
                   <b>{s.title}</b>
                   <span className="nx-muted">{s.blurb}</span>
                 </div>
-                <Link className="nx-btn nx-btn-outline" to={s.to} aria-label={`${s.action} (step ${i + 1})`}>{s.action}</Link>
+                {isPreview && s.to === "/projects/new"
+                  ? <span className="nx-muted">Outside this preview</span>
+                  : <Link className="nx-btn nx-btn-outline" to={s.to} aria-label={`${s.action} (step ${i + 1})`}>{s.action}</Link>}
               </li>
             ))}
           </ol>
@@ -110,6 +115,7 @@ const MAX = 4000;
 function AskCard() {
   const toast = useToast();
   const { pathname } = useLocation();
+  const isPreview = import.meta.env.VITE_HOME_PREVIEW === "1";
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,9 +132,9 @@ function AskCard() {
       await api.submitFeedback(text, pathname);
       setMessage("");
       setSent(true);
-      toast.show({ title: "Thanks, we got it", detail: "We read every message." });
+      toast.show(isPreview ? { title: "Sample feedback saved" } : { title: "Thanks, we got it", detail: "We read every message." });
     } catch {
-      setError("Your message did not send. It is still in the box, so try again in a moment.");
+      setError(isPreview ? "Your sample message did not save. It is still in the box." : "Your message did not send. It is still in the box, so try again in a moment.");
     } finally {
       setBusy(false);
     }
@@ -137,7 +143,7 @@ function AskCard() {
   return (
     <form className="nx-card nx-card-pad" onSubmit={send} noValidate aria-labelledby="nx-help-ask">
       <h2 className="nx-settings-title" id="nx-help-ask">Ask us or tell us something</h2>
-      <p className="nx-muted">A question, something that confused you, or an idea. A person reads every message.</p>
+      <p className="nx-muted">{isPreview ? "Try a sample question or suggestion. It will stay in the private preview." : "A question, something that confused you, or an idea. A person reads every message."}</p>
       <label className="nx-field">
         <span className="nx-field-label">Your message</span>
         <textarea
@@ -147,11 +153,11 @@ function AskCard() {
           onChange={(e) => { setMessage(e.target.value); setSent(false); }}
           aria-describedby="nx-help-ask-count"
         />
-        <span className="nx-fine" id="nx-help-ask-count">{message.length > MAX - 400 ? `${MAX - message.length} characters left.` : "If you asked something, we reply by email."}</span>
+        <span className="nx-fine" id="nx-help-ask-count">{message.length > MAX - 400 ? `${MAX - message.length} characters left.` : isPreview ? "Use sample text here." : "If you asked something, we reply by email."}</span>
       </label>
       {error && <p className="nx-error" role="alert">{error}</p>}
-      {sent && <p className="nx-muted" role="status">Sent. Thank you.</p>}
-      <div><button type="submit" className="nx-btn nx-btn-primary" disabled={busy}>{busy ? "Sending…" : "Send"}</button></div>
+      {sent && <p className="nx-muted" role="status">{isPreview ? "Saved in the preview." : "Sent. Thank you."}</p>}
+      <div><button type="submit" className="nx-btn nx-btn-primary" disabled={busy}>{isPreview ? (busy ? "Saving…" : "Save sample feedback") : busy ? "Sending…" : "Send"}</button></div>
     </form>
   );
 }
