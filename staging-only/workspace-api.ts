@@ -51,10 +51,10 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readReviewData<T>(area?: 'closure' | 'register' | 'budget', projectId = ''): Promise<T> {
+async function readReviewData<T>(area?: 'closure' | 'register' | 'budget' | 'meetings', projectId = ''): Promise<T> {
   const url = area === 'budget'
     ? '/.netlify/functions/workspace-budget?project=' + encodeURIComponent(projectId)
-    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '')
+    : '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '') + (area === 'meetings' ? '&project=' + encodeURIComponent(projectId) : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
   for (let attempt = 0; ; attempt++) {
@@ -168,7 +168,40 @@ type ReviewBudget = {
 
 const writeBudget = (action: Record<string, unknown>) => writeReviewChange(action, 'workspace-budget')
 
+type MeetingRow = { id: string; created_at: string; updated_at: string; details: Record<string, unknown> }
+
+function meetingFromRow(row: MeetingRow) {
+  return {
+    id: row.id, created_at: row.created_at, updated_at: row.updated_at,
+    created_by: viewerId, meeting_date: null, attendees: null, notes: null, action_items: [],
+    ...row.details,
+  }
+}
+
 const reviewApi = {
+  async listMeetings(projectId: string) {
+    const rows = await readReviewData<MeetingRow[]>('meetings', projectId)
+    return { meetings: rows.map(meetingFromRow) }
+  },
+  async createMeeting(projectId: string, title: string, meetingType: string, date: string | null = null) {
+    const row = await writeReviewChange({ type: 'meeting-add', projectId, patch: { title, meeting_type: meetingType, meeting_date: date } })
+    return { meeting: meetingFromRow(row) }
+  },
+  async updateMeeting(id: string, patch: Record<string, unknown>) {
+    return { meeting: meetingFromRow(await writeReviewChange({ type: 'meeting-edit', id, patch })) }
+  },
+  async deleteMeeting(id: string) { return writeReviewChange({ type: 'meeting-visibility', id, removed: true }) },
+  async restoreMeeting(id: string) { return writeReviewChange({ type: 'meeting-visibility', id, removed: false }) },
+  async createMeetingTask(projectId: string, meetingId: string, actionId: string, ownerName: string | null, ownerId: string | null, dueDate: string | null) {
+    return writeReviewChange({ type: 'meeting-task', projectId, meetingId, actionId, ownerName, ownerId, dueDate })
+  },
+  async undoMeetingTask(meetingId: string, actionId: string, taskId: string) {
+    return writeReviewChange({ type: 'undo-meeting-task', meetingId, actionId, taskId })
+  },
+  async recordMeetingDecision(projectId: string, meetingId: string, sentence: string) {
+    return { decision: registerItem(await writeReviewChange({ type: 'meeting-decision', projectId, meetingId, sentence })) }
+  },
+  async deleteDecision(id: string) { return writeReviewChange({ type: 'remove-meeting-decision', id }) },
   async getBudget(projectId: string) {
     projectFor(projectId)
     const [budget, tasks] = await Promise.all([readReviewData<ReviewBudget>('budget', projectId), forProject(projectId)])
@@ -309,8 +342,8 @@ const reviewApi = {
   async updateDependency(id: string, patch: Record<string, unknown>) { return { dependency: await editRegister(id, 'dependencies', patch) } },
   async deleteDependency(id: string) { return writeReviewChange({ type: 'dependency-visibility', id, removed: true }) },
   async restoreDependency(id: string) { return writeReviewChange({ type: 'dependency-visibility', id, removed: false }) },
-  async confirmDecision(id: string, outcome: { chosenOption: string }) {
-    return writeReviewChange({ type: 'decision-outcome', id, choice: outcome.chosenOption })
+  async confirmDecision(id: string, outcome: { chosenOption: string; meetingId?: string }) {
+    return writeReviewChange({ type: 'decision-outcome', id, choice: outcome.chosenOption, meetingId: outcome.meetingId })
   },
   async reopenDecision(id: string) { return writeReviewChange({ type: 'decision-outcome', id, choice: null }) },
   async listReportSchedules() { return { schedules: [] } },
