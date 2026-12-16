@@ -51,13 +51,14 @@ function taskFromRow(row: ReviewRow) {
   }
 }
 
-async function readTaskRows(): Promise<ReviewRow[]> {
+async function readReviewData<T>(area?: 'closure'): Promise<T> {
+  const url = '/.netlify/functions/workspace-review' + (area ? '?area=' + area : '')
   const retryableStatuses = new Set([408, 429, 500, 502, 503, 504])
   const backoffMs = [500, 1500]
   for (let attempt = 0; ; attempt++) {
     let response: Response | undefined
     try {
-      response = await fetch('/.netlify/functions/workspace-review', { cache: 'no-store' })
+      response = await fetch(url, { cache: 'no-store' })
     } catch (error) {
       if (attempt >= backoffMs.length) throw error
     }
@@ -73,7 +74,7 @@ async function readTaskRows(): Promise<ReviewRow[]> {
 
 let inFlight: Promise<ReturnType<typeof taskFromRow>[]> | undefined
 function readTasks() {
-  inFlight ??= readTaskRows().then((rows) => rows.map(taskFromRow)).finally(() => { inFlight = undefined })
+  inFlight ??= readReviewData<ReviewRow[]>().then((rows) => rows.map(taskFromRow)).finally(() => { inFlight = undefined })
   return inFlight
 }
 
@@ -85,18 +86,42 @@ export async function resetStatuses() {
   await writeTaskChange({ type: 'reset-statuses' })
 }
 
+type ClosureRecord = {
+  project_id: string
+  closed_at: string | null
+  checklist: Record<string, boolean>
+  notes: string
+  lessons: string[]
+}
+
+let closureRead: Promise<ClosureRecord[]> | undefined
+function readClosureRecords() {
+  closureRead ??= readReviewData<ClosureRecord[]>('closure').finally(() => { closureRead = undefined })
+  return closureRead
+}
+
+async function closureFor(id: string) {
+  projectFor(id)
+  const record = (await readClosureRecords()).find(item => item.project_id === id)
+  if (!record) throw new Error('Sample closure record not found.')
+  return record
+}
+
 const reviewApi = {
   async getMyToday() {
-    const tasks = await readTasks()
+    const [allTasks, records] = await Promise.all([readTasks(), readClosureRecords()])
+    const closed = new Set(records.filter(record => record.closed_at).map(record => record.project_id))
+    const tasks = allTasks.filter(task => !closed.has(task.project_id))
     return { tasks, recentlyDone: tasks.filter(task => task.status === 'done'), truncated: false, owner_resolution: 'member_first' }
   },
   async getPortfolio() {
-    const tasks = await readTasks()
+    const [tasks, records] = await Promise.all([readTasks(), readClosureRecords()])
     const projects = projectList.map(project => {
       const scoped = tasks.filter(task => task.project_id === project.id)
       const overdueTasks = scoped.filter(isOverdue).length
       return {
         id: project.id, name: project.name, stage: project.stage, nextUp: null,
+        closed_at: records.find(record => record.project_id === project.id)?.closed_at ?? null,
         escalations: [], totalTasks: scoped.length,
         doneTasks: scoped.filter(task => task.status === 'done').length,
         overdueTasks, openRisks: 0, highRisks: 0, openIssues: 0, highIssues: 0,
@@ -106,7 +131,35 @@ const reviewApi = {
     })
     return { projects, upcomingMilestones: [], undatedMilestones: 0 }
   },
-  async getProject(id: string) { return { project: projectFor(id) } },
+  async getProject(id: string) {
+    const project = projectFor(id)
+    const record = await closureFor(id)
+    return {
+      project: {
+        ...project,
+        closed_at: record.closed_at,
+        closure_notes: record.notes,
+        closure_checklist: record.checklist,
+        charter: { purpose: project.description },
+      },
+    }
+  },
+  async listLessons(id: string) { return { lessons: (await closureFor(id)).lessons } },
+  async createLesson(projectId: string, summary: string) {
+    return writeTaskChange({ type: 'closure-lesson', projectId, summary })
+  },
+  async updateProject(projectId: string, patch: { closureChecklist?: Record<string, boolean>; closureNotes?: string }) {
+    if (patch.closureChecklist) {
+      return writeTaskChange({ type: 'closure-checklist', projectId, checklist: patch.closureChecklist })
+    }
+    if (typeof patch.closureNotes === 'string') {
+      return writeTaskChange({ type: 'closure-notes', projectId, notes: patch.closureNotes })
+    }
+    throw new Error('This project action is unavailable in the private preview.')
+  },
+  async setProjectClosed(projectId: string, closed: boolean) {
+    return writeTaskChange({ type: 'closure-status', projectId, closed })
+  },
   async listTasks(id: string) { return { tasks: await forProject(id) } },
   async getStage(id: string) {
     return {
