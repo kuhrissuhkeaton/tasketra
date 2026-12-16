@@ -166,6 +166,7 @@ export default function Tasks({ preview = false }: { preview?: boolean } = {}) {
             onChange={change}
             onRemove={preview && !readOnly && !data.project.closed_at ? () => removeTask(selected) : undefined}
             removing={removing}
+            showPhasePicker={preview}
             canPlan={(preview ? !data.project.closed_at : data.project.can_manage === true) && !readOnly}
             onLinks={(fn) => setData((d) => d && { ...d, links: fn(d.links) })}
           />
@@ -175,7 +176,7 @@ export default function Tasks({ preview = false }: { preview?: boolean } = {}) {
   );
 }
 
-function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, onRemove, removing }: {
+function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, onRemove, removing, showPhasePicker }: {
   task: Task;
   data: Data;
   readOnly: boolean;
@@ -184,6 +185,7 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
   canPlan: boolean;
   onRemove?: () => Promise<void>;
   removing: boolean;
+  showPhasePicker: boolean;
   onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
 }) {
   const [doneMeans, setDoneMeans] = useState(task.description ?? "");
@@ -191,7 +193,9 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
   const [otherMode, setOtherMode] = useState(!task.owner_user_id && !!task.owner_name);
   const [otherName, setOtherName] = useState(!task.owner_user_id ? task.owner_name ?? "" : "");
   const [showMore, setShowMore] = useState(false);
-  const phase = data.items.find((i) => i.id === task.roadmap_item_id);
+  const [movingPhase, setMovingPhase] = useState(false);
+  const phases = data.items.filter((i) => i.type === "phase");
+  const phase = phases.find((i) => i.id === task.roadmap_item_id);
   const steps = stepsOf(data.tasks, task.id);
   const people = data.people.filter((p) => p.userId);
   const ownerValue = otherMode ? "other" : task.owner_user_id ? `u:${task.owner_user_id}` : "";
@@ -264,6 +268,26 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
         />
         {task.due_date ? <p className="nx-hint">{longDay(task.due_date)}</p> : <p className="nx-hint">Every task needs one date.</p>}
       </div>
+
+      {showPhasePicker && phases.length > 0 && !task.parent_task_id && (
+        <div className="nx-field">
+          <label className="nx-field-label" htmlFor="nx-task-phase">Phase</label>
+          <select id="nx-task-phase" className="nx-input" value={phase?.id ?? ""} disabled={!canPlan || movingPhase}
+            onChange={async (e) => {
+              const phaseId = e.target.value || null;
+              const name = phases.find((item) => item.id === phaseId)?.title;
+              setMovingPhase(true);
+              try {
+                await onChange(task, { roadmap_item_id: phaseId }, { title: name ? `Task moved to ${name}` : "Task removed from its phase" });
+              } finally {
+                setMovingPhase(false);
+              }
+            }}>
+            <option value="">No phase</option>
+            {phases.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </div>
+      )}
 
       <EffortField task={task} readOnly={readOnly} onChange={onChange} />
 
