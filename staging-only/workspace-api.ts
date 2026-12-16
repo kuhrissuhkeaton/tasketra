@@ -1,4 +1,4 @@
-import type { StageChecklistItem, StageData, TaskTaskLink, TrashItem, WeeklyReport } from '../lib/api'
+import type { RoadmapItem, StageChecklistItem, StageData, TaskTaskLink, TrashItem, WeeklyReport } from '../lib/api'
 import { weekOf } from '../next/report'
 import { dayKeyInZone, todayKeyInZone } from '../lib/format'
 import { isCharterComplete, type Charter } from '../lib/charter'
@@ -137,7 +137,7 @@ type ClosureRecord = {
   project_description: string | null
   created_at: string
   start_stage: ReviewProject['stage']
-  roadmap: { id: string; title: string; type: string; start_date: string; end_date: string; status: string }[]
+  roadmap: Array<Pick<RoadmapItem, 'id' | 'title' | 'type' | 'start_date' | 'end_date' | 'status'> & Partial<RoadmapItem>>
   charter: Charter | null
   roster_notes: unknown[]
 }
@@ -522,10 +522,12 @@ const reviewApi = {
       createdAt: row.created_at, recipients: [], publicToken: '',
     }))
     const upcomingMilestones = records.filter(record => !record.closed_at).flatMap(record =>
-      record.roadmap.filter(item => item.type !== 'phase' && item.end_date >= todayKeyInZone()).map(item => ({
-        id: item.id, title: item.title, date: item.end_date, status: item.status,
-        projectId: record.project_id, projectName: record.project_name,
-      })))
+      record.roadmap.flatMap(item => {
+        const date = item.start_date ?? item.end_date
+        if (item.type === 'phase' || item.type === 'note' || !date || date < todayKeyInZone()) return []
+        return [{ id: item.id, title: item.title, date, status: item.status,
+          projectId: record.project_id, projectName: record.project_name }]
+      }))
     return { projects, upcomingMilestones, undatedMilestones: 0, openRisks, openDecisions }
   },
   async getProject(id: string) {
@@ -682,12 +684,19 @@ const reviewApi = {
   async updateTask(id: string, patch: Record<string, unknown>) {
     return { task: taskFromRow(await writeReviewChange({ type: 'update', id, patch })) }
   },
+  async createRoadmapItem(projectId: string, item: Record<string, unknown>) {
+    return writeReviewChange({ type: 'roadmap-add', projectId, item })
+  },
+  async updateRoadmapItem(id: string, item: Record<string, unknown>) {
+    return writeReviewChange({ type: 'roadmap-edit', id, item })
+  },
   async listRoadmapItems(id: string) {
     const [record, tasks] = await Promise.all([closureFor(id), forProject(id)])
     return {
       items: record.roadmap.map(item => {
         const phaseTasks = tasks.filter(task => task.roadmap_item_id === item.id)
-        return { ...item, task_total: phaseTasks.length, task_done: phaseTasks.filter(task => task.status === 'done').length }
+        return { description: null, swimlane: '', created_at: record.created_at, updated_at: record.created_at, created_by: null,
+          ...item, task_total: phaseTasks.length, task_done: phaseTasks.filter(task => task.status === 'done').length }
       }),
     }
   },
