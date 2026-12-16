@@ -9,7 +9,7 @@ const reply = (body, status = 200) => Response.json(body, { status, headers: { '
 const validId = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const validName = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 120
 const validDescription = value => value === null || (typeof value === 'string' && value.length <= 1000)
-const validProjects = list => Array.isArray(list) && list.length <= projectIds.size && list.every(id => projectIds.has(id))
+const validProjects = list => Array.isArray(list) && list.length <= 100 && list.every(id => projectIds.has(id) || validId(id))
 
 async function list(db) {
   const [programs, budgets] = await Promise.all([
@@ -44,6 +44,10 @@ async function save(db, action) {
       typeof restore !== 'boolean') return reply(null, 400)
   const add = JSON.stringify(addProjectIds)
   const remove = JSON.stringify(removeProjectIds)
+  if (addProjectIds.length) {
+    const existing = await db.sql`SELECT project_id FROM review_project_closure WHERE ${add}::jsonb ? project_id`
+    if (existing.length !== new Set(addProjectIds).size) return reply(null, 400)
+  }
   const rows = await db.sql`UPDATE review_programs SET
       name=COALESCE(${name?.trim() ?? null},name),
       description=CASE WHEN ${Object.hasOwn(patch, 'description')} THEN ${description?.trim() || null} ELSE description END,
