@@ -89,6 +89,7 @@ function validPatch(patch) {
     owner_user_id: value => value === null || sampleOwners.has(value),
     due_date: validDate,
     start_date: validDate,
+    priority: value => value === null || levels.has(value),
     effort_hours: value => value === null || (typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 10000),
     roadmap_item_id: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,90}$/i.test(value)),
   }
