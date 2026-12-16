@@ -42,6 +42,26 @@ function validRegisterPatch(kind, patch) {
 }
 
 const validRegisterId = value => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+const meetingTypes = new Set(['kickoff', 'status', 'steering', 'retro', 'ccb_review', 'other'])
+const textOrNull = (value, limit) => value === null || (typeof value === 'string' && value.length <= limit)
+const validActionId = value => typeof value === 'string' && /^[a-z0-9-]{1,80}$/i.test(value)
+const validMeetingActions = value => Array.isArray(value) && value.length <= 100 &&
+  value.every(item => item && validActionId(item.id) && textWithin(item.text, 300) &&
+    typeof item.done === 'boolean' && (item.taskId == null || /^[1-9]\d{0,9}$/.test(item.taskId))) &&
+  new Set(value.map(item => item.id)).size === value.length
+const textWithin = (value, limit) => typeof value === 'string' && !!value.trim() && value.length <= limit
+const meetingFields = {
+  title: value => textWithin(value, 200),
+  meeting_type: value => meetingTypes.has(value),
+  meeting_date: validDate,
+  attendees: value => textOrNull(value, 1000),
+  notes: value => textOrNull(value, 20000),
+  action_items: validMeetingActions,
+}
+function validMeetingPatch(patch) {
+  return patch && typeof patch === 'object' && !Array.isArray(patch) &&
+    Object.entries(patch).every(([key, value]) => Object.hasOwn(meetingFields, key) && meetingFields[key](value))
+}
 let database
 
 function response(body, status = 200) {
@@ -77,7 +97,7 @@ export default async function review(request, context) {
   if (request.method === 'POST') {
     if (request.headers.get('origin') !== origin || request.headers.get('content-type') !== 'application/json') return response(null, 403)
     const body = await request.text()
-    if (body.length > 12000) return response(null, 413)
+    if (body.length > 60000) return response(null, 413)
     try { action = JSON.parse(body) } catch { return response(null, 400) }
     if (!action || typeof action !== 'object') return response(null, 400)
   }
@@ -85,6 +105,11 @@ export default async function review(request, context) {
   try {
     const db = database ??= getDatabase()
     const area = new URL(request.url).searchParams.get('area')
+    if (!action && area === 'meetings') {
+      const projectId = new URL(request.url).searchParams.get('project')
+      if (!projectNames.has(projectId)) return response(null, 404)
+      return response(await db.sql`SELECT * FROM review_project_meetings WHERE project_id=${projectId} AND NOT removed ORDER BY created_at DESC`)
+    }
     if (!action && area === 'register') {
       return response(await db.sql`SELECT * FROM review_project_register WHERE NOT removed ORDER BY created_at, id`)
     }
@@ -92,7 +117,101 @@ export default async function review(request, context) {
       return response(await db.sql`SELECT * FROM review_project_closure ORDER BY project_id`)
     }
     if (!action) {
-      return response(await db.sql`SELECT * FROM review_home_tasks ORDER BY id`)
+      return response(await db.sql`SELECT * FROM review_home_tasks WHERE deleted_at IS NULL ORDER BY id`)
+    }
+
+    if (action.type === 'meeting-add') {
+      const { projectId, patch } = action
+      if (!projectNames.has(projectId) || !validMeetingPatch(patch) || !Object.hasOwn(patch, 'title') || !Object.hasOwn(patch, 'meeting_type')) return response(null, 400)
+      const details = JSON.stringify({ action_items: [], ...patch })
+      const rows = await db.sql`INSERT INTO review_project_meetings (project_id,details)
+        VALUES (${projectId},${details}::jsonb) RETURNING *`
+      return response(rows[0], 201)
+    }
+
+    if (action.type === 'meeting-edit') {
+      if (!validRegisterId(action.id) || !validMeetingPatch(action.patch)) return response(null, 400)
+      // Keep task links written by a conversion while a meeting tab was open.
+      const details = JSON.stringify(action.patch)
+      const rows = await db.sql`UPDATE review_project_meetings
+        SET details=CASE WHEN ${details}::jsonb ? 'action_items' THEN
+          jsonb_set(details || ${details}::jsonb, '{action_items}', COALESCE((
+            SELECT jsonb_agg(incoming.item || CASE WHEN previous.item ? 'taskId'
+              THEN jsonb_build_object('taskId', previous.item->'taskId') ELSE '{}'::jsonb END ORDER BY incoming.ord)
+            FROM jsonb_array_elements(${details}::jsonb->'action_items') WITH ORDINALITY AS incoming(item,ord)
+            LEFT JOIN LATERAL (
+              SELECT item FROM jsonb_array_elements(details->'action_items') AS previous(item)
+              WHERE previous.item->>'id'=incoming.item->>'id'
+            ) AS previous ON true
+          ), '[]'::jsonb)) ELSE details || ${details}::jsonb END, updated_at=now()
+        WHERE id=${action.id}::uuid AND NOT removed RETURNING *`
+      return rows.length ? response(rows[0]) : response(null, 404)
+    }
+
+    if (action.type === 'meeting-visibility') {
+      if (!validRegisterId(action.id) || typeof action.removed !== 'boolean') return response(null, 400)
+      const rows = await db.sql`UPDATE review_project_meetings SET removed=${action.removed}, updated_at=now()
+        WHERE id=${action.id}::uuid RETURNING id`
+      return rows.length ? response({ ok: true }) : response(null, 404)
+    }
+
+    if (action.type === 'meeting-task') {
+      const { meetingId, projectId, actionId, ownerId, ownerName, dueDate } = action
+      if (!validRegisterId(meetingId) || !projectNames.has(projectId) || !validActionId(actionId)
+          || !validDate(dueDate) || (ownerId !== null && ownerId !== 'sample-alex')
+          || (ownerId === null ? ownerName !== null : ownerName !== 'Alex Morgan')) return response(null, 400)
+      const taskDetails = JSON.stringify({ due_date: dueDate, owner_name: ownerName, owner_user_id: ownerId })
+      const rows = await db.sql`WITH meeting AS MATERIALIZED (
+          SELECT id,details FROM review_project_meetings WHERE id=${meetingId}::uuid AND project_id=${projectId} AND NOT removed FOR UPDATE
+        ), picked AS (
+          SELECT item, ord FROM meeting CROSS JOIN LATERAL jsonb_array_elements(meeting.details->'action_items') WITH ORDINALITY AS actions(item,ord)
+          WHERE item->>'id'=${actionId} AND item->>'taskId' IS NULL AND item->>'done'='false'
+        ), inserted AS (
+          INSERT INTO review_home_tasks (title,project_name,day_offset,details)
+          SELECT picked.item->>'text',${projectNames.get(projectId)},0,${taskDetails}::jsonb FROM picked RETURNING id
+        )
+        UPDATE review_project_meetings AS target
+        SET details=jsonb_set(target.details,ARRAY['action_items',(picked.ord - 1)::text,'taskId'],to_jsonb(inserted.id::text)), updated_at=now()
+        FROM meeting,picked,inserted
+        WHERE target.id=meeting.id
+        RETURNING inserted.id::text AS task_id`
+      return rows.length ? response(rows[0], 201) : response(null, 409)
+    }
+
+    if (action.type === 'undo-meeting-task') {
+      const { meetingId, actionId, taskId } = action
+      if (!validRegisterId(meetingId) || !validActionId(actionId) || typeof taskId !== 'string' ||
+          !/^[1-9]\d{0,9}$/.test(taskId) || Number(taskId) > 2147483647) return response(null, 400)
+      const rows = await db.sql`WITH meeting AS MATERIALIZED (
+          SELECT id,details FROM review_project_meetings WHERE id=${meetingId}::uuid AND NOT removed FOR UPDATE
+        ), picked AS (
+          SELECT ord FROM meeting CROSS JOIN LATERAL jsonb_array_elements(meeting.details->'action_items') WITH ORDINALITY AS actions(item,ord)
+          WHERE item->>'id'=${actionId} AND item->>'taskId'=${taskId}
+        ), unlinked AS (
+          UPDATE review_project_meetings AS target
+          SET details=target.details #- ARRAY['action_items',(picked.ord - 1)::text,'taskId'], updated_at=now()
+          FROM meeting,picked WHERE target.id=meeting.id RETURNING target.id
+        )
+        UPDATE review_home_tasks SET deleted_at=now()
+        WHERE id=${Number(taskId)} AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM unlinked) RETURNING id`
+      return rows.length ? response({ ok: true }) : response(null, 409)
+    }
+
+    if (action.type === 'meeting-decision') {
+      const { meetingId, projectId, sentence } = action
+      if (!validRegisterId(meetingId) || !projectNames.has(projectId) || !textWithin(sentence, 300)) return response(null, 400)
+      const details = JSON.stringify({ title: sentence.trim(), status: 'resolved', responder_name: 'Alex Morgan', outcome_confirmed_at: new Date().toISOString() })
+      const rows = await db.sql`INSERT INTO review_project_register (project_id,kind,details)
+        SELECT project_id,'decisions',${details}::jsonb || jsonb_build_object('meeting',jsonb_build_object('id',id,'title',details->>'title','date',details->>'meeting_date'))
+        FROM review_project_meetings WHERE id=${meetingId}::uuid AND project_id=${projectId} AND NOT removed RETURNING *`
+      return rows.length ? response(rows[0], 201) : response(null, 404)
+    }
+
+    if (action.type === 'remove-meeting-decision') {
+      if (!validRegisterId(action.id)) return response(null, 400)
+      const rows = await db.sql`UPDATE review_project_register SET removed=true, updated_at=now()
+        WHERE id=${action.id}::uuid AND kind='decisions' AND details ? 'meeting' RETURNING id`
+      return rows.length ? response({ ok: true }) : response(null, 404)
     }
 
     if (action.type === 'register-add') {
@@ -116,10 +235,19 @@ export default async function review(request, context) {
     }
     if (action.type === 'decision-outcome') {
       if (!validRegisterId(action.id) || (action.choice !== null && !shortText(action.choice))) return response(null, 400)
-      const patch = action.choice === null ? { status: 'open', chosen_option: null, outcome_confirmed_at: null, responder_name: null }
-        : { status: 'resolved', chosen_option: action.choice, outcome_confirmed_at: new Date().toISOString(), responder_name: 'Alex Morgan' }
+      let meeting = null
+      if (action.meetingId != null) {
+        if (!validRegisterId(action.meetingId)) return response(null, 400)
+        const rows = await db.sql`SELECT m.id,m.details->>'title' AS title,m.details->>'meeting_date' AS date
+          FROM review_project_meetings m JOIN review_project_register r ON r.project_id=m.project_id
+          WHERE m.id=${action.meetingId}::uuid AND r.id=${action.id}::uuid AND NOT m.removed`
+        if (!rows.length) return response(null, 404)
+        meeting = rows[0]
+      }
+      const patch = action.choice === null ? { status: 'open', chosen_option: null, outcome_confirmed_at: null, responder_name: null, meeting: null }
+        : { status: 'resolved', chosen_option: action.choice, outcome_confirmed_at: new Date().toISOString(), responder_name: 'Alex Morgan', ...(meeting ? { meeting } : {}) }
       const rows = await db.sql`UPDATE review_project_register SET details=details || ${JSON.stringify(patch)}::jsonb, updated_at=now()
-        WHERE id=${action.id}::uuid AND kind='decisions'
+        WHERE id=${action.id}::uuid AND kind='decisions' AND NOT removed
           AND (${action.choice}::text IS NULL OR details->'options' ? ${action.choice}::text) RETURNING id`
       return rows.length ? response({ ok: true }) : response(null, 404)
     }
@@ -177,7 +305,7 @@ export default async function review(request, context) {
         SET details=details || ${patch}::jsonb,
             completed=COALESCE(${completed}::boolean, completed),
             updated_at=now()
-        WHERE id=${Number(action.id)} RETURNING *`
+        WHERE id=${Number(action.id)} AND deleted_at IS NULL RETURNING *`
       return rows.length ? response(rows[0]) : response(null, 404)
     }
 
