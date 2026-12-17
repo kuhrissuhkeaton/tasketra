@@ -43,7 +43,8 @@ export default withSentry(async (req: Request) => {
   const accessMode = await getVisibility(database);
   const cond = () => projectAccessCondition(database, accessMode, userId);
 
-  const [openTasks, recentlyDone] = await Promise.all([
+  const wantsBriefing = new URL(req.url).searchParams.get("briefing") === "1";
+  const [openTasks, recentlyDone, briefingDecisions] = await Promise.all([
     database.sql`
       SELECT t.id, t.title, t.status, t.owner_name, t.owner_user_id,
              to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
@@ -73,6 +74,32 @@ export default withSentry(async (req: Request) => {
       ORDER BY t.updated_at DESC
       LIMIT ${DONE_LIMIT}
     `,
+    wantsBriefing ? Promise.resolve(database.sql`
+      SELECT d.id, d.title, p.id AS "projectId", p.name AS "projectName",
+             to_char(d.deadline, 'YYYY-MM-DD') AS deadline, d.created_at AS "createdAt"
+      FROM decision_requests d
+      JOIN projects p ON p.id = d.project_id
+      JOIN users viewer ON viewer.id = ${userId}
+      WHERE d.deleted_at IS NULL AND d.status = 'open'
+        AND p.archived = false AND p.closed_at IS NULL AND ${cond()}
+        AND (
+          EXISTS (
+            SELECT 1 FROM stakeholders s
+            WHERE s.project_id = p.id AND s.deleted_at IS NULL
+              AND lower(trim(s.email)) = lower(trim(viewer.email))
+              AND (
+                s.id = d.owner_stakeholder_id OR
+                EXISTS (SELECT 1 FROM decision_request_recipients rr WHERE rr.decision_request_id = d.id AND rr.stakeholder_id = s.id)
+              )
+          )
+          OR (p.owner_id = ${userId} AND EXISTS (
+            SELECT 1 FROM decision_records r
+            WHERE r.decision_request_id = d.id AND r.deleted_at IS NULL AND r.confirmed_at IS NULL
+          ))
+        )
+      ORDER BY d.deadline NULLS LAST, d.created_at, d.id
+      LIMIT 30
+    `).catch(() => null) : Promise.resolve(undefined),
   ]);
 
   return json({
@@ -103,6 +130,7 @@ export default withSentry(async (req: Request) => {
       // spreads it across the week the same way Workload does.
       effort_hours: t.effort_hours === null || t.effort_hours === undefined ? null : Number(t.effort_hours),
     })),
+    ...(wantsBriefing ? { briefingDecisions } : {}),
     recentlyDone: (recentlyDone as any[]).map((t) => ({ id: t.id, updated_at: t.updated_at })),
     truncated: (openTasks as any[]).length >= OPEN_LIMIT,
     // R6 (§2.8): which owner resolution the client applies to this payload.

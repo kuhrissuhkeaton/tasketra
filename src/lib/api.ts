@@ -1211,7 +1211,10 @@ export type PortfolioIssue = {
   createdAt: string;
 };
 
+export type BriefingDecision = { id: string; title: string; projectId: string; projectName: string; deadline: string | null };
+
 export type MyTodayData = {
+  briefingDecisions?: BriefingDecision[] | null;
   tasks: {
     id: string;
     title: string;
@@ -1527,6 +1530,8 @@ export const api = {
   adminGetFounderHub: () =>
     request<FounderHubData>("/admin-founder-hub"),
 
+  importProjectTasks: (id: string, name: string, tasks: { title: string; dueDate: string; description: string }[]) =>
+    request<{ project: { id: string; name: string } }>("/project-import", { method: "POST", body: JSON.stringify({ id, name, tasks }) }),
   listProjects: () => request<{ projects: Project[] }>("/projects"),
   listDeletedProjects: () => request<{ projects: Project[] }>("/projects?deleted=true"),
   createProject: (name: string, description?: string, seedExample?: boolean, setup?: { size?: ProjectSize; approach?: ProjectApproach; template?: string; charterDraft?: Pick<Charter, "purpose" | "success"> }) =>
@@ -2281,7 +2286,7 @@ export const api = {
     request<{ ok: true }>("/notifications", { method: "PATCH", body: JSON.stringify({ whatsNewSeen: version }) }),
 
   /** Read-only: open tasks across every project the user can see (Today screen). */
-  getMyToday: () => request<MyTodayData>("/my-today"),
+  getMyToday: (options?: { briefing: boolean }) => request<MyTodayData>(options?.briefing ? "/my-today?briefing=1" : "/my-today"),
 
   /** Read-only: dated tasks, milestones and waiting decisions in a range (Dashboard calendar). */
   getMyCalendar: (from: string, to: string) =>

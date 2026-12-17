@@ -9,6 +9,7 @@ import SignIn from "./pages/SignIn";
 import Coming from "./pages/Coming";
 import Projects from "./pages/Projects";
 import NewProject from "./pages/NewProject";
+import ProjectImport from "./pages/ProjectImport";
 import ProjectHome from "./pages/ProjectHome";
 import Tasks from "./pages/Tasks";
 import Timeline, { TimelinePicker } from "./pages/Timeline";
@@ -74,6 +75,7 @@ function Pages() {
         <Route index element={<Home />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/new" element={<NewProject />} />
+        <Route path="projects/import" element={<ProjectImport />} />
         <Route path="projects/:id" element={<ProjectHome />} />
         <Route path="projects/:id/tasks" element={<Tasks />} />
         <Route path="projects/:id/tasks/:taskId" element={<Tasks />} />

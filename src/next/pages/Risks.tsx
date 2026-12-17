@@ -33,6 +33,8 @@ export default function Risks() {
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const linkedDecision = show === "decisions" ? params.get("decision") : null;
+  useEffect(() => { setOpenId(linkedDecision); }, [linkedDecision, id]);
   const causeRef = useRef<HTMLInputElement>(null);
   const readOnly = user?.plan === "paused";
   useDocumentTitle(data ? `Risks and decisions · ${data.project.name}` : "Risks and decisions");

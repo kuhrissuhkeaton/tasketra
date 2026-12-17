@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ContextHelp } from "../ContextHelp";
 import { api, type MyTodayData, type TimeOff } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
@@ -109,6 +110,7 @@ export default function MyWork() {
           <h1 className="nx-h1">My work</h1>
           <p className="nx-lede">{fmtDayWithWeekday(todayKey)}</p>
         </div>
+        <ContextHelp questionId="missing-task" />
       </div>
 
       <p className="nx-mw-summary" aria-live="polite">

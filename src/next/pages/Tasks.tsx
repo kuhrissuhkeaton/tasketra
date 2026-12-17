@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ContextHelp } from "../ContextHelp";
 import { api, type ProjectPeoplePayload, type Project, type RoadmapItem, type Task, type TaskTaskLink } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
@@ -118,7 +119,10 @@ export default function Tasks() {
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects`}>Projects</Link> / <Link to={base}>{data.project.name}</Link> / Tasks</p>
           <h1 className="nx-h1">Tasks</h1>
         </div>
-        <Link to={`${base}/timeline`} className="nx-btn nx-btn-outline">See the timeline</Link>
+        <div className="nx-help-actions">
+          <ContextHelp key={selected?.id ?? "tasks"} questionId="missing-task" context={selected && !selected.owner_user_id && !selected.owner_name?.trim() ? "This task has no owner yet." : undefined} />
+          <Link to={`${base}/timeline`} className="nx-btn nx-btn-outline">See the timeline</Link>
+        </div>
       </div>
       <ProjectTabs projectId={id} />
 

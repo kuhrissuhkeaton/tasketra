@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { api, type PortfolioProjectSummary, type Project } from "../../lib/api";
+import { Link, useSearchParams } from "react-router-dom";
+import { api, type PortfolioProjectSummary, type Project, type ProjectStage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { NEXT_BASE } from "../nav";
@@ -15,6 +15,16 @@ export default function Projects() {
   const { user } = useAuth();
   const [projects, setProjects] = useState<PortfolioProjectSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const board = params.get("view") === "board";
+  const selectedHealth = params.get("health") ?? "";
+  const healthFilter = HEALTH_FILTERS.find(([key]) => key === selectedHealth)?.[0] ?? "";
+  const setViewParam = (key: "view" | "health", value: string) => setParams((previous) => {
+    const next = new URLSearchParams(previous);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    return next;
+  }, { replace: true });
 
   function load() {
     setFailed(false);
@@ -31,8 +41,9 @@ export default function Projects() {
   }, []);
 
   const paused = user?.plan === "paused";
-  const open = (projects ?? []).filter((p) => !p.closed_at);
-  const closed = (projects ?? []).filter((p) => p.closed_at);
+  const allOpen = (projects ?? []).filter((project) => !project.closed_at);
+  const open = allOpen.filter((project) => !healthFilter || project.health === healthFilter);
+  const closed = healthFilter ? [] : (projects ?? []).filter((project) => project.closed_at);
 
   return (
     <>
@@ -41,23 +52,81 @@ export default function Projects() {
           <p className="nx-crumb">Projects</p>
           <h1 className="nx-h1">Projects</h1>
         </div>
-        {!paused && projects && projects.length > 0 && (
-          <Link to={`${NEXT_BASE}/projects/new`} className="nx-btn nx-btn-primary">New project</Link>
+        {!paused && projects && (
+          <div className="nx-help-actions">
+            <Link to={`${NEXT_BASE}/projects/import`} className="nx-btn nx-btn-outline">Import CSV</Link>
+            {projects.length > 0 && <Link to={`${NEXT_BASE}/projects/new`} className="nx-btn nx-btn-primary">New project</Link>}
+          </div>
         )}
       </div>
 
       {failed && <LoadError what="your projects" onRetry={load} />}
       {!failed && !projects && <Loading label="Loading your projects" />}
       {projects && projects.length === 0 && <FirstProject paused={paused} />}
-      {open.length > 0 && <ProjectList projects={open} label="Open projects" />}
-      {closed.length > 0 && (
+      {projects && projects.length > 0 && (
         <>
-          <h2 className="nx-section-title">Closed</h2>
-          <ProjectList projects={closed} label="Closed projects" />
+          <section className="nx-card nx-card-pad nx-project-health" aria-label="Portfolio health">
+            <p><strong>{allOpen.length}</strong> active</p>
+            {HEALTH_FILTERS.map(([key, label]) => (
+              <p key={key}><strong>{allOpen.filter((project) => project.health === key).length}</strong> {label.toLowerCase()}</p>
+            ))}
+          </section>
+          <div className="nx-project-controls">
+            <div className="nx-seg" role="group" aria-label="Projects view">
+              <button type="button" className="nx-seg-btn" aria-pressed={!board} onClick={() => setViewParam("view", "")}>List</button>
+              <button type="button" className="nx-seg-btn" aria-pressed={board} onClick={() => setViewParam("view", "board")}>Board</button>
+            </div>
+            <div className="nx-daily-project">
+              <label htmlFor="nx-project-health">Health</label>
+              <select id="nx-project-health" className="nx-input" value={healthFilter}
+                onChange={(event) => setViewParam("health", event.target.value)}>
+                <option value="">All health statuses</option>
+                {HEALTH_FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </div>
+          </div>
+          {open.length + closed.length === 0 ? (
+            <p className="nx-card nx-card-pad" role="status">No projects match this health filter.</p>
+          ) : board ? <ProjectBoard open={open} closed={closed} /> : (
+            <>
+              {open.length > 0 && <ProjectList projects={open} label="Open projects" />}
+              {closed.length > 0 && (
+                <>
+                  <h2 className="nx-section-title">Closed</h2>
+                  <ProjectList projects={closed} label="Closed projects" />
+                </>
+              )}
+            </>
+          )}
         </>
       )}
       {!failed && <RecentlyDeleted key={deletedKey} paused={paused} onRestored={load} />}
     </>
+  );
+}
+
+const HEALTH_FILTERS = [["on_track", "On track"], ["at_risk", "At risk"], ["off_track", "Off track"]] as const;
+const BOARD_STAGES: readonly ProjectStage[] = ["initiate", "plan", "execute", "close"];
+
+function ProjectBoard({ open, closed }: { open: PortfolioProjectSummary[]; closed: PortfolioProjectSummary[] }) {
+  return (
+    <div className="nx-project-board" aria-label="Project board">
+      {BOARD_STAGES.map((stage) => {
+        const items = open.filter((project) => project.stage === stage);
+        return (
+          <section className="nx-project-lane" key={stage} aria-labelledby={`nx-project-lane-${stage}`}>
+            <h2 id={`nx-project-lane-${stage}`}>{STAGE_LABEL[stage]} <span className="nx-count">{items.length}</span></h2>
+            {items.length > 0 ? <ProjectList projects={items} label={`${STAGE_LABEL[stage]} projects`} /> : <p className="nx-muted">No projects</p>}
+          </section>
+        );
+      })}
+      {closed.length > 0 && (
+        <section className="nx-project-lane" aria-labelledby="nx-project-lane-closed">
+          <h2 id="nx-project-lane-closed">Closed <span className="nx-count">{closed.length}</span></h2>
+          <ProjectList projects={closed} label="Closed projects" />
+        </section>
+      )}
+    </div>
   );
 }
 

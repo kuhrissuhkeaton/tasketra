@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
-import { HELP_QUESTIONS, HELP_STEPS } from "../help";
+import { HELP_QUESTIONS, HELP_STEPS, HELP_TOPICS, readHelpProgress, saveHelpProgress, searchHelp, type HelpTopic } from "../help";
 import { GUIDES, RECENTLY_ADDED } from "../guides";
 import { NEXT_BASE } from "../nav";
 import { ShortcutList } from "../ShortcutsDialog";
@@ -12,38 +13,35 @@ import { useToast } from "../Toast";
 export default function Help() {
   useDocumentTitle("Help");
   const { hash } = useLocation();
+  const { user } = useAuth();
   useEffect(() => {
     if (hash) {
       const target = hash === "#nx-help-moved" ? "nx-help-path" : hash.slice(1);
-      document.getElementById(target)?.scrollIntoView({ block: "start" });
+      const section = document.getElementById(target);
+      if (section instanceof HTMLDetailsElement) {
+        section.open = true;
+        section.querySelector("summary")?.focus({ preventScroll: true });
+      }
+      section?.scrollIntoView?.({ block: "start" });
     }
   }, [hash]);
   return (
     <>
       <div className="nx-page-head">
         <div>
-          <p className="nx-crumb">Help</p>
-          <h1 className="nx-h1">Help</h1>
-          <p className="nx-lede">A short path to follow, quick answers, guides, what's new, and a way to reach us.</p>
+          <h1 className="nx-h1">Help Center</h1>
         </div>
       </div>
+      <HelpSearch />
+      <nav className="nx-help-nav" aria-label="Help Center sections">
+        <Link to="#nx-help-path">Setup</Link>
+        <Link to="#nx-help-faq">Common questions</Link>
+        <Link to="#nx-help-guides">Guides</Link>
+        <Link to="#nx-help-new">What's new</Link>
+        <Link to="#nx-help-keys">Keyboard shortcuts</Link>
+      </nav>
       <div className="nx-help">
-        <section className="nx-card nx-card-pad" aria-labelledby="nx-help-path">
-          <h2 className="nx-settings-title" id="nx-help-path">Find your way around</h2>
-          <p className="nx-muted">Start at step 1 and follow the path, or jump to any step.</p>
-          <ol className="nx-help-steps">
-            {HELP_STEPS.map((s, i) => (
-              <li key={s.title} className="nx-help-step">
-                <span className="nx-help-num" aria-hidden="true">{i + 1}</span>
-                <div className="nx-help-step-text">
-                  <b>{s.title}</b>
-                  <span className="nx-muted">{s.blurb}</span>
-                </div>
-                <Link className="nx-btn nx-btn-outline nx-help-step-action" to={s.to} aria-label={`${s.action} (step ${i + 1})`}>{s.action}</Link>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <SetupChecklist key={user?.id ?? ""} userId={user?.id ?? ""} />
 
         <section className="nx-card nx-card-pad" aria-labelledby="nx-help-keys">
           <h2 className="nx-settings-title" id="nx-help-keys">Keyboard shortcuts</h2>
@@ -55,9 +53,10 @@ export default function Help() {
           <h2 className="nx-settings-title" id="nx-help-faq">Common questions</h2>
           <div className="nx-faq">
             {HELP_QUESTIONS.map((x) => (
-              <details key={x.q} className="nx-faq-item">
+              <details key={x.id} id={`nx-help-question-${x.id}`} className="nx-faq-item">
                 <summary>{x.q}</summary>
                 <p>{x.a}</p>
+                {"steps" in x && <ol>{x.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
               </details>
             ))}
           </div>
@@ -92,6 +91,88 @@ export default function Help() {
         </section>
       </div>
     </>
+  );
+}
+
+function HelpSearch() {
+  const [query, setQuery] = useState("");
+  const [topic, setTopic] = useState<HelpTopic | "">("");
+  const active = Boolean(query.trim() || topic);
+  const results = active ? searchHelp(query, topic) : [];
+
+  return (
+    <section className="nx-card nx-card-pad nx-help-search" aria-label="Help search">
+      <div className="nx-help-search-fields">
+        <div className="nx-field">
+          <label className="nx-field-label" htmlFor="nx-help-query">Search Help</label>
+          <input type="search" id="nx-help-query" className="nx-input" value={query}
+            onChange={(event) => setQuery(event.target.value)} placeholder="Try assigning tasks or inviting a teammate" />
+        </div>
+        <div className="nx-field">
+          <label className="nx-field-label" htmlFor="nx-help-topic">Topic</label>
+          <select id="nx-help-topic" className="nx-input" value={topic}
+            onChange={(event) => setTopic(event.target.value as HelpTopic | "")}>
+            <option value="">All topics</option>
+            {HELP_TOPICS.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </div>
+      </div>
+      {active && (
+        <>
+          <p className="nx-muted" role="status">
+            {results.length ? `${results.length} ${results.length === 1 ? "result" : "results"}` : "No matches. Try a shorter search or choose All topics."}
+          </p>
+          {results.length > 0 && (
+            <ul className="nx-guide-cards" aria-label="Help search results">
+              {results.map((result) => (
+                <li key={result.href}>
+                  <Link to={result.href}><b>{result.title}</b></Link>
+                  <span className="nx-fine">{result.kind} · {result.topic}</span>
+                  <span className="nx-muted">{result.detail}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function SetupChecklist({ userId }: { userId: string }) {
+  const [done, setDone] = useState(() => readHelpProgress(userId));
+  const next = HELP_STEPS.find((step) => !done.includes(step.id));
+
+  function update(id: string, checked: boolean) {
+    const completed = checked ? [...done, id] : done.filter((step) => step !== id);
+    setDone(completed);
+    saveHelpProgress(userId, completed);
+  }
+
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-help-path">
+      <h2 className="nx-settings-title" id="nx-help-path">Find your way around</h2>
+      <div className="nx-help-progress">
+        <p id="nx-help-progress-label">{done.length} of {HELP_STEPS.length} steps complete</p>
+        <progress aria-labelledby="nx-help-progress-label" value={done.length} max={HELP_STEPS.length} />
+        <p className="nx-muted" aria-live="polite">{next ? `Next up: ${next.title}` : "You finished the setup checklist."}</p>
+      </div>
+      <ol className="nx-help-steps">
+        {HELP_STEPS.map((step, index) => (
+          <li key={step.id} id={`nx-help-step-${step.id}`} className="nx-help-step">
+            <span className="nx-help-num" aria-hidden="true">{index + 1}</span>
+            <div className="nx-help-step-text">
+              <label className="nx-help-check">
+                <input type="checkbox" checked={done.includes(step.id)} onChange={(event) => update(step.id, event.target.checked)} />
+                <b>{step.title}</b>
+              </label>
+              <span className="nx-muted">{step.blurb}</span>
+            </div>
+            <Link className="nx-btn nx-btn-outline nx-help-step-action" to={step.to} aria-label={`${step.action} (step ${index + 1})`}>{step.action}</Link>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

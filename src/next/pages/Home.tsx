@@ -1,21 +1,22 @@
 import { useEffect, useState } from "react";
 import "./Home.css";
 import { Link } from "react-router-dom";
-import { api, type BillingStatus } from "../../lib/api";
+import { api, type BillingStatus, type BriefingDecision } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useBilling } from "../useBilling";
 import { greeting, trialDayOf, trialDaysLeft, trialDetail, trialHeadline, trialPercentUsed } from "../trial";
-import { fmtDayWithWeekday, todayKeyInZone } from "../../lib/format";
+import { fmtDay, fmtDayWithWeekday, todayKeyInZone } from "../../lib/format";
 import { Icon } from "../icons";
 import { FirstProject } from "./FirstProject";
-import { taskHref } from "../project";
+import { isMyTask } from "../mywork";
+import { projectHref, taskHref } from "../project";
 import { comingUpCount, dueState, firstName, todayList, type MyTask } from "../today";
 
 /** Home (mockup R12): greeting, the trial notice and card while trialing, and today's work. */
 export default function Home() {
   const { user } = useAuth();
   const billing = useBilling(user);
-  const [agenda, setAgenda] = useState<{ tasks: MyTask[]; showFirstProject: boolean } | null>(null);
+  const [agenda, setAgenda] = useState<{ tasks: MyTask[]; decisions: BriefingDecision[] | null; truncated: boolean; showFirstProject: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
 
   const canCreateProject = !!user && user.plan !== "paused" && user.plan !== "free";
@@ -23,11 +24,11 @@ export default function Home() {
   function load() {
     setFailed(false);
     setAgenda(null);
-    api.getMyToday().then(async ({ tasks }) => {
-      // Assigned work already proves the user has a project.
-      const showFirstProject = canCreateProject && tasks.length === 0
+    api.getMyToday({ briefing: true }).then(async ({ tasks, briefingDecisions, owner_resolution, truncated }) => {
+      const showFirstProject = canCreateProject && tasks.length === 0 && !briefingDecisions?.length
         && await api.listProjects().then(({ projects }) => projects.length === 0).catch(() => false);
-      setAgenda({ tasks, showFirstProject });
+      const mine = user ? tasks.filter((task) => isMyTask(task, user, owner_resolution ?? "legacy")) : [];
+      setAgenda({ tasks: mine, decisions: briefingDecisions ?? null, truncated, showFirstProject });
     }).catch(() => setFailed(true));
   }
   useEffect(load, []);
@@ -38,7 +39,8 @@ export default function Home() {
   return (
     <div className="nx-agenda">
       {user && trial && <TrialBanner key={`${user.id}:${trial.trialEnd}`} billing={trial} userId={user.id} />}
-      <Agenda name={name} tasks={agenda?.tasks ?? null} showFirstProject={canCreateProject && agenda?.showFirstProject === true} failed={failed} onRetry={load} />
+      <Agenda name={name} timezone={user?.timezone} tasks={agenda?.tasks ?? null} decisions={agenda?.decisions ?? null}
+        truncated={agenda?.truncated ?? false} showFirstProject={canCreateProject && agenda?.showFirstProject === true} failed={failed} onRetry={load} />
       {trial && <TrialCard billing={trial} />}
     </div>
   );
@@ -47,16 +49,29 @@ export default function Home() {
 type AgendaProps = {
   name: string | null | undefined;
   tasks: MyTask[] | null;
+  decisions: BriefingDecision[] | null;
+  timezone?: string | null;
+  truncated: boolean;
   showFirstProject: boolean;
   failed: boolean;
   onRetry: () => void;
 };
 
-function Agenda({ name, tasks, showFirstProject, failed, onRetry }: AgendaProps) {
-  const day = todayKeyInZone();
+function Agenda({ name, timezone, tasks, decisions, truncated, showFirstProject, failed, onRetry }: AgendaProps) {
+  const [scope, setScope] = useState("");
+  const day = todayKeyInZone(timezone);
   const date = fmtDayWithWeekday(day);
-  const [first, ...remaining] = todayList(tasks ?? [], day);
-  const upcoming = (tasks ?? [])
+  const projects = new Map<string, string>();
+  for (const task of tasks ?? []) projects.set(task.project_id, task.project_name);
+  for (const decision of decisions ?? []) projects.set(decision.projectId, decision.projectName);
+  const projectOptions = [...projects].sort((a, b) => a[1].localeCompare(b[1]));
+  const activeScope = projects.has(scope) ? scope : "";
+  const visible = (tasks ?? []).filter((task) => !activeScope || task.project_id === activeScope);
+  const attention = todayList(visible, day);
+  const [topDecision, ...moreDecisions] = (decisions ?? []).filter((decision) => !activeScope || decision.projectId === activeScope);
+  const first = topDecision ? undefined : attention[0];
+  const remaining = topDecision ? attention : attention.slice(1);
+  const upcoming = visible
     .filter((task) => comingUpCount([task], day) > 0)
     .sort((a, b) => a.due_date!.localeCompare(b.due_date!) || a.title.localeCompare(b.title));
 
@@ -74,7 +89,36 @@ function Agenda({ name, tasks, showFirstProject, failed, onRetry }: AgendaProps)
         <FirstProject />
       ) : (
         <>
-          {first ? (
+          <section className="nx-card nx-card-pad nx-briefing-summary" aria-labelledby="nx-briefing-title">
+            <div>
+              <h2 id="nx-briefing-title">Daily briefing</h2>
+              <p className="nx-row-sub">
+                {attention.filter((task) => task.due_date! < day).length} overdue · {attention.filter((task) => task.due_date === day).length} due today
+                {decisions !== null && ` · ${topDecision ? moreDecisions.length + 1 : 0} decisions to review`}
+              </p>
+            </div>
+            {projectOptions.length > 1 && (
+              <div className="nx-daily-project">
+                <label htmlFor="nx-briefing-project">Project</label>
+                <select id="nx-briefing-project" className="nx-input" value={activeScope} onChange={(event) => setScope(event.target.value)}>
+                  <option value="">All my projects</option>
+                  {projectOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+                </select>
+              </div>
+            )}
+          </section>
+          {truncated && <p className="nx-muted">This briefing covers the first 400 open tasks in your projects.</p>}
+          {decisions === null && <p className="nx-muted">Decision updates are temporarily unavailable.</p>}
+          {topDecision ? (
+            <section className="nx-card nx-agenda-focus" aria-label="Priority decision">
+              <div>
+                <span className="nx-pill nx-pill-neutral">Review a decision</span>
+                <h2>{topDecision.title}</h2>
+                <p className="nx-row-sub">{decisionDetail(topDecision)}</p>
+              </div>
+              <Link className="nx-btn nx-btn-lime" to={decisionHref(topDecision)}>Review decision</Link>
+            </section>
+          ) : first ? (
             <section className="nx-card nx-agenda-focus" aria-label="Priority task">
               <div>
                 <span className={dueState(first.due_date, day)?.kind === "late" ? "nx-pill nx-pill-late" : "nx-pill nx-pill-today"}>
@@ -88,7 +132,20 @@ function Agenda({ name, tasks, showFirstProject, failed, onRetry }: AgendaProps)
           ) : (
             <div className="nx-card nx-agenda-focus">Nothing is overdue or due today.</div>
           )}
-          <AgendaList heading="Also due or overdue" items={remaining} day={day} />
+          {moreDecisions.length > 0 && (
+            <section>
+              <h2>Other decisions to review</h2>
+              <ul className="nx-card">{moreDecisions.map((decision) => (
+                <li key={decision.id} className="nx-row">
+                  <div className="nx-row-main">
+                    <Link className="nx-row-title" to={decisionHref(decision)}>{decision.title}</Link>
+                    <p className="nx-row-sub">{decisionDetail(decision)}</p>
+                  </div>
+                </li>
+              ))}</ul>
+            </section>
+          )}
+          <AgendaList heading={topDecision ? "Due or overdue" : "Also due or overdue"} items={remaining} day={day} />
           <AgendaList heading="Coming up" items={upcoming} day={day} />
           {!upcoming.length && <p className="nx-crumb">No tasks due in the next 7 days.</p>}
         </>
@@ -96,6 +153,9 @@ function Agenda({ name, tasks, showFirstProject, failed, onRetry }: AgendaProps)
     </>
   );
 }
+
+const decisionHref = (decision: BriefingDecision) => `${projectHref(decision.projectId, "decisions")}&decision=${encodeURIComponent(decision.id)}`;
+const decisionDetail = (decision: BriefingDecision) => `${decision.projectName} · ${decision.deadline ? `Needed ${fmtDay(decision.deadline, { year: false })}` : "No deadline"}`;
 
 function AgendaList({ heading, items, day }: { heading: string; items: MyTask[]; day: string }) {
   if (!items.length) return null;

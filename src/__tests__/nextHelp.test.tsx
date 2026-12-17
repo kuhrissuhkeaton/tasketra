@@ -19,7 +19,7 @@ vi.mock("../lib/api", () => ({
 }));
 
 import Help from "../next/pages/Help";
-import { HELP_STEPS } from "../next/help";
+import { HELP_STEPS, readHelpProgress, saveHelpProgress, searchHelp } from "../next/help";
 import { Shell } from "../next/Shell";
 import { ToastProvider } from "../next/Toast";
 import { GO_WINDOW_MS, isTyping, readShortcut } from "../next/shortcuts";
@@ -119,6 +119,34 @@ describe("Help page", () => {
     expect(container.querySelector('a[href^="/app/"]')).toBeNull();
     expect(container.querySelector('a[href="/help/guides/risks"]')?.textContent).toBe("How risks work");
     expect(container.querySelector("#nx-help-new")!.textContent).toContain("Recently added");
+  });
+
+  it("finds task answers, guides and no-match states without a network search", async () => {
+    expect(searchHelp("How do I assign a task?", "Tasks and timelines")[0]?.href).toBe("/help#nx-help-question-missing-task");
+    expect(searchHelp("risk", "").some((result) => result.href === "/help/guides/risks")).toBe(true);
+    expect(searchHelp("nonexistent-help-topic", "")).toEqual([]);
+    await render();
+    const input = container.querySelector<HTMLInputElement>("#nx-help-query")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "snooze");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const result = container.querySelector<HTMLAnchorElement>('[aria-label="Help search results"] a')!;
+    expect(result.getAttribute("href")).toBe("/help#nx-help-question-inbox");
+    await click(result);
+    expect(container.querySelector<HTMLDetailsElement>("#nx-help-question-inbox")?.open).toBe(true);
+  });
+
+  it("stores explicit setup progress per account", async () => {
+    localStorage.clear();
+    await render();
+    const first = container.querySelector<HTMLInputElement>("#nx-help-step-project input")!;
+    await click(first);
+    expect(container.querySelector("progress")?.value).toBe(1);
+    expect(readHelpProgress("u1")).toEqual(["project"]);
+    expect(readHelpProgress("another-user")).toEqual([]);
+    saveHelpProgress("another-user", ["timeline"]);
+    expect(readHelpProgress("u1")).toEqual(["project"]);
   });
 
   it("sends a message and says thanks", async () => {

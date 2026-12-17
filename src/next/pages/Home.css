@@ -81,3 +81,6 @@
   margin: 8px 0 0;
   padding-inline-start: 24px;
 }
+
+.nx-briefing-summary { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; justify-content: space-between; }
+.nx-briefing-summary h2 { margin: 0 0 4px; }

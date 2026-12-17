@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ContextHelp } from "../ContextHelp";
 import { api, type MyTodayData, type NotificationItem } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
@@ -106,7 +107,10 @@ export default function Inbox() {
           <h1 className="nx-h1">Inbox</h1>
           <p className="nx-lede">Only things that need you or tell you what changed. Everything else lives in the project.</p>
         </div>
-        {unread > 0 && <button type="button" className="nx-btn nx-btn-outline" onClick={markAllRead}>Mark all as read</button>}
+        <div className="nx-help-actions">
+          <ContextHelp questionId="inbox" />
+          {unread > 0 && <button type="button" className="nx-btn nx-btn-outline" onClick={markAllRead}>Mark all as read</button>}
+        </div>
       </div>
 
       <div className="nx-inbox-controls">

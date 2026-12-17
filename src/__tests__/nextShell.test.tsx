@@ -160,9 +160,9 @@ describe("Phone tab bar", () => {
 describe("Home", () => {
   it("greets by first name and lists late and today's tasks with words, not colour alone", async () => {
     getMyToday.mockResolvedValue({ tasks: [
-      { id: "a", title: "Send site access list", status: "not_started", due_date: inDays(-2), project_id: "p1", project_name: "Pilot rollout" },
-      { id: "b", title: "Confirm training room booking", status: "in_progress", due_date: inDays(0), project_id: "p1", project_name: "Pilot rollout" },
-      { id: "c", title: "Later thing", status: "not_started", due_date: inDays(5), project_id: "p1", project_name: "Pilot rollout" },
+      { id: "a", title: "Send site access list", owner_name: "Jordan Lee", status: "not_started", due_date: inDays(-2), project_id: "p1", project_name: "Pilot rollout" },
+      { id: "b", title: "Confirm training room booking", owner_name: "Jordan Lee", status: "in_progress", due_date: inDays(0), project_id: "p1", project_name: "Pilot rollout" },
+      { id: "c", title: "Later thing", owner_name: "Jordan Lee", status: "not_started", due_date: inDays(5), project_id: "p1", project_name: "Pilot rollout" },
     ], recentlyDone: [], truncated: false });
     await render(<Home />);
     expect(container.querySelector("h1")?.textContent).toMatch(/^Good (morning|afternoon|evening), Jordan$/);
@@ -177,9 +177,26 @@ describe("Home", () => {
     expect(listProjects).not.toHaveBeenCalled();
   });
 
+  it("prioritizes a decision, keeps the viewer's due tasks, and excludes teammates' tasks", async () => {
+    getMyToday.mockResolvedValue({
+      owner_resolution: "member_first",
+      briefingDecisions: [{ id: "d1", title: "Approve the pilot date", projectId: "p1", projectName: "Pilot rollout", deadline: inDays(0) }],
+      tasks: [
+        { id: "mine", title: "My follow-up", status: "not_started", due_date: inDays(0), owner_user_id: "u1", project_id: "p1", project_name: "Pilot rollout" },
+        { id: "theirs", title: "Teammate follow-up", status: "not_started", due_date: inDays(0), owner_user_id: "u2", project_id: "p1", project_name: "Pilot rollout" },
+      ],
+    });
+    await render(<Home />);
+    const priority = container.querySelector('[aria-label="Priority decision"]');
+    expect(priority?.textContent).toContain("Approve the pilot date");
+    expect(priority?.querySelector("a")?.getAttribute("href")).toBe("/projects/p1/risks?show=decisions&decision=d1");
+    expect(container.textContent).toContain("My follow-up");
+    expect(container.textContent).not.toContain("Teammate follow-up");
+  });
+
   it("says when you are all caught up", async () => {
     getMyToday.mockResolvedValue({ tasks: [
-      { id: "c", title: "Later thing", status: "not_started", due_date: inDays(2), project_id: "p1", project_name: "P" },
+      { id: "c", title: "Later thing", owner_name: "Jordan Lee", status: "not_started", due_date: inDays(2), project_id: "p1", project_name: "P" },
     ], recentlyDone: [], truncated: false });
     await render(<Home />);
     expect(container.textContent).toContain("Nothing is overdue or due today.");
