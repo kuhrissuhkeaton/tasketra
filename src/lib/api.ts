@@ -409,6 +409,11 @@ export type Meeting = {
   updated_at: string;
 };
 
+export type MeetingAgenda = {
+  projects: { id: string; name: string }[];
+  meetings: (Pick<Meeting, "id" | "title" | "meeting_type" | "meeting_date" | "action_items"> & { project_id: string })[];
+};
+
 export type MeetingActionItem = {
   id: string;
   text: string;
@@ -1815,6 +1820,7 @@ export const api = {
     request<BillingStatus>("/billing-status"),
   createPortalSession: () => request<{ url: string }>("/create-portal-session", { method: "POST" }),
 
+  listMeetingAgenda: (from: string) => request<MeetingAgenda>(`/meetings?agenda=1&from=${encodeURIComponent(from)}`),
   listMeetings: (projectId: string) => request<{ meetings: Meeting[] }>(`/meetings?projectId=${projectId}`),
   createMeeting: (
     projectId: string, title: string, meetingType: Meeting["meeting_type"],

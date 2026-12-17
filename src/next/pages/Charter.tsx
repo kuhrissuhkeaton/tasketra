@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type CharterApproval, type Project, type ProjectDocument } from "../../lib/api";
+import { sanitizeCharter } from "../../../netlify/lib/charter";
+import { charterApprovalContext, charterApprovalTitle } from "../../../netlify/lib/charterApproval";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { cleanCharter, isCharterComplete, type Charter as CharterData, type CharterField } from "../../lib/charter";
@@ -71,9 +73,9 @@ export default function Charter() {
     try {
       const { approval: a } = await api.requestCharterApproval(id);
       setApproval(a);
-      toast.show({ title: "Sent to your sponsor", detail: "They answer from a link. Their answer shows here and on the Overview." });
+      toast.show({ title: "Sponsor review link ready", detail: "Copy the link and share it with your sponsor." });
     } catch (err) {
-      toast.show({ title: "The charter was not sent", detail: kindMessage(err, "Try again in a moment.") });
+      toast.show({ title: "The sponsor review link could not be created", detail: kindMessage(err, "Try again in a moment.") });
     }
   }
 
@@ -153,7 +155,8 @@ export default function Charter() {
           </article>
 
           <aside className="nx-charter-side nx-no-print">
-            <ApprovalCard approval={approval} canEdit={canEdit} purposeWritten={!!charter.purpose?.trim()} onSend={sendForApproval} />
+            <ApprovalCard approval={approval} canEdit={canEdit} charter={charter} projectName={project.name}
+              editing={editing !== null} onSend={sendForApproval} />
             <ReadyCard charter={charter} />
             <OriginalCard original={original} canEdit={canEdit} onUpload={attachOriginal} />
             <section className="nx-card nx-card-pad" aria-labelledby="nx-charter-more">
@@ -209,19 +212,38 @@ function Section({ field, label, help, rows, value, canEdit, open, otherOpen, on
   );
 }
 
-function ApprovalCard({ approval, canEdit, purposeWritten, onSend }: { approval: CharterApproval | null; canEdit: boolean; purposeWritten: boolean; onSend: () => Promise<void> }) {
+function ApprovalCard({ approval, canEdit, charter, projectName, editing, onSend }: {
+  approval: CharterApproval | null;
+  canEdit: boolean;
+  charter: CharterData;
+  projectName: string;
+  editing: boolean;
+  onSend: () => Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const v = approvalView(approval);
+  const saved = sanitizeCharter(charter) ?? {};
   return (
     <section className="nx-card nx-card-pad" aria-labelledby="nx-charter-approval">
       <h2 className="nx-eyebrow" id="nx-charter-approval">Sponsor approval</h2>
       <p><span className={`nx-pill nx-pill-${v.tone}`}>{v.label}</span></p>
       <p className="nx-muted nx-people-note">{v.detail}</p>
-      {canEdit && v.canSend && (purposeWritten ? (
-        <button type="button" className="nx-btn nx-btn-primary" disabled={busy} onClick={async () => { setBusy(true); await onSend(); setBusy(false); }}>
-          {busy ? "Sending..." : v.sendLabel}
-        </button>
+      {canEdit && v.canSend && (saved.purpose ? (
+        <>
+          <details className="nx-charter-review">
+            <summary>Preview sponsor review</summary>
+            <div className="nx-preview-text">
+              <h3 className="nx-charter-label">{charterApprovalTitle(projectName)}</h3>
+              <p className="nx-charter-text">{charterApprovalContext(saved)}</p>
+            </div>
+          </details>
+          {editing && <p className="nx-hint">Save or cancel your edit before creating the link.</p>}
+          <button type="button" className="nx-btn nx-btn-primary" disabled={busy || editing}
+            onClick={async () => { setBusy(true); await onSend(); setBusy(false); }}>
+            {busy ? "Creating link..." : v.sendLabel}
+          </button>
+        </>
       ) : (
         <p className="nx-muted nx-people-note">Write the purpose first, then you can send it.</p>
       ))}

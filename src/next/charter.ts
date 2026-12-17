@@ -45,7 +45,7 @@ export type ApprovalView = { label: string; detail: string; tone: "ok" | "soon" 
 /** The sponsor approval in words, so the color is never the only signal. */
 export function approvalView(a: CharterApproval | null): ApprovalView {
   if (!a) {
-    return { label: "Not sent for approval", detail: "When the charter reads final, send it to your sponsor. They answer from a link, with no account needed.", tone: "neutral", canSend: true, sendLabel: "Send to sponsor for approval" };
+    return { label: "Not sent for approval", detail: "Create a review link and share it with your sponsor. They can respond without a Tasketra account.", tone: "neutral", canSend: true, sendLabel: "Send to sponsor for approval" };
   }
   const who = a.responderName || "Your sponsor";
   const changed = a.outdated ? " The charter has changed since then." : "";

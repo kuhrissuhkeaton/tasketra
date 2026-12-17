@@ -119,6 +119,22 @@ describe("Charter page", () => {
     expect(text()).toContain("Sponsor: Done");
   });
 
+  it("previews only the saved sections included in the sponsor link", async () => {
+    mocks.getProject.mockResolvedValue({ project: project({
+      charter: { ...WRITTEN, success: "A successful launch", risks: "Internal risk note" },
+    }) });
+    await render();
+    const preview = container.querySelector<HTMLDetailsElement>(".nx-charter-review")!;
+    await act(async () => { preview.querySelector("summary")!.click(); });
+    expect(preview.open).toBe(true);
+    expect(preview.textContent).toContain("Success measures");
+    expect(preview.textContent).toContain("A successful launch");
+    expect(preview.textContent).not.toContain("Internal risk note");
+    expect(mocks.requestCharterApproval).not.toHaveBeenCalled();
+    await click(button("Edit purpose"));
+    expect(button("Send to sponsor for approval")?.disabled).toBe(true);
+  });
+
   it("sends the charter for approval, then shows it waiting with a link to copy", async () => {
     await render();
     await click(button("Send to sponsor for approval"));

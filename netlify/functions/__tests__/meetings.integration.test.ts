@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
 import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
+import { db } from "../../lib/db.ts";
 import meetingsHandler from "../meetings.mts";
 
 // v199: meeting_date, attendees and notes are set-or-clear by key
@@ -44,6 +45,42 @@ describe("meetings (v199 set-or-clear)", () => {
     expect(cleared.meeting.meeting_date).toBeNull();
     expect(cleared.meeting.attendees).toBeNull();
     expect(cleared.meeting.notes).toBeNull();
+  });
+
+  it("aggregates visible open projects, upcoming meetings, and open actions from older meetings", async () => {
+    const owner = await createTestUser("agenda@example.com");
+    const other = await createTestUser("outside-agenda@example.com");
+    const alpha = await createTestProject(owner.id, "Alpha");
+    const bravo = await createTestProject(owner.id, "Bravo");
+    const closed = await createTestProject(owner.id, "Closed");
+    const privateProject = await createTestProject(other.id, "Other project");
+    const add = async (projectId: string, title: string, date: string | null, done = true, deleted = false) => {
+      await db().sql`
+        INSERT INTO meetings (project_id, title, meeting_date, notes, action_items, deleted_at)
+        VALUES (${projectId}, ${title}, ${date}, 'Private meeting notes',
+          ${JSON.stringify([{ id: title, text: "A follow-up", done }])}, ${deleted ? "2026-12-16" : null})
+      `;
+    };
+    await add(alpha.id, "Upcoming", "2026-12-18");
+    await add(bravo.id, "Older with open action", "2026-12-10", false);
+    await add(bravo.id, "Undated with an open action", null, false);
+    await add(alpha.id, "Older with done action", "2026-12-09");
+    await add(bravo.id, "Deleted", "2026-12-19", false, true);
+    await add(privateProject.id, "Outside access", "2026-12-22", false);
+    await add(closed.id, "Closed project meeting", "2026-12-21");
+    await db().sql`UPDATE projects SET closed_at = now() WHERE id = ${closed.id}`;
+    const agendaUrl = "https://tasketra.com/api/meetings?agenda=1&from=2026-12-17";
+    const response = await meetingsHandler(asUser(owner, { method: "GET", url: agendaUrl }));
+    expect(response.status).toBe(200);
+    const result = await jsonBody<{
+      projects: { id: string; name: string }[];
+      meetings: { title: string; notes?: string }[];
+    }>(response);
+    expect(result.projects.map(({ name }) => name)).toEqual(["Alpha", "Bravo"]);
+    expect(result.meetings.map(({ title }) => title)).toEqual(["Upcoming", "Older with open action", "Undated with an open action"]);
+    expect(result.meetings.every((m) => !("notes" in m))).toBe(true);
+    expect((await meetingsHandler(new Request(agendaUrl))).status).toBe(401);
+    expect((await meetingsHandler(asUser(owner, { method: "GET", url: agendaUrl.replace("12-17", "02-30") }))).status).toBe(400);
   });
 
   it("restores a deleted meeting", async () => {

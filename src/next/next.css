@@ -1130,6 +1130,8 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-charter-section { border-top: 1px solid var(--nx-line); padding: 16px 0; }
 .nx-charter-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .nx-charter-label { display: block; font-size: 16px; font-weight: 700; margin: 0; }
+.nx-charter-review { margin-block: 12px; }
+.nx-charter-review summary { min-height: 44px; padding-block: 10px; font-weight: 600; color: var(--nx-olive); cursor: pointer; }
 .nx-charter-text { margin: 6px 0 0; white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
 .nx-charter-editing { background: var(--nx-lime-wash); border-radius: 12px; padding: 14px; margin: 8px 0; border: 1px solid var(--nx-line); }
 .nx-charter-editing textarea { width: 100%; resize: vertical; font: inherit; margin-bottom: 10px; }
@@ -1653,3 +1655,12 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-template-filters .nx-field .nx-input { width: 100%; }
 .nx-template-results { margin: 0 0 14px; }
 .nx-choices { min-width: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+
+/* Workspace meeting agenda */
+.nx-agenda-filters { align-items: flex-end; gap: 10px; margin-bottom: 16px; }
+.nx-agenda-filters .nx-field { flex: 1 1 180px; min-width: 0; margin: 0; }
+.nx-agenda-filters .nx-input { width: 100%; }
+.nx-agenda-sections { display: grid; gap: 16px; }
+.nx-agenda-row { flex-wrap: wrap; }
+.nx-agenda-row time { min-width: 90px; font-size: 13px; color: var(--nx-muted); }
+.nx-agenda-row :is(.nx-row-title, .nx-row-sub) { white-space: normal; overflow-wrap: anywhere; }

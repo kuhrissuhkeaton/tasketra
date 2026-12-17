@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
-import { hasProjectAccess } from "../lib/ownership.ts";
+import { getVisibility, hasProjectAccess, projectAccessCondition } from "../lib/ownership.ts";
 import { refuseUnlessRole } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
@@ -29,6 +29,37 @@ export default withSentry(async (req: Request) => {
   const url = new URL(req.url);
 
   if (req.method === "GET") {
+    if (url.searchParams.get("agenda") === "1") {
+      const from = url.searchParams.get("from") ?? "";
+      const day = new Date(from);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || from.startsWith("0000") ||
+          !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== from) {
+        return json({ error: "A valid agenda start date is required." }, { status: 400 });
+      }
+      const visibility = await getVisibility(database);
+      const rows = await database.sql`
+        SELECT p.id AS project_id, p.name AS project_name, m.id, m.title, m.meeting_type, m.meeting_date,
+          m.action_items
+        FROM projects p
+        LEFT JOIN meetings m ON m.project_id = p.id AND m.deleted_at IS NULL
+          AND (m.meeting_date >= ${from}::date OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.action_items) = 'array' THEN m.action_items ELSE '[]'::jsonb END) AS action
+            WHERE action->>'done' IS DISTINCT FROM 'true' AND NULLIF(btrim(action->>'text'), '') IS NOT NULL
+          ))
+        WHERE p.archived = false AND p.deleted_at IS NULL AND p.closed_at IS NULL
+          AND ${projectAccessCondition(database, visibility, userId)}
+        ORDER BY p.name, p.id, m.meeting_date NULLS LAST, m.title, m.id
+      `;
+      const projects = new Map<string, { id: string; name: string }>();
+      const meetings = [];
+      for (const { project_id, project_name, ...meeting } of rows) {
+        const id = String(project_id);
+        projects.set(id, { id, name: String(project_name) });
+        if (meeting.id) meetings.push({ ...meeting, project_id: id });
+      }
+      return json({ projects: [...projects.values()], meetings });
+    }
     const projectId = url.searchParams.get("projectId");
     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });

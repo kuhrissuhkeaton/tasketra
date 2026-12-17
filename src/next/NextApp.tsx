@@ -22,6 +22,7 @@ import People from "./pages/People";
 import Workload from "./pages/Workload";
 import Budget from "./pages/Budget";
 import Meetings from "./pages/Meetings";
+import MeetingAgenda from "./pages/MeetingAgenda";
 import Team from "./pages/Team";
 import Charter from "./pages/Charter";
 import Settings from "./pages/Settings";
@@ -105,7 +106,7 @@ function Pages() {
         <Route path="projects/:id/budget" element={<Budget />} />
         <Route path="budget" element={<ProjectPicker title="Budget" area="budget" />} />
         <Route path="risks" element={<ProjectPicker title="Risks and decisions" area="risks" />} />
-        <Route path="meetings" element={<ProjectPicker title="Meetings" area="meetings" />} />
+        <Route path="meetings" element={<MeetingAgenda />} />
         <Route path="programs" element={<Programs />} />
         <Route path="programs/:programId" element={<Programs />} />
         <Route path="timeline" element={<TimelinePicker />} />
