@@ -178,6 +178,9 @@ export async function deleteAccount(
   // 1. Uploaded files that belong to projects this account owns.
   const docs = await database.sql`
     SELECT d.blob_key FROM documents d JOIN projects p ON p.id = d.project_id WHERE p.owner_id = ${targetId}
+    UNION ALL
+    SELECT v.blob_key FROM document_versions v JOIN documents d ON d.id = v.document_id
+    JOIN projects p ON p.id = d.project_id WHERE p.owner_id = ${targetId}
   `;
   let blobsFailed = 0;
   for (const d of docs) {

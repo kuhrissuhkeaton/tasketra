@@ -1806,3 +1806,29 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-quality-action-details { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--nx-line); border-radius: 10px; }
 .nx-quality-required { display: flex; align-items: baseline; gap: 8px; }
 .nx-close-quality-list { padding-inline-start: 1.25rem; margin: 8px 0; overflow-wrap: anywhere; }
+
+/* Project Files search and filters */
+.nx-files-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nx-files-heading-filters { min-height: 40px; }
+.nx-files-heading .nx-eyebrow { margin: 0; }
+.nx-files-heading .nx-btn { white-space: nowrap; }
+.nx-files-filters {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 10px 0;
+}
+.nx-files-filters .nx-field { margin: 0; min-width: 0; }
+.nx-files-search { grid-column: 1 / -1; }
+.nx-files-filter-status { margin: 0 0 10px; font-size: .875rem; }
+.nx-files-row { flex-wrap: wrap; }
+.nx-files-main { flex-basis: 100%; }
+.nx-files-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nx-files-row-actions .nx-btn { white-space: nowrap; }
+.nx-file-versions { flex-basis: 100%; min-width: 0; padding: 12px; border: 1px solid var(--nx-line); border-radius: 10px; overflow-wrap: anywhere; }
+.nx-file-version-list { list-style: none; margin: 8px 0; padding: 0; }
+.nx-file-version-list li { padding: 8px 0; border-bottom: 1px solid var(--nx-line); }
+.nx-file-version-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nx-file-version-notes { white-space: pre-wrap; }
+.nx-file-version-form { margin-top: 10px; }
+
+.nx-file-usage-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.nx-file-usage-list li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+.nx-file-usage-list li + li { border-top: 1px solid var(--nx-line); }

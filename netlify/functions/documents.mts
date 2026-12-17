@@ -15,9 +15,10 @@ import { requireVerifiedEmail } from "../lib/emailVerification.ts";
 // at 5MB -- comfortably under Netlify's ~6MB buffered function payload limit
 // (base64 JSON would eat ~30% of that in encoding overhead, so uploads use
 // multipart/form-data instead to spend the full budget on real file bytes).
-// No versioning: uploading a new file always creates a new document; to
-// "replace" a doc, delete the old one and upload the new one.
+// An existing unversioned download continues to refer to the original file,
+// so linked records keep their original evidence.
 
+const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
 
 const ALLOWED_TYPES: Record<string, { mime: string; previewable: boolean }> = {
@@ -63,6 +64,25 @@ export default withSentry(async (req: Request) => {
   const url = new URL(req.url);
 
   if (req.method === "GET") {
+    const historyId = url.searchParams.get("history");
+    if (historyId !== null) {
+      if (!UUID.test(historyId)) return json({ error: "Invalid file ID." }, { status: 400 });
+      const [doc] = await database.sql`SELECT project_id FROM documents WHERE id = ${historyId} AND deleted_at IS NULL`;
+      if (!doc || !(await hasProjectAccess(userId, doc.project_id))) return json({ error: "Not found" }, { status: 404 });
+      const versions = await database.sql`
+        SELECT v.version, v.filename, v.mime_type, v.size_bytes, v.created_at, v.notes, u.email AS uploaded_by_email
+        FROM document_versions v LEFT JOIN users u ON u.id = v.uploaded_by
+        JOIN documents d ON d.id = v.document_id
+        WHERE v.document_id = ${historyId} AND d.deleted_at IS NULL
+        UNION ALL
+        SELECT 1, d.filename, d.mime_type, d.size_bytes, d.created_at, NULL, u.email
+        FROM documents d LEFT JOIN users u ON u.id = d.uploaded_by
+        WHERE d.id = ${historyId} AND d.deleted_at IS NULL
+        ORDER BY version DESC
+      `;
+      return json({ versions: versions.map((row) => ({ ...row, previewable: ALLOWED_TYPES[extOf(row.filename)]?.previewable ?? false })) });
+    }
+
     const downloadId = url.searchParams.get("id");
     if (downloadId) {
       const [doc] = await database.sql`
@@ -72,19 +92,31 @@ export default withSentry(async (req: Request) => {
       if (!doc || !(await hasProjectAccess(userId, doc.project_id))) {
         return json({ error: "Not found" }, { status: 404 });
       }
+      const version = url.searchParams.get("version");
+      if (version !== null && (!/^\d+$/.test(version) || Number(version) < 1 || Number(version) > 2147483647)) {
+        return json({ error: "Invalid version." }, { status: 400 });
+      }
+      const [revision] = version && Number(version) > 1
+        ? await database.sql`
+          SELECT v.filename, v.mime_type, v.size_bytes, v.blob_key
+          FROM document_versions v JOIN documents d ON d.id = v.document_id
+          WHERE v.document_id = ${downloadId} AND v.version = ${Number(version)} AND d.deleted_at IS NULL
+        `
+        : [doc];
+      if (!revision) return json({ error: "Not found" }, { status: 404 });
       const store = documentsStore();
-      const blob = await store.get(doc.blob_key, { type: "arrayBuffer" });
+      const blob = await store.get(revision.blob_key, { type: "arrayBuffer" });
       if (!blob) return json({ error: "File data missing" }, { status: 404 });
 
-      const ext = extOf(doc.filename);
+      const ext = extOf(revision.filename);
       const previewable = ALLOWED_TYPES[ext]?.previewable ?? false;
       const disposition = previewable ? "inline" : "attachment";
       return new Response(blob, {
         status: 200,
         headers: {
-          "content-type": doc.mime_type,
-          "content-disposition": `${disposition}; filename="${sanitizeFilename(doc.filename)}"`,
-          "content-length": String(doc.size_bytes),
+          "content-type": revision.mime_type,
+          "content-disposition": `${disposition}; filename="${sanitizeFilename(revision.filename)}"`,
+          "content-length": String(revision.size_bytes),
           "cache-control": "private, max-age=0, must-revalidate",
         },
       });
@@ -94,7 +126,35 @@ export default withSentry(async (req: Request) => {
     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
-    const rows = await database.sql`
+    const rows = url.searchParams.get("register") === "1" ? await database.sql`
+      WITH file_usages AS (
+        SELECT p.charter_original_document_id::text AS document_id, 'charter' AS kind, p.id AS record_id,
+               'Charter original' AS title
+        FROM projects p WHERE p.id = ${projectId} AND p.charter_original_document_id IS NOT NULL
+        UNION ALL
+        SELECT attachment.document_id, 'change_request', c.id, c.title
+        FROM change_requests c
+        CROSS JOIN LATERAL jsonb_array_elements_text(c.supporting_document_ids) AS attachment(document_id)
+        WHERE c.project_id = ${projectId} AND c.deleted_at IS NULL
+      ), usage_by_file AS (
+        SELECT document_id, jsonb_agg(
+          jsonb_build_object('kind', kind, 'record_id', record_id, 'title', title, 'version', 1)
+          ORDER BY kind, title, record_id
+        ) AS usages
+        FROM (SELECT DISTINCT document_id, kind, record_id, title FROM file_usages) links
+        GROUP BY document_id
+      )
+      SELECT d.id, d.latest_version AS version, COALESCE(uq.usages, '[]'::jsonb) AS usages,
+             COALESCE(v.filename, d.filename) AS filename, COALESCE(v.mime_type, d.mime_type) AS mime_type,
+             COALESCE(v.size_bytes, d.size_bytes) AS size_bytes, COALESCE(v.created_at, d.created_at) AS created_at,
+             u.email AS uploaded_by_email
+      FROM documents d
+      LEFT JOIN document_versions v ON v.document_id = d.id AND v.version = d.latest_version
+      LEFT JOIN users u ON u.id = COALESCE(v.uploaded_by, d.uploaded_by)
+      LEFT JOIN usage_by_file uq ON uq.document_id = d.id::text
+      WHERE d.project_id = ${projectId} AND d.deleted_at IS NULL
+      ORDER BY COALESCE(v.created_at, d.created_at) DESC, d.id
+    ` : await database.sql`
       SELECT d.id, d.filename, d.mime_type, d.size_bytes, d.created_at, u.email AS uploaded_by_email
       FROM documents d
       JOIN users u ON u.id = d.uploaded_by
@@ -106,7 +166,7 @@ export default withSentry(async (req: Request) => {
       previewable: ALLOWED_TYPES[extOf(r.filename)]?.previewable ?? false,
     }));
 
-    if (url.searchParams.get("metadataOnly") === "1") return json({ documents });
+    if (url.searchParams.get("metadataOnly") === "1" || url.searchParams.get("register") === "1") return json({ documents });
 
     // Storage usage is scoped to the project owner's account (the paying
     // party), not the viewer -- every member of the project sees the same
@@ -138,6 +198,23 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
     { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
+    const revisionOf = String(form.get("documentId") || "");
+    const revisionId = String(form.get("revisionId") || "");
+    const notes = String(form.get("notes") || "").trim();
+    if (revisionOf) {
+      if (!UUID.test(revisionOf) || !UUID.test(revisionId) || notes.length > 2000) {
+        return json({ error: "Invalid version request or notes longer than 2,000 characters." }, { status: 400 });
+      }
+      const [parent] = await database.sql`
+        SELECT d.id FROM documents d JOIN projects p ON p.id = d.project_id
+        WHERE d.id = ${revisionOf} AND d.project_id = ${projectId} AND d.deleted_at IS NULL
+          AND p.charter_original_document_id IS DISTINCT FROM d.id
+      `;
+      if (!parent) return json({ error: "This file is unavailable for a new version." }, { status: 404 });
+      const [retry] = await database.sql`SELECT version FROM document_versions WHERE id = ${revisionId} AND document_id = ${revisionOf}`;
+      if (retry) return json({ version: retry.version });
+    }
+
     const ext = extOf(file.name);
     const allowed = ALLOWED_TYPES[ext];
     if (!allowed) {
@@ -149,6 +226,8 @@ export default withSentry(async (req: Request) => {
     if (file.size > MAX_SIZE_BYTES) {
       return json({ error: "Files are limited to 5MB." }, { status: 400 });
     }
+
+    if (file.size === 0) return json({ error: "The file is empty." }, { status: 400 });
 
     const [project] = await database.sql`SELECT owner_id FROM projects WHERE id = ${projectId}`;
     const { ok, capBytes, plan } = await canUploadBytes(database, project.owner_id, file.size);
@@ -174,6 +253,39 @@ export default withSentry(async (req: Request) => {
     const docId = crypto.randomUUID();
     const store = documentsStore();
     await store.set(docId, bytes);
+
+    if (revisionOf) {
+      let published: { version: number } | undefined;
+      try {
+        [published] = await database.sql<{ version: number }>`
+          WITH next AS (
+            UPDATE documents d SET latest_version = d.latest_version + 1
+            FROM projects p
+            WHERE d.id = ${revisionOf} AND d.project_id = ${projectId} AND p.id = d.project_id
+              AND d.deleted_at IS NULL AND p.charter_original_document_id IS DISTINCT FROM d.id
+            RETURNING d.id, d.latest_version
+          )
+          INSERT INTO document_versions (id, document_id, version, uploaded_by, filename, mime_type, size_bytes, blob_key, notes)
+          SELECT ${revisionId}, id, latest_version, ${userId}, ${filename}, ${allowed.mime}, ${file.size}, ${docId}, ${notes || null}
+          FROM next RETURNING version
+        `;
+      } catch (err) {
+        // A duplicate request rolls back the counter increment with the insert.
+        await store.delete(docId).catch(() => {});
+        if (typeof err === "object" && err && "code" in err && err.code === "23505") {
+          const [retry] = await database.sql`SELECT version FROM document_versions WHERE id = ${revisionId} AND document_id = ${revisionOf}`;
+          if (retry) return json({ version: retry.version });
+          return json({ error: "This version request was already used." }, { status: 409 });
+        }
+        throw err;
+      }
+      if (published) {
+        await logActivity(database, { projectId, entityType: "document", entityId: revisionOf, entityTitle: filename, action: "updated", summary: `uploaded version ${published.version}` }).catch(() => {});
+        return json({ version: published.version }, { status: 201 });
+      }
+      await store.delete(docId).catch(() => {});
+      return json({ error: "This file is unavailable for a new version." }, { status: 409 });
+    }
 
     try {
       const [doc] = await database.sql`

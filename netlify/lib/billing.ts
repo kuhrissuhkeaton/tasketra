@@ -125,10 +125,15 @@ export function storageCapBytes(plan: PlanStatus): number {
 // and at current document volume a SUM over an indexed join is cheap.
 export async function storageUsedBytes(database: DatabaseConnection, ownerId: string): Promise<number> {
   const [row] = await database.sql<StorageTotalRow>`
-    SELECT COALESCE(SUM(d.size_bytes), 0)::bigint AS total
-    FROM documents d
-    JOIN projects p ON p.id = d.project_id
-    WHERE p.owner_id = ${ownerId} AND d.deleted_at IS NULL
+    SELECT COALESCE(SUM(size_bytes), 0)::bigint AS total
+    FROM (
+      SELECT d.size_bytes FROM documents d JOIN projects p ON p.id = d.project_id
+      WHERE p.owner_id = ${ownerId} AND d.deleted_at IS NULL
+      UNION ALL
+      SELECT v.size_bytes FROM document_versions v JOIN documents d ON d.id = v.document_id
+      JOIN projects p ON p.id = d.project_id
+      WHERE p.owner_id = ${ownerId} AND d.deleted_at IS NULL
+    ) AS files
   `;
   return Number(row.total);
 }

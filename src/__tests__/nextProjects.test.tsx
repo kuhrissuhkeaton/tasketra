@@ -16,7 +16,7 @@ vi.mock("../lib/auth-context", () => ({
 const mocks = {
   getPortfolio: vi.fn(), listUserTemplates: vi.fn(), createProject: vi.fn(), getProject: vi.fn(),
   getStage: vi.fn(), getToday: vi.fn(), listTasks: vi.fn(), updateProject: vi.fn(), getCharterApproval: vi.fn(),
-  listDocuments: vi.fn(), uploadDocument: vi.fn(), deleteDocument: vi.fn(), restoreItem: vi.fn(), documentDownloadUrl: vi.fn(),
+  listDocuments: vi.fn(), listProjectFileRegister: vi.fn(), uploadDocument: vi.fn(), deleteDocument: vi.fn(), restoreItem: vi.fn(), documentDownloadUrl: vi.fn(),
   createStatusUpdate: vi.fn(), createTask: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
@@ -29,7 +29,7 @@ import ProjectHome, { dueThisWeek } from "../next/pages/ProjectHome";
 import { healthWords, nextStage, progressWords, projectHref, stageRail } from "../next/project";
 import { startOptions } from "../next/templates";
 import { ToastProvider } from "../next/Toast";
-import { fileKind, fileProblem } from "../next/files";
+import { EMPTY_FILE_FILTERS, fileKind, fileProblem, filterProjectFiles } from "../next/files";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -417,7 +417,7 @@ describe("Files on the project Overview", () => {
     mocks.getToday.mockResolvedValue(todayData);
     mocks.listTasks.mockResolvedValue({ tasks: [] });
     mocks.getPortfolio.mockResolvedValue({ projects: [] });
-    mocks.listDocuments.mockResolvedValue({ documents: FILES, storage: { usedBytes: 0, capBytes: 1 } });
+    mocks.listProjectFileRegister.mockResolvedValue({ documents: FILES });
   }
   const page = () => render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
   const card = () => container.querySelector(".nx-files")!;
@@ -437,6 +437,17 @@ describe("Files on the project Overview", () => {
     expect(fileProblem({ name: "notes.txt", size: 10 })).toBe('"notes.txt" can\'t be added. Use a PDF, Word, Excel or image file.');
     expect(fileProblem({ name: "big.pdf", size: 6 * 1024 * 1024 })).toBe('"big.pdf" is 6.0 MB. Files can be up to 5 MB.');
     expect(fileProblem({ name: "ok.png", size: 1000 })).toBeNull();
+  });
+
+  it("combines filename search, kind and date filters without changing file order", () => {
+    const files = [
+      doc({ id: "new", filename: "Vendor signed contract.DOCX", created_at: "2026-12-08T12:00:00Z" }),
+      doc({ id: "wrong-kind", filename: "Vendor signed contract.pdf", created_at: "2026-12-08T12:00:00Z" }),
+      doc({ id: "old", filename: "Signed contract for vendor.docx", created_at: "2026-12-01T12:00:00Z" }),
+      doc({ id: "unknown-date", filename: "Signed vendor contract.docx", created_at: "invalid" }),
+    ];
+    expect(filterProjectFiles(files, { ...EMPTY_FILE_FILTERS, search: "  CONTRACT vendor ", type: "Word", added: "7" }, "2026-12-10").map(({ id }) => id)).toEqual(["new"]);
+    expect(filterProjectFiles(files, { ...EMPTY_FILE_FILTERS, search: "vendor contract" }, "2026-12-10")).toEqual(files);
   });
 
   it("v250: the Files card is the target of a task's Project files link", async () => {
@@ -517,17 +528,17 @@ describe("Files on the project Overview", () => {
 
   it("invites a first file when there are none, and keeps the page up if files will not load", async () => {
     setup();
-    mocks.listDocuments.mockResolvedValue({ documents: [], storage: { usedBytes: 0, capBytes: 1 } });
+    mocks.listProjectFileRegister.mockResolvedValue({ documents: [] });
     await page();
     expect(card().textContent).toContain("No files yet. Keep the signed charter, contracts or specs here");
     expect(button("Add a file")).toBeDefined();
     act(() => root.unmount());
     root = createRoot(container);
-    mocks.listDocuments.mockRejectedValue(new Error("down"));
+    mocks.listProjectFileRegister.mockRejectedValue(new Error("down"));
     await page();
     expect(container.querySelector("h1")?.textContent).toBe("Case system");
     expect(card().textContent).toContain("We could not load the files.");
-    mocks.listDocuments.mockResolvedValue({ documents: FILES, storage: { usedBytes: 0, capBytes: 1 } });
+    mocks.listProjectFileRegister.mockResolvedValue({ documents: FILES });
     await act(async () => { button("Try again")!.click(); });
     await flush();
     expect(card().querySelector("h2")?.textContent).toBe("Files (2)");

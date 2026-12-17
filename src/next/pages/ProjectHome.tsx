@@ -192,7 +192,7 @@ export default function ProjectHome() {
             <NextStepCard step={step} projectId={id} readOnly={paused || closed} onCheckedIn={load} />
           )}
           <CharterCard project={project} />
-          <ProjectFiles projectId={id} charterFileId={project.charter_original_document_id ?? null} canEdit={project.can_manage === true && !paused} />
+          <ProjectFiles key={id} projectId={id} charterFileId={project.charter_original_document_id ?? null} canEdit={project.can_manage === true && !paused} />
           {guide && (
             <section className="nx-card nx-card-pad nx-coach" aria-labelledby="nx-coach-title">
               <h2 className="nx-eyebrow" id="nx-coach-title">Coach tip</h2>

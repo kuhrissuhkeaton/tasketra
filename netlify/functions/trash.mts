@@ -78,6 +78,9 @@ export default withSentry(async (req: Request) => {
     `;
     const docRows = await database.sql`
       SELECT blob_key FROM documents WHERE project_id = ${projectId} AND deleted_at IS NOT NULL
+      UNION ALL
+      SELECT v.blob_key FROM document_versions v JOIN documents d ON d.id = v.document_id
+      WHERE d.project_id = ${projectId} AND d.deleted_at IS NOT NULL
     `;
 
     await database.sql`DELETE FROM tasks WHERE project_id = ${projectId} AND deleted_at IS NOT NULL`;

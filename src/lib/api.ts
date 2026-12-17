@@ -832,14 +832,28 @@ export type TrashItem = {
   deleted_at: string;
 };
 
+export type ProjectDocumentUsage = {
+  kind: "charter" | "change_request";
+  record_id: string;
+  title: string;
+  version: number;
+};
+
 export type ProjectDocument = {
   id: string;
+  version?: number;
+  usages?: ProjectDocumentUsage[];
   filename: string;
   mime_type: string;
   size_bytes: number;
   created_at: string;
   uploaded_by_email?: string;
   previewable: boolean;
+};
+
+export type ProjectDocumentVersion = Omit<ProjectDocument, "id" | "version" | "usages"> & {
+  version: number;
+  notes: string | null;
 };
 
 // Storage usage is scoped to the project owner's account, not the viewer --
@@ -1869,6 +1883,19 @@ export const api = {
 
   listDocuments: (projectId: string) =>
     request<{ documents: ProjectDocument[]; storage: StorageUsage }>(`/documents?projectId=${projectId}`),
+  listProjectFileRegister: (projectId: string) =>
+    request<{ documents: ProjectDocument[] }>(`/documents?projectId=${encodeURIComponent(projectId)}&register=1`),
+  listDocumentVersions: (id: string) =>
+    fetchAndParse<{ versions: ProjectDocumentVersion[] }>(`/documents?history=${encodeURIComponent(id)}`, {}),
+  uploadDocumentVersion: (projectId: string, documentId: string, revisionId: string, file: File, notes: string) => {
+    const form = new FormData();
+    form.append("projectId", projectId);
+    form.append("documentId", documentId);
+    form.append("revisionId", revisionId);
+    form.append("file", file);
+    if (notes) form.append("notes", notes);
+    return uploadRequest<{ version: number }>("/documents", form);
+  },
   listChangeRequestFiles: (projectId: string) =>
     fetchAndParse<{ documents: ProjectDocument[] }>(`/documents?projectId=${encodeURIComponent(projectId)}&metadataOnly=1`, {}),
   uploadDocument: (projectId: string, file: File) => {
@@ -1878,7 +1905,7 @@ export const api = {
     return uploadRequest<{ document: ProjectDocument }>("/documents", form);
   },
   deleteDocument: (id: string) => request<{ ok: true }>(`/documents?id=${id}`, { method: "DELETE" }),
-  documentDownloadUrl: (id: string) => `${BASE}/documents?id=${id}`,
+  documentDownloadUrl: (id: string, version?: number) => `${BASE}/documents?id=${encodeURIComponent(id)}${version && version > 1 ? `&version=${version}` : ""}`,
 
   createCheckoutSession: (interval: "month" | "year") =>
     request<{ url: string }>("/create-checkout-session", { method: "POST", body: JSON.stringify({ interval }) }),
