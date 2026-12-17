@@ -1664,3 +1664,12 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-agenda-row { flex-wrap: wrap; }
 .nx-agenda-row time { min-width: 90px; font-size: 13px; color: var(--nx-muted); }
 .nx-agenda-row :is(.nx-row-title, .nx-row-sub) { white-space: normal; overflow-wrap: anywhere; }
+
+.nx-meet-topic-list { display: grid; gap: 8px; }
+.nx-meet-topic { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.nx-meet-topic .nx-field { flex: 1 1 135px; min-width: 0; margin: 0; }
+.nx-meet-topic .nx-field:nth-child(2) { flex: 0 0 72px; }
+.nx-meet-topic .nx-input { width: 100%; }
+.nx-meet-topic-order { padding-inline-start: 20px; }
+.nx-meet-topic-order li { overflow-wrap: anywhere; }
+.nx-meet-topic-order .nx-pill { margin-inline-start: 8px; }

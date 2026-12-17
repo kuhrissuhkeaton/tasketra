@@ -83,6 +83,30 @@ describe("meetings (v199 set-or-clear)", () => {
     expect((await meetingsHandler(asUser(owner, { method: "GET", url: agendaUrl.replace("12-17", "02-30") }))).status).toBe(400);
   });
 
+  it("keeps meeting topics separate from notes and rejects a stale agenda save", async () => {
+    const owner = await createTestUser("topics@example.com");
+    const outside = await createTestUser("topics-outside@example.com");
+    const project = await createTestProject(owner.id);
+    const url = "https://tasketra.com/api/meetings";
+    const request = (method: string, body?: unknown, user = owner) => meetingsHandler(asUser(user, { method, url, body }));
+    const created = await request("POST", { projectId: project.id, title: "Weekly review", notes: "A meeting note" });
+    expect(created.status).toBe(201);
+    type MeetingResponse = { meeting: { id: string; notes: string | null; agenda_items: unknown[]; action_items: unknown[] } };
+    const initial = (await jsonBody<MeetingResponse>(created)).meeting;
+    expect(initial.agenda_items).toEqual([]);
+    const topics = [{ id: "launch", text: "Review the launch", minutes: 15 }, { id: "owners", text: "Confirm owners", minutes: null }];
+    const save = await request("PATCH", { id: initial.id, agendaItems: topics, expectedAgendaItems: [] });
+    expect(save.status).toBe(200);
+    expect((await jsonBody<MeetingResponse>(save)).meeting).toMatchObject({ agenda_items: topics, notes: "A meeting note", action_items: [] });
+    expect((await request("PATCH", { id: initial.id, agendaItems: [], expectedAgendaItems: [] })).status).toBe(409);
+    expect((await request("PATCH", { id: initial.id, agendaItems: [{ ...topics[0], minutes: -1 }], expectedAgendaItems: topics })).status).toBe(400);
+    expect((await request("PATCH", { id: initial.id, agendaItems: [], expectedAgendaItems: topics }, outside)).status).toBe(404);
+    const note = await request("PATCH", { id: initial.id, notes: "Updated notes" });
+    expect((await jsonBody<MeetingResponse>(note)).meeting).toMatchObject({ agenda_items: topics, notes: "Updated notes" });
+    const clear = await request("PATCH", { id: initial.id, agendaItems: [], expectedAgendaItems: topics });
+    expect((await jsonBody<MeetingResponse>(clear)).meeting).toMatchObject({ agenda_items: [], notes: "Updated notes" });
+  });
+
   it("restores a deleted meeting", async () => {
     const owner = await createTestUser("m-restore@example.com");
     const project = await createTestProject(owner.id);

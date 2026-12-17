@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type Decision, type Meeting, type MeetingActionItem, type Project, type ProjectPeoplePayload } from "../../lib/api";
+import { api, type Decision, type Meeting, type MeetingAgendaItem, type MeetingActionItem, type Project, type ProjectPeoplePayload } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { todayKeyInZone } from "../../lib/format";
@@ -14,6 +14,7 @@ import {
 } from "../meetings";
 import { openDecisions } from "../risks";
 import { kindMessage } from "../people";
+import { MeetingTopics } from "./MeetingTopics";
 
 type Person = ProjectPeoplePayload["people"][number];
 type Data = { project: Project; meetings: Meeting[]; people: Person[]; decisions: Decision[] };
@@ -64,7 +65,7 @@ export default function Meetings() {
   }
 
   function putMeeting(m: Meeting) {
-    setData((d) => d && { ...d, meetings: d.meetings.map((x) => (x.id === m.id ? m : x)) });
+    setData((d) => d && { ...d, meetings: d.meetings.map((x) => (x.id === m.id ? { ...m, agenda_items: x.agenda_items } : x)) });
   }
 
   async function removeMeeting(m: Meeting) {
@@ -142,6 +143,10 @@ export default function Meetings() {
             base={base}
             readOnly={readOnly}
             onSaved={putMeeting}
+            onAgendaSaved={(agenda_items) => setData((current) => current && {
+              ...current,
+              meetings: current.meetings.map((meeting) => meeting.id === selected.id ? { ...meeting, agenda_items } : meeting),
+            })}
             onDelete={removeMeeting}
             onReload={load}
             onDecisionsChanged={reloadDecisions}
@@ -202,12 +207,13 @@ function LogMeeting({ projectId, onAdded }: { projectId: string; onAdded: (m: Me
 
 type ActionPick = { on: boolean; owner: string; due: string };
 
-function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onReload, onDecisionsChanged }: {
+function MeetingDetail({ meeting, data, base, readOnly, onSaved, onAgendaSaved, onDelete, onReload, onDecisionsChanged }: {
   meeting: Meeting;
   data: Data;
   base: string;
   readOnly: boolean;
   onSaved: (m: Meeting) => void;
+  onAgendaSaved: (items: MeetingAgendaItem[]) => void;
   onDelete: (m: Meeting) => void;
   onReload: () => Promise<void>;
   onDecisionsChanged: () => Promise<void>;
@@ -367,6 +373,8 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
       </div>
       <h2 className="nx-detail-title" id="nx-meet-title">{meeting.title}</h2>
 
+      <MeetingTopics meetingId={meeting.id} items={meeting.agenda_items ?? []} readOnly={readOnly} onSaved={onAgendaSaved} />
+
       <MeetingDecisions meeting={meeting} data={data} base={base} readOnly={readOnly} onChanged={onDecisionsChanged} />
 
       {/* Actions: what the meeting leaves behind (mockup R30). */}
@@ -493,9 +501,11 @@ function MeetingDetail({ meeting, data, base, readOnly, onSaved, onDelete, onRel
         )}
         {!readOnly && confirmDelete && (
           <div className="nx-confirm" role="group" aria-label="Delete this meeting?">
-            <span>Delete this meeting? Its tasks stay.</span>
-            <button type="button" className="nx-btn nx-btn-danger" onClick={() => onDelete(meeting)}>Delete</button>
-            <button type="button" className="nx-btn nx-btn-outline" onClick={() => setConfirmDelete(false)}>Keep it</button>
+            <p>Delete this meeting? Its tasks stay.</p>
+            <div className="nx-confirm-actions">
+              <button type="button" className="nx-btn nx-btn-outline" onClick={() => setConfirmDelete(false)}>Keep it</button>
+              <button type="button" className="nx-btn nx-btn-danger" onClick={() => onDelete(meeting)}>Delete</button>
+            </div>
           </div>
         )}
       </div>

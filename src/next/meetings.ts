@@ -120,6 +120,12 @@ export function meetingAsText(m: Meeting, projectName: string, decisions: Decisi
   if (m.notes?.trim()) {
     lines.push("", "Notes", m.notes.trim());
   }
+  if (m.agenda_items?.length) {
+    lines.push("", "Agenda");
+    for (const item of m.agenda_items) {
+      lines.push(`- ${item.text}${item.minutes === null ? "" : ` (${item.minutes} min)`}`);
+    }
+  }
   const decided = decisionsAt(decisions, m.id);
   if (decided.length) {
     lines.push("", "Decisions");

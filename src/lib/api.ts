@@ -403,11 +403,14 @@ export type Meeting = {
   meeting_date: string | null;
   attendees: string | null;
   notes: string | null;
+  agenda_items?: MeetingAgendaItem[];
   action_items: MeetingActionItem[];
   created_by: string | null;
   created_at: string;
   updated_at: string;
 };
+
+export type MeetingAgendaItem = { id: string; text: string; minutes: number | null };
 
 export type MeetingAgenda = {
   projects: { id: string; name: string }[];
@@ -1832,13 +1835,14 @@ export const api = {
     }),
   updateMeeting: (
     id: string,
-    patch: Partial<Pick<Meeting, "title" | "meeting_type" | "meeting_date" | "attendees" | "notes" | "action_items">>
+    patch: Partial<Pick<Meeting, "title" | "meeting_type" | "meeting_date" | "attendees" | "notes" | "action_items" | "agenda_items">> & { expectedAgendaItems?: MeetingAgendaItem[] }
   ) =>
     request<{ meeting: Meeting }>("/meetings", {
       method: "PATCH",
       body: JSON.stringify({
         id, title: patch.title, meetingType: patch.meeting_type, meetingDate: patch.meeting_date,
         attendees: patch.attendees, notes: patch.notes, actionItems: patch.action_items,
+        agendaItems: patch.agenda_items, expectedAgendaItems: patch.expectedAgendaItems,
       }),
     }),
   deleteMeeting: (id: string) => request<{ ok: true }>(`/meetings?id=${id}`, { method: "DELETE" }),

@@ -17,6 +17,22 @@ const MEETING_FIELDS = [
   { key: "notes", label: "notes" },
 ];
 
+function cleanAgenda(value: unknown) {
+  if (!Array.isArray(value) || value.length > 30) return null;
+  const ids = new Set<string>();
+  const items = [];
+  for (const item of value) {
+    if (!item || typeof item.id !== "string" || item.id.length > 80 || !item.id.trim() || ids.has(item.id) ||
+        typeof item.text !== "string" || !item.text.trim() || item.text.trim().length > 250 ||
+        (item.minutes !== null && (!Number.isInteger(item.minutes) || item.minutes < 1 || item.minutes > 480))) {
+      return null;
+    }
+    ids.add(item.id);
+    items.push({ id: item.id, text: item.text.trim(), minutes: item.minutes });
+  }
+  return items;
+}
+
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
   if (!userId) return json({ error: "Not authenticated" }, { status: 401 });
@@ -65,7 +81,7 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const meetings = await database.sql`
-      SELECT id, title, meeting_type, meeting_date, attendees, notes, action_items, created_by, created_at, updated_at
+      SELECT id, title, meeting_type, meeting_date, attendees, notes, action_items, agenda_items, created_by, created_at, updated_at
       FROM meetings WHERE project_id = ${projectId} AND deleted_at IS NULL
       ORDER BY meeting_date DESC NULLS LAST, created_at DESC
     `;
@@ -90,7 +106,7 @@ export default withSentry(async (req: Request) => {
         ${JSON.stringify(Array.isArray(body?.actionItems) ? body.actionItems : [])},
         ${body?.createdBy || null}
       )
-      RETURNING id, title, meeting_type, meeting_date, attendees, notes, action_items, created_by, created_at, updated_at
+      RETURNING id, title, meeting_type, meeting_date, attendees, notes, action_items, agenda_items, created_by, created_at, updated_at
     `;
     await logActivity(database, { projectId, entityType: "meeting", entityId: meeting.id, entityTitle: meeting.title, action: "created" });
     return json({ meeting }, { status: 201 });
@@ -126,6 +142,12 @@ export default withSentry(async (req: Request) => {
     const hasDate = "meetingDate" in body;
     const hasAttendees = "attendees" in body;
     const hasNotes = "notes" in body;
+    const hasAgenda = "agendaItems" in body;
+    const agenda = hasAgenda ? cleanAgenda(body.agendaItems) : null;
+    const expectedAgenda = hasAgenda ? cleanAgenda(body.expectedAgendaItems) : null;
+    if (hasAgenda && (!agenda || !expectedAgenda)) {
+      return json({ error: "Check the agenda items and their durations before saving." }, { status: 400 });
+    }
 
     const [meeting] = await database.sql`
       UPDATE meetings SET
@@ -135,12 +157,15 @@ export default withSentry(async (req: Request) => {
         attendees = CASE WHEN ${hasAttendees} THEN ${body.attendees ?? null} ELSE attendees END,
         notes = CASE WHEN ${hasNotes} THEN ${body.notes ?? null} ELSE notes END,
         action_items = COALESCE(${body.actionItems !== undefined ? JSON.stringify(body.actionItems) : null}, action_items),
+        agenda_items = CASE WHEN ${hasAgenda} THEN ${JSON.stringify(agenda)}::jsonb ELSE agenda_items END,
         updated_at = now()
       WHERE id = ${id}
-      RETURNING id, title, meeting_type, meeting_date, attendees, notes, action_items, created_by, created_at, updated_at
+        AND (NOT ${hasAgenda} OR agenda_items = ${JSON.stringify(expectedAgenda)}::jsonb)
+      RETURNING id, title, meeting_type, meeting_date, attendees, notes, action_items, agenda_items, created_by, created_at, updated_at
     `;
 
-    const summary = diffSummary(existing, {
+    if (!meeting) return json({ error: "The agenda changed while you were editing. Reopen the meeting for the latest version." }, { status: 409 });
+    const summary = hasAgenda ? "Updated the meeting agenda." : diffSummary(existing, {
       title: body.title, meeting_type: body.meetingType, meeting_date: body.meetingDate,
       attendees: body.attendees, notes: body.notes,
     }, MEETING_FIELDS);
