@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type Project, type RoadmapItem, type Task, type TaskTaskLink } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
@@ -7,6 +7,7 @@ import { fmtDay, todayKeyInZone } from "../../lib/format";
 import { NEXT_BASE } from "../nav";
 import { addDays, criticalPath, dateWindow, daysFrom, slipPreview, span, type Move } from "../schedule";
 import { groupByPhase } from "../tasks";
+import { kindMessage } from "../people";
 import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { ProjectTabs } from "../ProjectTabs";
@@ -14,7 +15,7 @@ import { ProjectPicker } from "../ProjectPicker";
 import { phaseWhen, phaseProgress, planSections, pointDate, statusLabel } from "../plan";
 import { TimelinePlan } from "./TimelinePlan";
 
-type Data = { project: Project; tasks: Task[]; items: RoadmapItem[]; links: TaskTaskLink[] };
+type Data = { project: Project; tasks: Task[]; items: RoadmapItem[]; itemsAvailable: boolean; links: TaskTaskLink[] };
 type Scale = "weeks" | "months";
 const PX_PER_DAY: Record<Scale, number> = { weeks: 16, months: 5 };
 const SLIPS = [
@@ -51,10 +52,10 @@ export default function Timeline() {
       const [{ project }, { tasks }, { items }, { links }] = await Promise.all([
         api.getProject(id),
         api.listTasks(id),
-        api.listRoadmapItems(id).catch(() => ({ items: [] as RoadmapItem[] })),
+        api.listRoadmapItems(id).catch(() => ({ items: null })),
         api.listTaskDependencies(id).catch(() => ({ links: [] as TaskTaskLink[] })),
       ]);
-      setData({ project, tasks, items, links });
+      setData({ project, tasks, items: items ?? [], itemsAvailable: items !== null, links });
     } catch {
       setFailed(true);
     }
@@ -124,6 +125,8 @@ export default function Timeline() {
   if (!data || !cp) return <Loading label="Loading the timeline" />;
 
   const base = `${NEXT_BASE}/projects/${id}`;
+  const canEdit = data.project.can_manage === true && !readOnly;
+  const showStarter = canEdit && data.itemsAvailable && data.tasks.length === 0 && data.items.length === 0;
   const groups = groupByPhase(data.tasks, data.items);
   const phases = planSections(data.items).phases;
   const phaseDays = phases.flatMap((p) => [p.start_date, p.end_date].filter((d): d is string => !!d));
@@ -144,7 +147,7 @@ export default function Timeline() {
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects`}>Projects</Link> / <Link to={base}>{data.project.name}</Link> / Timeline</p>
           <h1 className="nx-h1">Timeline</h1>
         </div>
-        <div className="nx-toolbar">
+        {!showStarter && <div className="nx-toolbar">
           <div className="nx-seg" role="radiogroup" aria-label="Scale">
             {(["weeks", "months"] as Scale[]).map((s) => (
               <button key={s} type="button" role="radio" aria-checked={scale === s} className="nx-seg-btn" onClick={() => setScale(s)}>{s === "weeks" ? "Weeks" : "Months"}</button>
@@ -154,11 +157,19 @@ export default function Timeline() {
             <input type="checkbox" checked={showCritical} onChange={(e) => setShowCritical(e.target.checked)} />
             Show critical path
           </label>
-        </div>
+        </div>}
       </div>
       <ProjectTabs projectId={id} />
 
-      {!win || (dated.length === 0 && milestones.length === 0 && phaseDays.length === 0) ? (
+      {showStarter ? (
+        <StartPlan
+          key={id}
+          projectId={id}
+          onItemAdded={(item) => setData((current) => current?.project.id === id
+            ? { ...current, items: [...current.items, item] }
+            : current)}
+        />
+      ) : !win || (dated.length === 0 && milestones.length === 0 && phaseDays.length === 0) ? (
         <section className="nx-card nx-empty">
           <p className="nx-empty-title">Add dates to see your timeline</p>
           <p>{undated > 0 ? `${undated} ${undated === 1 ? "task has" : "tasks have"} no dates yet.` : "There are no open tasks with dates yet."} Give each task one date and it appears here.</p>
@@ -236,8 +247,73 @@ export default function Timeline() {
         </>
       )}
 
-      <TimelinePlan project={data.project} items={data.items} canEdit={data.project.can_manage === true && !readOnly} onChanged={load} />
+      <TimelinePlan project={data.project} items={data.items} canEdit={canEdit} onChanged={load} showItems={!showStarter} />
     </>
+  );
+}
+
+type StarterKind = "phase" | "task" | "milestone";
+
+function StartPlan({ projectId, onItemAdded }: {
+  projectId: string;
+  onItemAdded: (item: RoadmapItem) => void;
+}) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [kind, setKind] = useState<StarterKind>("task");
+  const [title, setTitle] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function add(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const name = title.trim();
+    if (!name || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      if (kind === "task") {
+        const { task } = await api.createTask(projectId, name);
+        navigate(`${NEXT_BASE}/projects/${projectId}/tasks/${task.id}`);
+      } else {
+        const { item } = await api.createRoadmapItem(projectId, { type: kind, title: name });
+        onItemAdded(item);
+      }
+      toast.show({ title: `${name} was added` });
+    } catch (err) {
+      setError(kindMessage(err, "That didn’t save. Try again in a moment."));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="nx-card nx-card-pad" aria-labelledby="nx-plan-starter-title">
+      <h2 className="nx-card-head-title" id="nx-plan-starter-title">Start your plan</h2>
+      <p className="nx-hint">Start with a phase, task, or milestone. You can add dates and assign tasks later.</p>
+      <form className="nx-first-task" onSubmit={add} aria-labelledby="nx-plan-starter-title">
+        <div className="nx-first-task-fields">
+          <div className="nx-field">
+            <label className="nx-field-label" htmlFor="nx-plan-starter-kind">Item type</label>
+            <select id="nx-plan-starter-kind" className="nx-input" value={kind} disabled={saving}
+              onChange={(e) => setKind(e.target.value as StarterKind)}>
+              <option value="phase">Phase</option>
+              <option value="task">Task</option>
+              <option value="milestone">Milestone</option>
+            </select>
+          </div>
+          <div className="nx-field">
+            <label className="nx-field-label" htmlFor="nx-plan-starter-name">Name</label>
+            <input id="nx-plan-starter-name" className="nx-input" placeholder={`Enter a ${kind} name`}
+              value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required disabled={saving}
+              aria-describedby={error ? "nx-plan-starter-error" : undefined} />
+          </div>
+          <button type="submit" className="nx-btn nx-btn-primary" disabled={saving || !title.trim()}>
+            {saving ? "Adding…" : `Add ${kind}`}
+          </button>
+        </div>
+        {error && <p className="nx-error" id="nx-plan-starter-error" role="alert">{error}</p>}
+      </form>
+    </section>
   );
 }
 

@@ -10,7 +10,16 @@ type Column = keyof ImportTask;
 type Mapping = Record<Column, string>;
 const EMPTY: Mapping = { title: "", dueDate: "", description: "" };
 const FIELDS: readonly [Column, string][] = [["title", "Task name"], ["dueDate", "Due date"], ["description", "Description"]];
-const ALIASES: Record<Column, string[]> = { title: ["task", "task name", "name", "title"], dueDate: ["due", "due date", "deadline"], description: ["description", "notes"] };
+const ALIASES: Record<Column, string[]> = {
+  title: ["task", "task name", "task title", "action item", "name", "title"],
+  dueDate: ["due", "due date", "due on", "deadline"],
+  description: ["description", "notes", "details"],
+};
+const EXAMPLE_ROWS = [
+  ["Review charter", "2027-01-15", "Confirm the scope"],
+  ["Schedule kickoff", "", "Invite the project team"],
+];
+const EXAMPLE_CSV = [FIELDS.map(([, label]) => label), ...EXAMPLE_ROWS].map((row) => row.join(",")).join("\r\n") + "\r\n";
 
 export default function ProjectImport() {
   useDocumentTitle("Import tasks");
@@ -112,10 +121,27 @@ export default function ProjectImport() {
       ) : (
         <form className="nx-card nx-card-pad nx-import" onSubmit={review}>
           <h2>Choose a CSV and map its columns</h2>
-          <p className="nx-muted">Use a header row and up to {IMPORT_MAX_ROWS} tasks. Due dates use YYYY-MM-DD.</p>
+          <p id="nx-import-format" className="nx-muted">
+            Put the column headings in the first row and one task on each row below. Only a task name is required.
+            If you include a due date, use YYYY-MM-DD. Save the sheet as a CSV with up to {IMPORT_MAX_ROWS} tasks.
+          </p>
+          {!source && (
+            <section className="nx-import-example" aria-labelledby="nx-import-example-title">
+              <h3 id="nx-import-example-title">Example spreadsheet</h3>
+              <table>
+                <thead><tr>{FIELDS.map(([field, label]) => <th key={field} scope="col">{label}</th>)}</tr></thead>
+                <tbody>{EXAMPLE_ROWS.map(([title, dueDate, description]) => (
+                  <tr key={title}><td>{title}</td><td>{dueDate}</td><td>{description}</td></tr>
+                ))}</tbody>
+              </table>
+              <a className="nx-btn nx-btn-outline" download="tasketra-task-import-template.csv"
+                href={`data:text/csv;charset=utf-8,${encodeURIComponent(EXAMPLE_CSV)}`}>Download starter CSV</a>
+            </section>
+          )}
           <label className="nx-field"><span className="nx-field-label">CSV file</span>
-            <input className="nx-input" type="file" accept=".csv,text/csv" onChange={upload} />
+            <input className="nx-input" type="file" accept=".csv,text/csv" aria-describedby="nx-import-format" onChange={upload} />
           </label>
+          {source && <p className="nx-muted">Match your spreadsheet headings to the Tasketra fields below. For example, map Action Item to Task name and Deadline to Due date.</p>}
           {source && FIELDS.map(([field, label]) => (
             <div className="nx-daily-project" key={field}>
               <label htmlFor={`nx-import-${field}`}>{label}</label>

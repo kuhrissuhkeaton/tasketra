@@ -318,7 +318,7 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 @media (max-width: 960px) { .nx-split { grid-template-columns: 1fr; } }
 .nx-choices { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .nx-choice {
-  display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: var(--nx-radius);
+  display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 16px; border-radius: var(--nx-radius);
   background: var(--nx-card); border: 1.5px solid var(--nx-line); cursor: pointer; position: relative; min-height: 44px;
 }
 .nx-choice:hover { border-color: var(--nx-box); }
@@ -1612,3 +1612,44 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-import-table table { border-collapse: collapse; min-width: 650px; width: 100%; text-align: left; }
 .nx-import-table th, .nx-import-table td { padding: 8px; border-bottom: 1px solid var(--nx-line); }
 .nx-import-table td:last-child { width: 19%; }
+
+
+.nx-import-example { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--nx-line); border-radius: 8px; }
+.nx-import-example h3 { margin: 0; font-size: 1rem; }
+.nx-import-example table { width: 100%; border-collapse: collapse; text-align: left; overflow-wrap: anywhere; }
+.nx-import-example th, .nx-import-example td { padding: 8px 6px; border-bottom: 1px solid var(--nx-line); vertical-align: top; }
+.nx-import-example > a { justify-self: start; }
+
+/* Project task views */
+.nx-task-toolbar { margin-bottom: 16px; gap: 8px; }
+.nx-task-filter { min-width: 0; max-width: 100%; }
+.nx-task-filter .nx-input { width: 100%; }
+.nx-task-columns { position: relative; }
+.nx-task-columns summary { list-style: none; }
+.nx-task-columns summary::-webkit-details-marker { display: none; }
+.nx-task-columns summary::after { content: "▾"; margin-inline-start: 8px; }
+.nx-task-column-options {
+  position: absolute; z-index: 2; inset-inline-start: 0; top: calc(100% + 6px);
+  display: grid; min-width: 150px; padding: 6px 12px; box-shadow: 0 8px 20px rgba(27, 36, 21, .14);
+}
+.nx-task-board {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px; align-items: start;
+}
+.nx-task-lane { min-width: 0; padding: 12px; border: 1px solid var(--nx-line); border-radius: 12px; background: var(--nx-track); }
+.nx-task-lane .nx-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.nx-task-lane .nx-card-title .nx-hint { margin: 0; }
+.nx-task-cards { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.nx-task-card { min-width: 0; border: 1px solid var(--nx-line); border-radius: 9px; padding: 10px; background: var(--nx-raised); }
+.nx-task-card .nx-row-title { display: block; white-space: normal; overflow-wrap: anywhere; }
+.nx-task-card .nx-row-sub { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .nx-task-column-options { position: static; margin-top: 6px; }
+}
+
+/* Template discovery */
+.nx-template-filters { align-items: flex-end; gap: 10px; margin-bottom: 14px; }
+.nx-template-filters .nx-field { flex: 0 1 240px; min-width: 0; margin: 0; }
+.nx-template-filters .nx-field .nx-input { width: 100%; }
+.nx-template-results { margin: 0 0 14px; }
+.nx-choices { min-width: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }

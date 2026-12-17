@@ -1,5 +1,6 @@
 // The "Pick a starting point" options (mockup U2): the built-in templates,
 // the person's own saved templates, and a blank start. Pure.
+import type { ProjectApproach } from "../lib/projectView";
 import type { UserTemplate } from "../lib/api";
 import { PROJECT_TEMPLATES, planPhases, templateCounts } from "../lib/projectTemplates";
 
@@ -14,6 +15,7 @@ export type StartOption = {
   phases: string[];
   /** One line on what you get, for the preview. */
   includes: string;
+  approach?: ProjectApproach;
   kind: "builtin" | "saved" | "blank";
 };
 
@@ -29,6 +31,7 @@ export function startOptions(saved: UserTemplate[] = []): StartOption[] {
       meta: `${n(c.phases, "phase")}, ${n(c.tasks, "task")}`,
       phases: planPhases(t).map((p) => p.title),
       includes: `${n(c.tasks, "task")}, ${n(c.milestones, "milestone")}, ${n(c.risks, "risk")} and ${n(c.stakeholders, "stakeholder role")}. Best for: ${t.bestFor}`,
+      approach: t.suggestedApproach,
       kind: "builtin",
     };
   });

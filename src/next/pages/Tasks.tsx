@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ContextHelp } from "../ContextHelp";
 import { api, type ProjectPeoplePayload, type Project, type RoadmapItem, type Task, type TaskTaskLink } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -22,6 +22,31 @@ type Data = { project: Project; tasks: Task[]; items: RoadmapItem[]; links: Task
 export default function Tasks() {
   const { id = "", taskId } = useParams();
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const board = params.get("view") === "board";
+  const query = params.get("q") ?? "";
+  const owner = params.get("owner") ?? "";
+  const statusParam = params.get("status");
+  const statuses = STATUS_ORDER.filter((status) => statusParam === null || statusParam.split(",").includes(status));
+
+  function setOption(key: string, value: string, replace = false) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace, preventScrollReset: true });
+  }
+
+  function toggleColumn(status: Task["status"]) {
+    const next = STATUS_ORDER.filter((item) => (item === status) !== statuses.includes(item));
+    setOption("status", next.length === STATUS_ORDER.length ? "" : next.join(",") || "none");
+  }
+
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    for (const key of ["q", "owner", "status"]) next.delete(key);
+    setParams(next, { preventScrollReset: true });
+  }
   const { user } = useAuth();
   const toast = useToast();
   const [data, setData] = useState<Data | null>(null);
@@ -49,7 +74,7 @@ export default function Tasks() {
   }
   useEffect(() => { setData(null); load(); }, [id]);
 
-  const groups = useMemo(() => (data ? groupByPhase(data.tasks, data.items) : []), [data]);
+  const allGroups = useMemo(() => (data ? groupByPhase(data.tasks, data.items) : []), [data]);
   const selected = data?.tasks.find((t) => t.id === taskId) ?? null;
 
   /** Save a change, show it at once, and offer Undo. */
@@ -84,7 +109,7 @@ export default function Tasks() {
       const { task } = await api.createTask(id, newTitle.trim());
       setNewTitle("");
       setData((d) => d && { ...d, tasks: [...d.tasks, task] });
-      navigate(`${NEXT_BASE}/projects/${id}/tasks/${task.id}`);
+      navigate(`${NEXT_BASE}/projects/${id}/tasks/${task.id}${search}`);
       toast.show({ title: "Task added", detail: "Give it one owner and one date." });
     } catch {
       setAddError("We could not add the task. Try again in a moment.");
@@ -96,7 +121,7 @@ export default function Tasks() {
     try {
       await api.deleteTask(task.id);
       setData((current) => current && { ...current, tasks: current.tasks.filter((item) => item.id !== task.id) });
-      navigate(`${NEXT_BASE}/projects/${id}/tasks`);
+      navigate(`${NEXT_BASE}/projects/${id}/tasks${search}`);
       toast.show({ title: "Task moved to Deleted items" });
     } catch {
       toast.show({ title: "The task could not be moved", detail: "Try again or refresh the task list." });
@@ -111,6 +136,35 @@ export default function Tasks() {
   const canManageTasks = data.project.can_manage === true && !readOnly && !data.project.closed_at;
   const todayISO = todayKeyInZone();
   const base = `${NEXT_BASE}/projects/${id}`;
+  const ownerKey = (task: Task) => task.owner_user_id
+    ? `user:${task.owner_user_id}`
+    : task.owner_name?.trim() ? `name:${task.owner_name.trim()}` : "unassigned";
+  const owners = new Map<string, string>();
+  for (const group of allGroups) {
+    for (const task of group.tasks) {
+      if (ownerKey(task) !== "unassigned") owners.set(ownerKey(task), task.owner_name?.trim() || "Project member");
+    }
+  }
+  const term = query.trim().toLowerCase();
+  const groups = allGroups.map((group) => ({
+    ...group,
+    tasks: group.tasks.filter((task) => statuses.includes(task.status) &&
+      (!owner || owner === ownerKey(task)) && task.title.toLowerCase().includes(term)),
+  })).filter((group) => group.tasks.length > 0);
+  const visibleTasks = groups.flatMap((group) => group.tasks);
+  const hasFilters = Boolean(query || owner || statusParam !== null);
+
+  function taskLink(task: Task) {
+    return (
+      <Link className="nx-row-title" to={`${base}/tasks/${task.id}${search}`}
+        aria-current={task.id === taskId ? "true" : undefined} title={task.title}>{task.title}</Link>
+    );
+  }
+
+  function taskSummary(task: Task) {
+    const due = task.status === "done" ? null : dueState(task.due_date, todayISO);
+    return <div className="nx-row-sub">{task.owner_name || "No owner yet"}{due && due.kind !== "soon" ? ` · ${due.label}` : ""}</div>;
+  }
 
   return (
     <>
@@ -126,6 +180,40 @@ export default function Tasks() {
       </div>
       <ProjectTabs projectId={id} />
 
+      <div className="nx-toolbar nx-task-toolbar">
+        <div className="nx-seg" role="group" aria-label="Task view">
+          <button type="button" className="nx-seg-btn" aria-pressed={!board} onClick={() => setOption("view", "")}>List</button>
+          <button type="button" className="nx-seg-btn" aria-pressed={board} onClick={() => setOption("view", "board")}>Board</button>
+        </div>
+        <label className="nx-task-filter">
+          <span className="nx-sr-only">Search tasks</span>
+          <input type="search" className="nx-input" placeholder="Search tasks" value={query}
+            onChange={(e) => setOption("q", e.target.value, true)} />
+        </label>
+        <label className="nx-task-filter">
+          <span className="nx-sr-only">Filter by owner</span>
+          <select className="nx-input" value={owner} onChange={(e) => setOption("owner", e.target.value)}>
+            <option value="">All owners</option>
+            <option value="unassigned">Unassigned</option>
+            {owner && owner !== "unassigned" && !owners.has(owner) && <option value={owner}>Previous owner</option>}
+            {[...owners].sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) =>
+              <option key={key} value={key}>{name}</option>)}
+          </select>
+        </label>
+        <details className="nx-task-columns">
+          <summary className="nx-btn nx-btn-outline">{board ? "Columns" : "Status"}</summary>
+          <div className="nx-card nx-task-column-options" role="group" aria-label="Task statuses">
+            {STATUS_ORDER.map((status) => (
+              <label key={status} className="nx-check-row">
+                <input type="checkbox" checked={statuses.includes(status)} onChange={() => toggleColumn(status)} />
+                {STATUS_LABEL[status]}
+              </label>
+            ))}
+          </div>
+        </details>
+        {hasFilters && <button className="nx-btn nx-btn-outline" type="button" onClick={clearFilters}>Clear filters</button>}
+      </div>
+
       <div className={`nx-master${selected ? " nx-master-open" : ""}`}>
         <div className="nx-master-list">
           {!readOnly && (
@@ -136,28 +224,54 @@ export default function Tasks() {
               {addError && <p className="nx-error" role="alert" style={{ flexBasis: "100%", margin: 0 }}>{addError}</p>}
             </form>
           )}
-          {groups.length === 0 && (
+          {allGroups.length === 0 ? (
             <section className="nx-card nx-empty">
               <p className="nx-empty-title">No tasks yet</p>
-              <p>A rough list is enough to start. Add the first one above.</p>
+              {!readOnly && <p>A rough list is enough to start. Add the first one above.</p>}
             </section>
+          ) : visibleTasks.length === 0 && (
+            <p className="nx-card nx-empty" role="status">
+              {statuses.length === 0 ? "Select a status to show tasks." : "No tasks match these filters."}
+            </p>
           )}
-          {groups.map((g) => (
-            <section key={g.id} className="nx-card" style={{ overflow: "hidden" }} aria-labelledby={`nx-g-${g.id}`}>
-              <h2 className="nx-card-title" id={`nx-g-${g.id}`}>{g.title}</h2>
+          {board && allGroups.length > 0 && statuses.length > 0 && (
+            <div className="nx-task-board" aria-label="Task board" role="region">
+              {statuses.map((status) => {
+                const tasks = visibleTasks.filter((task) => task.status === status);
+                return (
+                  <section key={status} className="nx-task-lane" aria-labelledby={`nx-lane-${status}`}>
+                    <h2 className="nx-card-title" id={`nx-lane-${status}`}>
+                      <span className={`nx-pill nx-pill-${STATUS_PILL[status]}`}>{STATUS_LABEL[status]}</span>
+                      <span className="nx-hint">{tasks.length}</span>
+                    </h2>
+                    {tasks.length === 0 ? <p className="nx-hint">No tasks</p> : (
+                      <ul className="nx-task-cards">
+                        {tasks.map((task) => (
+                          <li key={task.id} className={`nx-task-card${task.id === taskId ? " nx-row-on" : ""}`}>
+                            {taskLink(task)}
+                            {taskSummary(task)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+          {!board && groups.map((group) => (
+            <section key={group.id} className="nx-card" style={{ overflow: "hidden" }} aria-labelledby={`nx-g-${group.id}`}>
+              <h2 className="nx-card-title" id={`nx-g-${group.id}`}>{group.title}</h2>
               <ul className="nx-list">
-                {g.tasks.map((t) => {
-                  const due = t.status === "done" ? null : dueState(t.due_date, todayISO);
-                  return (
-                    <li key={t.id} className={`nx-row${t.id === taskId ? " nx-row-on" : ""}`}>
-                      <div className="nx-row-main">
-                        <Link className="nx-row-title" to={`${base}/tasks/${t.id}`} aria-current={t.id === taskId ? "true" : undefined} title={t.title}>{t.title}</Link>
-                        <div className="nx-row-sub">{t.owner_name || "No owner yet"}{due && due.kind !== "soon" ? ` · ${due.label}` : ""}</div>
-                      </div>
-                      <span className={`nx-pill nx-pill-${STATUS_PILL[t.status]}`}>{STATUS_LABEL[t.status]}</span>
-                    </li>
-                  );
-                })}
+                {group.tasks.map((task) => (
+                  <li key={task.id} className={`nx-row${task.id === taskId ? " nx-row-on" : ""}`}>
+                    <div className="nx-row-main">
+                      {taskLink(task)}
+                      {taskSummary(task)}
+                    </div>
+                    <span className={`nx-pill nx-pill-${STATUS_PILL[task.status]}`}>{STATUS_LABEL[task.status]}</span>
+                  </li>
+                ))}
               </ul>
             </section>
           ))}
@@ -200,6 +314,7 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
   canRename: boolean;
   onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
 }) {
+  const { search } = useLocation();
   const [doneMeans, setDoneMeans] = useState(task.description ?? "");
   // A typed-in owner who is not a member ("Someone else").
   const [otherMode, setOtherMode] = useState(!task.owner_user_id && !!task.owner_name);
@@ -229,7 +344,7 @@ function TaskDetail({ task, data, readOnly, base, onChange, canPlan, onLinks, on
     <article className="nx-card nx-card-pad nx-detail" aria-labelledby="nx-task-title">
       <div className="nx-detail-top">
         <p className="nx-crumb">{phase ? `${phase.title} / ` : ""}Task</p>
-        <Link to={`${base}/tasks`} className="nx-link-muted">Close</Link>
+        <Link to={`${base}/tasks${search}`} className="nx-link-muted">Close</Link>
       </div>
       <div>
         <h2 className="nx-detail-title" id="nx-task-title">{task.title}</h2>
@@ -494,6 +609,7 @@ function WaitsOn({ task, data, base, canPlan, onLinks }: {
   onLinks: (fn: (links: TaskTaskLink[]) => TaskTaskLink[]) => void;
 }) {
   const toast = useToast();
+  const { search } = useLocation();
   const [pick, setPick] = useState("");
   const [busy, setBusy] = useState(false);
   const taskById = new Map(data.tasks.map((t) => [t.id, t]));
@@ -546,7 +662,7 @@ function WaitsOn({ task, data, base, canPlan, onLinks }: {
         <ul className="nx-list nx-mini-list" aria-labelledby="nx-waits-label">
           {waitsOn.map((l) => (
             <li key={l.id}>
-              <Link to={`${base}/tasks/${l.depends_on_task_id}`}>{taskById.get(l.depends_on_task_id)?.title ?? l.depends_on_title}</Link>
+              <Link to={`${base}/tasks/${l.depends_on_task_id}${search}`}>{taskById.get(l.depends_on_task_id)?.title ?? l.depends_on_title}</Link>
               {pill(l.depends_on_task_id)}
               {canPlan && (
                 <button type="button" className="nx-more" onClick={() => remove(l)} aria-label={`Stop waiting on ${taskById.get(l.depends_on_task_id)?.title ?? l.depends_on_title}`}>Remove</button>
@@ -574,7 +690,7 @@ function WaitsOn({ task, data, base, canPlan, onLinks }: {
           <ul className="nx-list nx-mini-list" aria-labelledby="nx-needed-label">
             {neededBy.map((l) => (
               <li key={l.id}>
-                <Link to={`${base}/tasks/${l.task_id}`}>{taskById.get(l.task_id)?.title ?? l.task_title}</Link>
+                <Link to={`${base}/tasks/${l.task_id}${search}`}>{taskById.get(l.task_id)?.title ?? l.task_title}</Link>
                 {pill(l.task_id)}
               </li>
             ))}

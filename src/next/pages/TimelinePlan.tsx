@@ -9,10 +9,11 @@ import { ITEM_STATUSES, ITEM_TYPES, datesProblem, datesToSend, itemSub, planSect
  * dates, and the link that shares them. These are the project's roadmap
  * items; the Roadmap tab's lanes are shown, not edited, here.
  */
-export function TimelinePlan({ project, items, canEdit, onChanged }: {
+export function TimelinePlan({ project, items, canEdit, onChanged, showItems = true }: {
   project: Project;
   items: RoadmapItem[];
   canEdit: boolean;
+  showItems?: boolean;
   onChanged: () => Promise<void> | void;
 }) {
   const toast = useToast();
@@ -88,7 +89,7 @@ export function TimelinePlan({ project, items, canEdit, onChanged }: {
 
   return (
     <>
-      <section className="nx-card nx-plan" aria-labelledby="nx-plan-title">
+      {showItems && <section className="nx-card nx-plan" aria-labelledby="nx-plan-title">
         <div className="nx-plan-head">
           <div>
             <h2 className="nx-card-title" id="nx-plan-title">Phases and milestones</h2>
@@ -137,7 +138,7 @@ export function TimelinePlan({ project, items, canEdit, onChanged }: {
             <ul className="nx-list">{notes.map(row)}</ul>
           </>
         )}
-      </section>
+      </section>}
 
       {(canEdit || project.roadmap_share_enabled) && <ShareCard project={project} canEdit={canEdit} onChanged={onChanged} />}
     </>
