@@ -1679,3 +1679,9 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-risk-filters .nx-field { flex: 1 1 155px; min-width: 0; margin: 0; }
 .nx-risk-filters .nx-input { width: 100%; }
 .nx-risk-filter-results { margin: 0; padding: 0 16px 10px; }
+
+.nx-linked-issue { padding-top: 10px; border-top: 1px solid var(--nx-line); }
+.nx-linked-issue summary { min-height: 44px; padding-block: 10px; color: var(--nx-olive); font-weight: 600; cursor: pointer; }
+.nx-linked-issue form { margin-bottom: 8px; }
+.nx-linked-risk { margin-bottom: 12px; overflow-wrap: anywhere; }
+.nx-linked-issue-impact { white-space: pre-wrap; }

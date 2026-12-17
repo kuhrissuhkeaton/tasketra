@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
 import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
+import { db } from "../../lib/db.ts";
 import issuesHandler from "../issues.mts";
 
 // v190 (Phase 5): description and owner_name are set-or-clear on PATCH,
@@ -29,6 +30,38 @@ describe("issue description/owner set-or-clear", () => {
   });
   beforeEach(async () => {
     await resetTestDb();
+  });
+
+  it("creates one linked issue per request and preserves the original assessment", async () => {
+    const owner = await createTestUser("linked-issue@example.com");
+    const outsider = await createTestUser("outside-linked-issue@example.com");
+    const project = await createTestProject(owner.id);
+    const other = await createTestProject(owner.id);
+    const [risk] = await db().sql`
+      INSERT INTO risks (project_id, title, probability, impact, probability_score, impact_score)
+      VALUES (${project.id}, 'Vendor date slips', 'medium', 'high', 3, 5)
+      RETURNING id
+    `;
+    const requestId = crypto.randomUUID();
+    const details = { sourceRiskId: risk.id, requestId, title: "Vendor missed delivery", description: "Test launch blocked", ownerName: "Jordan", severity: "critical" };
+    expect((await create(outsider, project.id, details)).status).toBe(404);
+    expect((await create(owner, other.id, details)).status).toBe(404);
+    expect((await create(owner, project.id, { ...details, requestId: "bad-id" })).status).toBe(400);
+    const responses = await Promise.all([create(owner, project.id, details), create(owner, project.id, details)]);
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 201]);
+    for (const response of responses) {
+      const { issue } = await jsonBody<{ issue: { id: string; source_risk_id: string } }>(response);
+      expect(issue).toMatchObject({
+        id: requestId, status: "open", owner_name: "Jordan", severity: "critical", source_risk_id: risk.id,
+        source_risk_snapshot: { title: "Vendor date slips", probability: "medium", impact: "high", probability_score: 3, impact_score: 5 },
+      });
+    }
+    const [original] = await db().sql`SELECT title, status FROM risks WHERE id = ${risk.id}`;
+    expect(original).toMatchObject({ title: "Vendor date slips", status: "open" });
+    await db().sql`UPDATE risks SET title = 'Updated vendor risk', impact = 'medium' WHERE id = ${risk.id}`;
+    const { issues } = await list(owner, project.id);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].source_risk_snapshot).toMatchObject({ title: "Vendor date slips", impact: "high" });
   });
 
   it("an explicit null clears description and owner; an absent key leaves them alone", async () => {

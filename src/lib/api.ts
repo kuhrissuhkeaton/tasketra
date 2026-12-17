@@ -520,6 +520,8 @@ export type Issue = {
   status: "open" | "in_progress" | "resolved";
   owner_name: string | null;
   resolution: string | null;
+  source_risk_id?: string | null;
+  source_risk_snapshot?: Pick<Risk, "title" | "probability" | "impact" | "probability_score" | "impact_score"> | null;
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
@@ -527,6 +529,22 @@ export type Issue = {
 
 /** The emails a person can turn off (Settings > Notifications). All start on. */
 export type EmailPreferences = { decisionResponses: boolean; inviteAccepted: boolean; founderNews: boolean };
+
+export type RaidQueueItem = {
+  id: string;
+  project_id: string;
+  kind: "risk" | "issue" | "assumption" | "dependency" | "decision";
+  title: string;
+  owner: string | null;
+  due_date: string | null;
+  next_step: string | null;
+  priority: boolean;
+};
+
+export type RaidQueue = {
+  projects: { id: string; name: string }[];
+  items: RaidQueueItem[];
+};
 
 export type Risk = {
   id: string;
@@ -1736,6 +1754,12 @@ export const api = {
     request<{ ok: true }>(`/decisions?id=${id}&recordId=${recordId}`, { method: "DELETE" }),
 
   listIssues: (projectId: string) => request<{ issues: Issue[] }>(`/issues?projectId=${projectId}`),
+  createLinkedIssue: (projectId: string, sourceRiskId: string, requestId: string,
+    title: string, description: string, severity: Issue["severity"], ownerName: string) =>
+    request<{ issue: Issue }>("/issues", {
+      method: "POST",
+      body: JSON.stringify({ projectId, sourceRiskId, requestId, title, description, severity, ownerName }),
+    }),
   createIssue: (projectId: string, title: string, description?: string, severity?: Issue["severity"], ownerName?: string, status?: Issue["status"]) =>
     request<{ issue: Issue }>("/issues", {
       method: "POST",
@@ -1753,6 +1777,7 @@ export const api = {
   restoreIssue: (id: string) =>
     request<{ ok: true }>("/issues", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
+  getRaidQueue: () => request<RaidQueue>("/raid-queue"),
   listRisks: (projectId: string) => request<{ risks: Risk[] }>(`/risks?projectId=${projectId}`),
   createRisk: (
     projectId: string,

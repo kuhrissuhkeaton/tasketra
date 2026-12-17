@@ -8,6 +8,7 @@ import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
 import { withSentry } from "../lib/sentry.ts";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_SEVERITIES = ["low", "medium", "high", "critical"];
 const VALID_STATUSES = ["open", "in_progress", "resolved"];
 const ISSUE_FIELDS = [
@@ -36,7 +37,7 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const issues = await database.sql`
-      SELECT id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at
+      SELECT id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at, source_risk_id, source_risk_snapshot
       FROM issues WHERE project_id = ${projectId} AND deleted_at IS NULL
       ORDER BY
         CASE status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,
@@ -49,7 +50,7 @@ export default withSentry(async (req: Request) => {
   if (req.method === "POST") {
     const body = await req.json().catch(() => null) as any;
     const projectId = body?.projectId;
-    const title = (body?.title || "").trim();
+    const title = typeof body?.title === "string" ? body.title.trim() : "";
     if (!projectId || !title) return json({ error: "projectId and title are required." }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
     { const refused = await refuseUnlessRole(userId, projectId, "raise_risk"); if (refused) return refused; }
@@ -58,13 +59,49 @@ export default withSentry(async (req: Request) => {
     if (body?.status && !VALID_STATUSES.includes(body.status)) {
       return json({ error: "Invalid status." }, { status: 400 });
     }
+    if (body?.sourceRiskId !== undefined) {
+      const { sourceRiskId, requestId } = body;
+      if (typeof sourceRiskId !== "string" || !UUID.test(sourceRiskId) ||
+          typeof requestId !== "string" || !UUID.test(requestId) || title.length > 250 ||
+          (body.description != null && (typeof body.description !== "string" || body.description.length > 5000)) ||
+          (body.ownerName != null && (typeof body.ownerName !== "string" || body.ownerName.length > 200))) {
+        return json({ error: "Check the issue title, source risk, and issue details." }, { status: 400 });
+      }
+
+      // Read the source and capture its assessment in the same statement as
+      // the insert. A repeated request can only return its own linked issue.
+      const [linked] = await database.sql`
+        INSERT INTO issues (id, project_id, title, description, severity, owner_name, status, source_risk_id, source_risk_snapshot)
+        SELECT ${requestId}, project_id, ${title}, ${body.description?.trim() || null}, ${severity},
+          ${body.ownerName?.trim() || null}, 'open', id,
+          jsonb_build_object('title', title, 'probability', probability, 'impact', impact,
+            'probability_score', probability_score, 'impact_score', impact_score)
+        FROM risks WHERE id = ${sourceRiskId} AND project_id = ${projectId} AND deleted_at IS NULL
+        ON CONFLICT (id) DO NOTHING
+        RETURNING id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at,
+          source_risk_id, source_risk_snapshot
+      `;
+      if (linked) {
+        await logActivity(database, { projectId, entityType: "issue", entityId: linked.id, entityTitle: linked.title, action: "created" });
+        return json({ issue: linked }, { status: 201 });
+      }
+      const [existing] = await database.sql`
+        SELECT id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at,
+          source_risk_id, source_risk_snapshot
+        FROM issues WHERE id = ${requestId} AND project_id = ${projectId} AND source_risk_id = ${sourceRiskId}
+          AND deleted_at IS NULL
+      `;
+      if (existing) return json({ issue: existing });
+      return json({ error: "The source risk is unavailable or the issue could not be linked." }, { status: 404 });
+    }
+
     const status = VALID_STATUSES.includes(body?.status) ? body.status : "open";
     const resolvedAt = status === "resolved" ? new Date() : null;
 
     const [issue] = await database.sql`
       INSERT INTO issues (project_id, title, description, severity, owner_name, status, resolved_at)
       VALUES (${projectId}, ${title}, ${body?.description || null}, ${severity}, ${body?.ownerName || null}, ${status}, ${resolvedAt})
-      RETURNING id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at
+      RETURNING id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at, source_risk_id, source_risk_snapshot
     `;
     await logActivity(database, { projectId, entityType: "issue", entityId: issue.id, entityTitle: issue.title, action: "created" });
     return json({ issue }, { status: 201 });
@@ -120,7 +157,7 @@ export default withSentry(async (req: Request) => {
         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
         updated_at = now()
       WHERE id = ${id}
-      RETURNING id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at
+      RETURNING id, title, description, severity, status, owner_name, resolution, created_at, updated_at, resolved_at, source_risk_id, source_risk_snapshot
     `;
 
     const summary = diffSummary(existing, {

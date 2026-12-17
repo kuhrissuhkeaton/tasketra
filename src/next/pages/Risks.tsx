@@ -10,6 +10,7 @@ import { LoadError, Loading } from "../states";
 import { useToast } from "../Toast";
 import { decisionWords, meetingLabel } from "../meetings";
 import { AskDecision, DecisionManage, WaitingDecision } from "./DecisionActions";
+import { LinkedIssueForm } from "./LinkedIssueForm";
 import {
   ASSUMPTION_STATUS_LABEL, ISSUE_STATUS_LABEL, LEVELS, LEVEL_LABEL, RISK_STATUS_LABEL, SEVERITY_LABEL,
   DEP_DIRECTION_LABEL, DEP_STATUS_LABEL, activeAssumptions, activeDependencies, activeIssues, activeRisks, dependencyLate,
@@ -37,7 +38,13 @@ export default function Risks() {
   const [riskFilters, setRiskFilters] = useState(EMPTY_RISK_FILTERS);
   const [openId, setOpenId] = useState<string | null>(null);
   const linkedDecision = show === "decisions" ? params.get("decision") : null;
-  useEffect(() => { setOpenId(linkedDecision); }, [linkedDecision, id]);
+  const linkedRisk = show === "risks" ? params.get("risk") : null;
+  const linkedIssue = show === "issues" ? params.get("issue") : null;
+  const linkedAssumption = show === "assumptions" ? params.get("assumption") : null;
+  const linkedDependency = show === "dependencies" ? params.get("dependency") : null;
+  const linkedItem = linkedDecision || linkedRisk || linkedIssue || linkedAssumption || linkedDependency;
+  useEffect(() => { setOpenId(linkedItem); }, [linkedItem, id]);
+  useEffect(() => { if (linkedRisk) setRiskFilters(EMPTY_RISK_FILTERS); }, [linkedRisk]);
   useEffect(() => { setRiskFilters(EMPTY_RISK_FILTERS); }, [id]);
   const causeRef = useRef<HTMLInputElement>(null);
   const readOnly = user?.plan === "paused";
@@ -118,6 +125,8 @@ export default function Risks() {
   const assumptions = activeAssumptions(data.assumptions);
   const decisions = openDecisions(data.decisions);
   const dependencies = activeDependencies(data.dependencies);
+  const requestedRisk = data.risks.find((risk) => risk.id === linkedRisk && risk.status === "resolved");
+  const requestedIssue = data.issues.find((issue) => issue.id === linkedIssue && issue.status === "resolved");
   const counts: Record<Show, number> = { risks: risks.length, issues: issues.length, assumptions: assumptions.length, decisions: decisions.length, dependencies: dependencies.length };
   // Dependencies are part of the plan, so only those who can change the plan edit them.
   const canPlan = data.project.can_manage === true && !readOnly;
@@ -153,12 +162,18 @@ export default function Risks() {
           </div>
           <div id="nx-log-panel" role="tabpanel" aria-labelledby={`nx-tab-${show}`}>
             {show === "risks" && (
-              <RiskList risks={risks} filters={riskFilters} setFilters={setRiskFilters} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(r, p, w) => save("risks", r, p, w)} />
+              <RiskList risks={requestedRisk ? [...risks, requestedRisk] : risks} filters={riskFilters}
+                setFilters={setRiskFilters} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId}
+                projectId={id} base={base} issues={data.issues} onIssueCreated={(issue) => {
+                  setData((d) => d && { ...d, issues: [...d.issues.filter((item) => item.id !== issue.id), issue] });
+                  setParams({ show: "issues", issue: issue.id });
+                  toast.show({ title: "Issue created", detail: "The original risk is linked." });
+                }} save={(r, p, w) => save("risks", r, p, w)} />
             )}
             {show === "issues" && (
               <>
                 {!readOnly && <QuickAdd label="New issue" placeholder="Something that is already going wrong" onAdd={async (title) => { const { issue } = await api.createIssue(id, title); added("issues", issue, "Issue added"); }} />}
-                <IssueList issues={issues} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(i, p, w) => save("issues", i, p, w)} />
+                <IssueList base={base} sourceRisks={data.risks} issues={requestedIssue ? [...issues, requestedIssue] : issues} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(i, p, w) => save("issues", i, p, w)} />
               </>
             )}
             {show === "assumptions" && (
@@ -220,8 +235,12 @@ type ListProps<T> = {
   save: (item: T, patch: Partial<T>, words: Words) => void;
 };
 
-function RiskList({ risks, filters, setFilters, ...p }: ListProps<Risk> & {
+function RiskList({ risks, filters, setFilters, projectId, base, issues, onIssueCreated, ...p }: ListProps<Risk> & {
   risks: Risk[];
+  projectId: string;
+  base: string;
+  issues: Issue[];
+  onIssueCreated: (issue: Issue) => void;
   filters: RiskFilters;
   setFilters: (filters: RiskFilters) => void;
 }) {
@@ -283,6 +302,7 @@ function RiskList({ risks, filters, setFilters, ...p }: ListProps<Risk> & {
       <ul className="nx-list">
         {matching.map(({ risk: r, number }) => {
           const review = r.next_review_date?.slice(0, 10);
+          const linked = issues.filter((issue) => issue.source_risk_id === r.id);
           return (
             <Item key={r.id} id={r.id} {...p}
               title={r.title}
@@ -310,6 +330,13 @@ function RiskList({ risks, filters, setFilters, ...p }: ListProps<Risk> & {
               </div>
               <TextField label="Next step" value={r.mitigation} placeholder="What will you do to make it less likely or less harmful?" disabled={p.readOnly}
                 onSave={(v) => p.save(r, { mitigation: v }, { title: "Next step saved" })} />
+              {linked.length > 0 && <ul className="nx-plain-list">
+                {linked.map((issue) => <li key={issue.id}>
+                  <Link to={`${base}/risks?show=issues&issue=${issue.id}`}>Linked issue: {issue.title}</Link>
+                </li>)}
+              </ul>}
+              {!p.readOnly && r.status !== "resolved" &&
+                <LinkedIssueForm projectId={projectId} risk={r} onCreated={onIssueCreated} />}
             </Item>
           );
         })}
@@ -318,7 +345,7 @@ function RiskList({ risks, filters, setFilters, ...p }: ListProps<Risk> & {
   );
 }
 
-function IssueList({ issues, ...p }: ListProps<Issue> & { issues: Issue[] }) {
+function IssueList({ issues, base, sourceRisks, ...p }: ListProps<Issue> & { issues: Issue[]; base: string; sourceRisks: Risk[] }) {
   if (issues.length === 0) return <Empty title="No open issues" text="An issue is a risk that has already happened. None right now." />;
   return (
     <ul className="nx-list">
@@ -330,6 +357,16 @@ function IssueList({ issues, ...p }: ListProps<Issue> & { issues: Issue[] }) {
           next={!x.owner_name ? "Needs an owner" : undefined}
           warn={!x.owner_name}
         >
+          {x.source_risk_snapshot && <div className="nx-linked-risk">
+            <p>Source risk: {sourceRisks.some((risk) => risk.id === x.source_risk_id)
+              ? <Link to={`${base}/risks?risk=${x.source_risk_id}`}>{x.source_risk_snapshot.title}</Link>
+              : x.source_risk_snapshot.title}
+            </p>
+            <p className="nx-hint">
+              Original assessment · {LEVEL_LABEL[x.source_risk_snapshot.probability]} likelihood · {LEVEL_LABEL[x.source_risk_snapshot.impact]} impact
+            </p>
+          </div>}
+          {x.source_risk_snapshot && x.description && <p className="nx-row-sub nx-linked-issue-impact">{x.description}</p>}
           <div className="nx-edit-grid">
             <label className="nx-field">
               <span className="nx-field-label">Severity</span>

@@ -15,6 +15,7 @@ import Tasks from "./pages/Tasks";
 import Timeline, { TimelinePicker } from "./pages/Timeline";
 import Report from "./pages/Report";
 import Risks from "./pages/Risks";
+import RisksQueue from "./pages/RisksQueue";
 import Inbox from "./pages/Inbox";
 import MyWork from "./pages/MyWork";
 import Reports from "./pages/Reports";
@@ -105,7 +106,7 @@ function Pages() {
         <Route path="workload" element={<Workload />} />
         <Route path="projects/:id/budget" element={<Budget />} />
         <Route path="budget" element={<ProjectPicker title="Budget" area="budget" />} />
-        <Route path="risks" element={<ProjectPicker title="Risks and decisions" area="risks" />} />
+        <Route path="risks" element={<RisksQueue />} />
         <Route path="meetings" element={<MeetingAgenda />} />
         <Route path="programs" element={<Programs />} />
         <Route path="programs/:programId" element={<Programs />} />
