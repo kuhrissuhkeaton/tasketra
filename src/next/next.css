@@ -1673,3 +1673,9 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
 .nx-meet-topic-order { padding-inline-start: 20px; }
 .nx-meet-topic-order li { overflow-wrap: anywhere; }
 .nx-meet-topic-order .nx-pill { margin-inline-start: 8px; }
+
+/* Project risk register filters */
+.nx-risk-filters { align-items: flex-end; gap: 10px; padding: 14px 16px; }
+.nx-risk-filters .nx-field { flex: 1 1 155px; min-width: 0; margin: 0; }
+.nx-risk-filters .nx-input { width: 100%; }
+.nx-risk-filter-results { margin: 0; padding: 0 16px 10px; }

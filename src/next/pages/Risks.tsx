@@ -21,6 +21,8 @@ type Show = "risks" | "issues" | "assumptions" | "decisions" | "dependencies";
 const SHOWS: Show[] = ["risks", "issues", "assumptions", "decisions", "dependencies"];
 const SHOW_LABEL: Record<Show, string> = { risks: "Risks", issues: "Issues", assumptions: "Assumptions", decisions: "Decisions", dependencies: "Dependencies" };
 type Kind = "risks" | "issues" | "assumptions" | "dependencies";
+type RiskFilters = { search: string; owner: string; likelihood: string; impact: string; review: string };
+const EMPTY_RISK_FILTERS: RiskFilters = { search: "", owner: "", likelihood: "", impact: "", review: "" };
 type Words = { title: string; detail?: string };
 
 /** Risks and decisions (mockup R3): everything that could go wrong or needs an answer, with one owner each. */
@@ -32,9 +34,11 @@ export default function Risks() {
   const toast = useToast();
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
+  const [riskFilters, setRiskFilters] = useState(EMPTY_RISK_FILTERS);
   const [openId, setOpenId] = useState<string | null>(null);
   const linkedDecision = show === "decisions" ? params.get("decision") : null;
   useEffect(() => { setOpenId(linkedDecision); }, [linkedDecision, id]);
+  useEffect(() => { setRiskFilters(EMPTY_RISK_FILTERS); }, [id]);
   const causeRef = useRef<HTMLInputElement>(null);
   const readOnly = user?.plan === "paused";
   useDocumentTitle(data ? `Risks and decisions · ${data.project.name}` : "Risks and decisions");
@@ -149,7 +153,7 @@ export default function Risks() {
           </div>
           <div id="nx-log-panel" role="tabpanel" aria-labelledby={`nx-tab-${show}`}>
             {show === "risks" && (
-              <RiskList risks={risks} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(r, p, w) => save("risks", r, p, w)} />
+              <RiskList risks={risks} filters={riskFilters} setFilters={setRiskFilters} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(r, p, w) => save("risks", r, p, w)} />
             )}
             {show === "issues" && (
               <>
@@ -182,6 +186,7 @@ export default function Risks() {
             <AddRisk causeRef={causeRef} onAdd={async (title, likelihood, impact) => {
               const { risk } = await api.createRisk(id, title, undefined, likelihood, impact);
               pick("risks");
+              setRiskFilters(EMPTY_RISK_FILTERS);
               added("risks", risk, "Risk added");
             }} />
           )}
@@ -215,34 +220,101 @@ type ListProps<T> = {
   save: (item: T, patch: Partial<T>, words: Words) => void;
 };
 
-function RiskList({ risks, ...p }: ListProps<Risk> & { risks: Risk[] }) {
+function RiskList({ risks, filters, setFilters, ...p }: ListProps<Risk> & {
+  risks: Risk[];
+  filters: RiskFilters;
+  setFilters: (filters: RiskFilters) => void;
+}) {
   if (risks.length === 0) return <Empty title="No open risks" text="Write one down as soon as you think of it. A risk is anything that might go wrong." />;
+  const today = todayKeyInZone();
+  const owners = [...new Set(risks.flatMap(({ owner_name }) => owner_name?.trim() || []))].sort((a, b) => a.localeCompare(b));
+  const term = filters.search.trim().toLowerCase();
+  const filtering = Object.values(filters).some(Boolean);
+  const matching = risks.map((risk, number) => ({ risk, number })).filter(({ risk }) => {
+    const date = risk.next_review_date?.slice(0, 10);
+    const owner = risk.owner_name?.trim();
+    const matchesReview = filters.review === "due" ? Boolean(date && date <= today) : filters.review === "unscheduled" ? !date : true;
+    return matchesReview &&
+      (!filters.owner || filters.owner === (owner ? `name:${owner}` : "unassigned")) &&
+      (!filters.likelihood || filters.likelihood === risk.probability) &&
+      (!filters.impact || filters.impact === risk.impact) &&
+      [risk.title, risk.description, risk.mitigation].some((value) => value?.toLowerCase().includes(term));
+  });
+
   return (
-    <ul className="nx-list">
-      {risks.map((r, i) => (
-        <Item key={r.id} id={r.id} {...p}
-          title={r.title}
-          tag={`R${i + 1}`}
-          facts={[`Likelihood: ${LEVEL_LABEL[r.probability]}`, `Impact: ${LEVEL_LABEL[r.impact]}`, `Owner: ${r.owner_name || "No one yet"}`, ...(r.status === "monitoring" ? ["Watching"] : [])]}
-          next={r.mitigation ? `Next step: ${r.mitigation}` : "No next step yet"}
-          warn={!r.owner_name || !r.mitigation}
-        >
-          <div className="nx-edit-grid">
-            <LevelSelect label="Likelihood" value={r.probability} disabled={p.readOnly} onChange={(v) => p.save(r, { probability: v }, { title: `Likelihood set to ${LEVEL_LABEL[v]}` })} />
-            <LevelSelect label="Impact" value={r.impact} disabled={p.readOnly} onChange={(v) => p.save(r, { impact: v }, { title: `Impact set to ${LEVEL_LABEL[v]}` })} />
-            <OwnerField value={r.owner_name} people={p.people} disabled={p.readOnly} onSave={(v) => p.save(r, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
-            <label className="nx-field">
-              <span className="nx-field-label">Status</span>
-              <select className="nx-input" value={r.status} disabled={p.readOnly} onChange={(e) => p.save(r, { status: e.target.value as Risk["status"] }, { title: `Marked ${RISK_STATUS_LABEL[e.target.value as Risk["status"]].toLowerCase()}` })}>
-                {(Object.keys(RISK_STATUS_LABEL) as Risk["status"][]).map((s) => <option key={s} value={s}>{RISK_STATUS_LABEL[s]}</option>)}
-              </select>
-            </label>
-          </div>
-          <TextField label="Next step" value={r.mitigation} placeholder="What will you do to make it less likely or less harmful?" disabled={p.readOnly}
-            onSave={(v) => p.save(r, { mitigation: v }, { title: "Next step saved" })} />
-        </Item>
-      ))}
-    </ul>
+    <>
+      <div className="nx-toolbar nx-risk-filters">
+        <label className="nx-field">
+          <span className="nx-field-label">Search risks</span>
+          <input className="nx-input" type="search" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
+        </label>
+        <label className="nx-field">
+          <span className="nx-field-label">Filter by owner</span>
+          <select className="nx-input" value={filters.owner} onChange={(e) => setFilters({ ...filters, owner: e.target.value })}>
+            <option value="">All owners</option>
+            <option value="unassigned">Unassigned</option>
+            {filters.owner.startsWith("name:") && !owners.includes(filters.owner.slice(5)) &&
+              <option value={filters.owner}>{filters.owner.slice(5)}</option>}
+            {owners.map((owner) => <option key={owner} value={`name:${owner}`}>{owner}</option>)}
+          </select>
+        </label>
+        {(["likelihood", "impact"] as const).map((field) => (
+          <label className="nx-field" key={field}>
+            <span className="nx-field-label">{field === "likelihood" ? "Filter by likelihood" : "Filter by impact"}</span>
+            <select className="nx-input" value={filters[field]} onChange={(e) => setFilters({ ...filters, [field]: e.target.value })}>
+              <option value="">Any</option>
+              {LEVELS.map((level) => <option key={level} value={level}>{LEVEL_LABEL[level]}</option>)}
+            </select>
+          </label>
+        ))}
+        <label className="nx-field">
+          <span className="nx-field-label">Filter by review date</span>
+          <select className="nx-input" value={filters.review} onChange={(e) => setFilters({ ...filters, review: e.target.value })}>
+            <option value="">Any review date</option>
+            <option value="due">Due today or overdue</option>
+            <option value="unscheduled">No date set</option>
+          </select>
+        </label>
+        {filtering && <button type="button" className="nx-btn nx-btn-outline" onClick={() => setFilters(EMPTY_RISK_FILTERS)}>Clear filters</button>}
+      </div>
+      {filtering && <p className="nx-hint nx-risk-filter-results" role="status">
+        {matching.length === 0 ? "No open risks match these filters." : `${matching.length} of ${risks.length} open risks shown`}
+      </p>}
+      <ul className="nx-list">
+        {matching.map(({ risk: r, number }) => {
+          const review = r.next_review_date?.slice(0, 10);
+          return (
+            <Item key={r.id} id={r.id} {...p}
+              title={r.title}
+              tag={`R${number + 1}`}
+              facts={[`Likelihood: ${LEVEL_LABEL[r.probability]}`, `Impact: ${LEVEL_LABEL[r.impact]}`, `Owner: ${r.owner_name || "No one yet"}`, ...(r.status === "monitoring" ? ["Watching"] : []), review ? `Review: ${fmtDay(review)}${review < today ? " (overdue)" : ""}` : "No review date"]}
+              next={r.mitigation ? `Next step: ${r.mitigation}` : "No next step yet"}
+              warn={!r.owner_name || !r.mitigation}
+            >
+              <div className="nx-edit-grid">
+                <LevelSelect label="Likelihood" value={r.probability} disabled={p.readOnly} onChange={(v) => p.save(r, { probability: v }, { title: `Likelihood set to ${LEVEL_LABEL[v]}` })} />
+                <LevelSelect label="Impact" value={r.impact} disabled={p.readOnly} onChange={(v) => p.save(r, { impact: v }, { title: `Impact set to ${LEVEL_LABEL[v]}` })} />
+                <OwnerField value={r.owner_name} people={p.people} disabled={p.readOnly} onSave={(v) => p.save(r, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
+                <label className="nx-field">
+                  <span className="nx-field-label">Next review</span>
+                  <input type="date" className="nx-input" value={review ?? ""} disabled={p.readOnly}
+                    onChange={(e) => p.save({ ...r, next_review_date: review ?? null }, { next_review_date: e.target.value || null },
+                      { title: e.target.value ? "Review date saved" : "Review date cleared" })} />
+                </label>
+                <label className="nx-field">
+                  <span className="nx-field-label">Status</span>
+                  <select className="nx-input" value={r.status} disabled={p.readOnly} onChange={(e) => p.save(r, { status: e.target.value as Risk["status"] }, { title: `Marked ${RISK_STATUS_LABEL[e.target.value as Risk["status"]].toLowerCase()}` })}>
+                    {(Object.keys(RISK_STATUS_LABEL) as Risk["status"][]).map((s) => <option key={s} value={s}>{RISK_STATUS_LABEL[s]}</option>)}
+                  </select>
+                </label>
+              </div>
+              <TextField label="Next step" value={r.mitigation} placeholder="What will you do to make it less likely or less harmful?" disabled={p.readOnly}
+                onSave={(v) => p.save(r, { mitigation: v }, { title: "Next step saved" })} />
+            </Item>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 

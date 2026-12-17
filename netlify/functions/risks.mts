@@ -20,6 +20,7 @@ const RISK_FIELDS = [
   { key: "mitigation", label: "mitigation" },
   { key: "owner_name", label: "owner" },
   { key: "status", label: "status" },
+  { key: "next_review_date", label: "next review" },
 ];
 
 // v157: numeric scores (1-5), the scales real plans rank risks by. The band
@@ -76,7 +77,7 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
 
     const risks = await database.sql`
-      SELECT id, title, description, probability, impact, probability_score, impact_score, mitigation, owner_name, status, created_at, updated_at, resolved_at
+      SELECT id, title, description, probability, impact, probability_score, impact_score, mitigation, owner_name, status, created_at, updated_at, resolved_at, next_review_date
       FROM risks WHERE project_id = ${projectId} AND deleted_at IS NULL
       ORDER BY
         CASE status WHEN 'open' THEN 0 WHEN 'monitoring' THEN 1 ELSE 2 END,
@@ -116,7 +117,7 @@ export default withSentry(async (req: Request) => {
     const [risk] = await database.sql`
       INSERT INTO risks (project_id, title, description, probability, impact, probability_score, impact_score, mitigation, owner_name, status, resolved_at)
       VALUES (${projectId}, ${title}, ${body?.description || null}, ${probability}, ${impact}, ${scores ? scores[0] : null}, ${scores ? scores[1] : null}, ${body?.mitigation || null}, ${body?.ownerName || null}, ${status}, ${resolvedAt})
-      RETURNING id, title, description, probability, impact, probability_score, impact_score, mitigation, owner_name, status, created_at, updated_at, resolved_at
+      RETURNING id, title, description, probability, impact, probability_score, impact_score, mitigation, owner_name, status, created_at, updated_at, resolved_at, next_review_date
     `;
     await logActivity(database, { projectId, entityType: "risk", entityId: risk.id, entityTitle: risk.title, action: "created" });
     return json({ risk }, { status: 201 });
@@ -167,6 +168,17 @@ export default withSentry(async (req: Request) => {
     // removed. Absent key still leaves the field alone.
     const hasDescription = "description" in body;
     const nextDescription: string | null = hasDescription ? (body.description ?? null) : null;
+    const hasReviewDate = "nextReviewDate" in body;
+    const nextReviewDate = hasReviewDate ? body.nextReviewDate : null;
+    if (nextReviewDate !== null) {
+      if (typeof nextReviewDate !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nextReviewDate) || nextReviewDate.startsWith("0000")) {
+        return json({ error: "Choose a valid next review date." }, { status: 400 });
+      }
+      const parsed = new Date(nextReviewDate);
+      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== nextReviewDate) {
+        return json({ error: "Choose a valid next review date." }, { status: 400 });
+      }
+    }
     const hasOwner = "ownerName" in body;
     const nextOwner: string | null = hasOwner ? (body.ownerName ?? null) : null;
 
@@ -188,11 +200,12 @@ export default withSentry(async (req: Request) => {
         impact_score = CASE WHEN ${hasScores} THEN ${nextImpactScore} ELSE impact_score END,
         mitigation = CASE WHEN ${hasMitigation} THEN ${nextMitigation} ELSE mitigation END,
         owner_name = CASE WHEN ${hasOwner} THEN ${nextOwner} ELSE owner_name END,
+        next_review_date = CASE WHEN ${hasReviewDate} THEN ${nextReviewDate}::date ELSE next_review_date END,
         status = COALESCE(${body.status ?? null}, status),
         resolved_at = CASE WHEN ${body.status ?? null} = 'resolved' THEN now() ELSE resolved_at END,
         updated_at = now()
       WHERE id = ${id}
-      RETURNING id, title, description, probability, impact, probability_score, impact_score, mitigation, owner_name, status, created_at, updated_at, resolved_at
+      RETURNING id, title, description, probability, impact, probability_score, impact_score, mitigation, owner_name, status, created_at, updated_at, resolved_at, next_review_date
     `;
 
     const summary = diffSummary(existing, {
@@ -201,6 +214,7 @@ export default withSentry(async (req: Request) => {
       probability_score: hasScores ? nextProbabilityScore : undefined,
       impact_score: hasScores ? nextImpactScore : undefined,
       mitigation: hasMitigation ? nextMitigation : undefined, owner_name: hasOwner ? nextOwner : undefined, status: body.status,
+      next_review_date: hasReviewDate ? nextReviewDate : undefined,
     }, RISK_FIELDS);
     await logActivity(database, { projectId: existing.project_id, entityType: "risk", entityId: id, entityTitle: risk.title, action: "updated", summary });
 

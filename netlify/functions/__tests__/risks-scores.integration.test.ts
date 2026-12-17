@@ -43,6 +43,28 @@ describe("risk numeric scores", () => {
     expect(risk.impact).toBe("high");
   });
 
+  it("sets and clears a review date without changing risk scoring or mitigation", async () => {
+    const owner = await createTestUser("risk-review@example.com");
+    const outsider = await createTestUser("risk-review-outsider@example.com");
+    const project = await createTestProject(owner.id);
+    type RiskResponse = { risk: { id: string; next_review_date: string | null } };
+    const { risk } = await jsonBody<RiskResponse>(await create(owner, project.id, {
+      probabilityScore: 4, impactScore: 5, mitigation: "Book a backup.",
+    }));
+    expect(risk.next_review_date).toBeNull();
+    expect((await patch(outsider, risk.id, { nextReviewDate: "2027-01-04" })).status).toBe(404);
+    expect((await patch(owner, risk.id, { nextReviewDate: "2027-02-29" })).status).toBe(400);
+    const saved = await patch(owner, risk.id, { nextReviewDate: "2027-01-04" });
+    expect(saved.status).toBe(200);
+    expect((await jsonBody<RiskResponse>(saved)).risk.next_review_date?.slice(0, 10)).toBe("2027-01-04");
+    const unchanged = await patch(owner, risk.id, { status: "monitoring" });
+    expect((await jsonBody<RiskResponse>(unchanged)).risk.next_review_date?.slice(0, 10)).toBe("2027-01-04");
+    const cleared = await patch(owner, risk.id, { nextReviewDate: null });
+    expect((await jsonBody<RiskResponse>(cleared)).risk).toMatchObject({
+      next_review_date: null, probability_score: 4, impact_score: 5, mitigation: "Book a backup.",
+    });
+  });
+
   it("defaults to null scores and the caller's bands when unscored", async () => {
     const owner = await createTestUser("rs-default@example.com");
     const project = await createTestProject(owner.id);

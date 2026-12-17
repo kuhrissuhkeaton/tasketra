@@ -540,6 +540,7 @@ export type Risk = {
   impact_score: number | null;
   mitigation: string | null;
   owner_name: string | null;
+  next_review_date?: string | null;
   status: "open" | "monitoring" | "resolved";
   created_at: string;
   updated_at: string;
@@ -1769,7 +1770,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ projectId, title, description, probability, impact, mitigation, ownerName, status, probabilityScore, impactScore }),
     }),
-  updateRisk: (id: string, patch: Partial<Pick<Risk, "status" | "probability" | "impact" | "mitigation" | "owner_name" | "title" | "description" | "probability_score" | "impact_score">>) =>
+  updateRisk: (id: string, patch: Partial<Pick<Risk, "status" | "probability" | "impact" | "mitigation" | "owner_name" | "title" | "description" | "probability_score" | "impact_score" | "next_review_date">>) =>
     request<{ risk: Risk }>("/risks", {
       method: "PATCH",
       body: JSON.stringify({
@@ -1777,7 +1778,7 @@ export const api = {
         mitigation: patch.mitigation, ownerName: patch.owner_name, title: patch.title, description: patch.description,
         // v157: undefined keys drop out of the JSON, so a status-only patch
         // leaves the scores alone; an explicit null pair clears them.
-        probabilityScore: patch.probability_score, impactScore: patch.impact_score,
+        probabilityScore: patch.probability_score, impactScore: patch.impact_score, nextReviewDate: patch.next_review_date,
       }),
     }),
   deleteRisk: (id: string) => request<{ ok: true }>(`/risks?id=${id}`, { method: "DELETE" }),
