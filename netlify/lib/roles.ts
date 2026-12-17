@@ -46,6 +46,7 @@ export type ProjectAction =
   | "view"             // open the project, its reports and exports
   | "edit_plan"        // tasks, dates, budget, risks, decisions, meetings
   | "update_own_task"  // status, notes and hours on tasks they own
+  | "reply_to_update"  // reply in a project update thread
   | "raise_risk"       // add a new risk or issue (not edit or delete others)
   | "approve"          // stage gates, change requests, the charter
   | "manage_project"   // project settings: close, delete, baseline
@@ -54,9 +55,9 @@ export type ProjectAction =
 export type WorkspaceAction = "create_project" | "invite" | "manage_workspace";
 
 const PROJECT_CAN: Record<Role, ReadonlySet<ProjectAction>> = {
-  admin: new Set(["view", "edit_plan", "update_own_task", "raise_risk", "approve", "manage_project", "invite"]),
-  project_manager: new Set(["view", "edit_plan", "update_own_task", "raise_risk", "approve", "manage_project", "invite"]),
-  team_member: new Set(["view", "update_own_task", "raise_risk"]),
+  admin: new Set(["view", "edit_plan", "update_own_task", "reply_to_update", "raise_risk", "approve", "manage_project", "invite"]),
+  project_manager: new Set(["view", "edit_plan", "update_own_task", "reply_to_update", "raise_risk", "approve", "manage_project", "invite"]),
+  team_member: new Set(["view", "update_own_task", "reply_to_update", "raise_risk"]),
   stakeholder: new Set(["view", "approve"]),
   guest: new Set(["view"]),
 };
@@ -207,6 +208,7 @@ export const ROLE_REFUSALS: Record<ProjectAction, string> = {
   view: "This project was not found.",
   edit_plan: "Your role on this project does not include this change. Ask a project manager if something needs updating.",
   update_own_task: "You can update the status, notes and hours of your own tasks. Ask a project manager to change anything else.",
+  reply_to_update: "Your role lets you read this conversation. A project team member can reply.",
   raise_risk: "Your role on this project lets you see it, not add to it. Ask a project manager if something needs adding.",
   approve: "Only stakeholders, project managers and admins can approve this.",
   manage_project: "Only an admin, the project's creator, or its project manager can change this.",

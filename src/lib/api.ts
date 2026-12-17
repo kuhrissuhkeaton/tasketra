@@ -1460,7 +1460,12 @@ export type NotificationItem = {
   at: string | null;
   unread: boolean;
   to: string;
+  projectId?: string;
+  projectName?: string;
 };
+export type InboxReply = { id: string; text: string; at: string; author: string };
+export type InboxThread = { replies: InboxReply[]; canReply: boolean };
+
 export type NotificationsResponse = { items: NotificationItem[]; whatsNewSeen: string | null };
 
 export const api = {
@@ -2266,6 +2271,10 @@ export const api = {
   getFoundingWall: () => request<{ members: FoundingWallMember[] }>("/founding-wall"),
 
   getNotifications: () => request<NotificationsResponse>("/notifications"),
+  getInboxThread: (activityId: string) =>
+    request<InboxThread>(`/inbox-thread?activityId=${encodeURIComponent(activityId)}`),
+  replyToInboxThread: (activityId: string, id: string, text: string) =>
+    request<InboxThread>(`/inbox-thread?activityId=${encodeURIComponent(activityId)}`, { method: "POST", body: JSON.stringify({ id, text }) }),
   markNotificationsRead: () =>
     request<{ ok: true }>("/notifications", { method: "PATCH", body: JSON.stringify({ markAllRead: true }) }),
   setWhatsNewSeen: (version: string) =>

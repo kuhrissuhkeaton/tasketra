@@ -25,6 +25,8 @@ type Item = {
   at: string | null;
   unread: boolean;
   to: string;
+  projectId?: string;
+  projectName?: string;
 };
 
 function snippet(text: string, max = 60): string {
@@ -72,7 +74,7 @@ export default withSentry(async (req: Request) => {
   // A stakeholder answered a decision on a project this person owns or is an
   // active member of.
   const decisions = await database.sql`
-    SELECT dr.id, dr.title, dr.project_id, rec.id AS record_id, rec.responder_name, rec.chosen_option, rec.responded_at,
+    SELECT dr.id, dr.title, dr.project_id, p.name AS project_name, rec.id AS record_id, rec.responder_name, rec.chosen_option, rec.responded_at,
            rec.responded_at > (SELECT notifications_seen_at FROM users WHERE id = ${userId}) AS unread
     FROM decision_records rec
     JOIN decision_requests dr ON dr.id = rec.decision_request_id
@@ -93,6 +95,8 @@ export default withSentry(async (req: Request) => {
       at: d.responded_at ? new Date(d.responded_at).toISOString() : null,
       unread: !!d.unread,
       to: `/app/projects/${d.project_id}?tab=decisions`,
+      projectId: d.project_id,
+      projectName: d.project_name,
     });
   }
 
@@ -100,18 +104,24 @@ export default withSentry(async (req: Request) => {
   // of: the shared activity log, other people's actions only (nobody needs a
   // notification about their own edits). Same 30-day lens as everything else.
   const activity = await database.sql`
-    SELECT a.id, a.summary, a.entity_type, a.entity_title, a.action, a.created_at,
+    SELECT a.id, a.summary, a.entity_type, a.entity_title, a.action, GREATEST(a.created_at, reply.created_at) AS created_at,
            p.id AS project_id, p.name AS project_name,
            COALESCE(NULLIF(TRIM(u.display_name), ''), 'A teammate') AS actor_name,
-           a.created_at > (SELECT notifications_seen_at FROM users WHERE id = ${userId}) AS unread
+           GREATEST(a.created_at, reply.created_at) > (SELECT notifications_seen_at FROM users WHERE id = ${userId}) AS unread
     FROM activity_log a
     JOIN projects p ON p.id = a.project_id
     LEFT JOIN users u ON u.id = a.actor_id
-    WHERE a.actor_id IS NOT NULL AND a.actor_id != ${userId}
-      AND a.created_at > now() - ${WINDOW}::interval
+    LEFT JOIN LATERAL (
+      SELECT r.created_at FROM inbox_replies r
+      WHERE r.activity_id = a.id AND r.author_id IS DISTINCT FROM ${userId}
+        AND r.created_at > now() - ${WINDOW}::interval
+      ORDER BY r.created_at DESC LIMIT 1
+    ) reply ON true
+    WHERE (a.actor_id IS NOT NULL AND a.actor_id != ${userId} OR reply.created_at IS NOT NULL)
+      AND GREATEST(a.created_at, reply.created_at) > now() - ${WINDOW}::interval
       AND p.deleted_at IS NULL
       AND ${cond()}
-    ORDER BY a.created_at DESC
+    ORDER BY GREATEST(a.created_at, reply.created_at) DESC
     LIMIT 10
   `;
   const VERB: Record<string, string> = { created: "added", updated: "updated", deleted: "removed", restored: "restored" };
@@ -126,6 +136,8 @@ export default withSentry(async (req: Request) => {
       at: a.created_at ? new Date(a.created_at).toISOString() : null,
       unread: !!a.unread,
       to: `/app/projects/${a.project_id}?tab=home`,
+      projectId: a.project_id,
+      projectName: a.project_name,
     });
   }
 

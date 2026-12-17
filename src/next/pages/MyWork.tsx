@@ -18,6 +18,8 @@ export default function MyWork() {
   const [data, setData] = useState<MyTodayData | null>(null);
   const [failed, setFailed] = useState(false);
   const [showLater, setShowLater] = useState(false);
+  const [view, setView] = useState<"mine" | "waiting" | "unassigned">("mine");
+  const [project, setProject] = useState("");
   // Your days off, if any are recorded. Optional: if they cannot load, the
   // hours are simply counted without them.
   const [timeOff, setTimeOff] = useState<TimeOff[] | null>(null);
@@ -59,6 +61,13 @@ export default function MyWork() {
   const noHours = unestimated(mine);
   const closed = doneToday(data.recentlyDone, todayKey);
   const dueNow = groups.late.length + groups.today.length;
+  const unassigned = data.tasks.filter((task) => task.status !== "done" && !task.owner_user_id && !task.owner_name?.trim());
+  const unassignedProjects = [...new Map(unassigned.map((task) => [task.project_id, task.project_name]))]
+    .sort((a, b) => a[1].localeCompare(b[1]));
+  const activeProject = unassignedProjects.some(([id]) => id === project) ? project : "";
+  const visibleUnassigned = unassigned.filter((task) => !activeProject || task.project_id === activeProject);
+  const recommended = groups.late[0] ?? groups.today[0] ?? groups.week[0];
+  const myCount = mine.length - groups.waiting.length;
 
   function setStatus(t: MyTask, status: MyTask["status"], doneAt?: string) {
     setData((d) => d && {
@@ -90,7 +99,6 @@ export default function MyWork() {
     { key: "late", title: "Late", tasks: groups.late, hint: "Finish these, or move the date so the plan stays honest." },
     { key: "today", title: "Today", tasks: groups.today },
     { key: "week", title: "Next 7 days", tasks: groups.week },
-    { key: "waiting", title: "Blocked", tasks: groups.waiting, hint: "Waiting on someone else. Open one to say what is in the way." },
   ].filter((s) => s.tasks.length > 0);
 
   return (
@@ -108,12 +116,51 @@ export default function MyWork() {
         {" "}{closed} closed across your projects today.
       </p>
 
+      <div className="nx-seg nx-daily-views" role="group" aria-label="Work view">
+        <button type="button" className="nx-seg-btn" aria-pressed={view === "mine"} onClick={() => setView("mine")}>My tasks ({myCount})</button>
+        <button type="button" className="nx-seg-btn" aria-pressed={view === "waiting"} onClick={() => setView("waiting")}>Waiting on ({groups.waiting.length})</button>
+        <button type="button" className="nx-seg-btn" aria-pressed={view === "unassigned"} onClick={() => setView("unassigned")}>Unassigned ({unassigned.length})</button>
+      </div>
+      {data.truncated && <p className="nx-muted">Showing the first 400 open tasks across your projects.</p>}
       <div className="nx-mw">
         <div className="nx-mw-main">
-          {mine.length === 0 ? (
+          {view === "waiting" && (
+            <section className="nx-card" aria-labelledby="nx-mw-waiting">
+              <h2 className="nx-card-title" id="nx-mw-waiting">Waiting on</h2>
+              {groups.waiting.length
+                ? <TaskList tasks={groups.waiting} todayKey={todayKey} readOnly={readOnly} onDone={markDone} />
+                : <p className="nx-card-pad">None of your tasks are blocked.</p>}
+            </section>
+          )}
+          {view === "unassigned" && (
+            <section className="nx-card nx-card-pad nx-unassigned" aria-labelledby="nx-mw-unassigned">
+              <h2 id="nx-mw-unassigned" className="nx-card-head-title">Unassigned tasks</h2>
+              <div className="nx-daily-project">
+                <label htmlFor="nx-work-project">Project</label>
+                <select id="nx-work-project" className="nx-input" value={activeProject} onChange={(event) => setProject(event.target.value)}>
+                  <option value="">All projects</option>
+                  {unassignedProjects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              </div>
+              {visibleUnassigned.length > 0 ? (
+                <table className="nx-unassigned-table">
+                  <thead><tr><th scope="col">Task</th><th scope="col">Project</th><th scope="col">Due</th></tr></thead>
+                  <tbody>{visibleUnassigned.map((task) => (
+                    <tr key={task.id}>
+                      <td><Link className="nx-row-title" to={taskHref(task.project_id, task.id)}>{task.title}</Link></td>
+                      <td>{task.project_name}</td>
+                      <td>{task.due_date ? fmtDay(task.due_date, { year: false }) : "No date"}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              ) : <p>No unassigned tasks {activeProject ? "in this project" : "across your projects"}.</p>}
+            </section>
+          )}
+          {view === "mine" && (myCount === 0 ? (
             <section className="nx-card nx-empty">
               <p className="nx-empty-title">Nothing is assigned to you right now</p>
-              <p>When a task in one of your projects names you as the owner, it shows up here.</p>
+              <p>{groups.waiting.length ? "Your blocked tasks are in Waiting on." : "When a task in one of your projects names you as the owner, it shows up here."}</p>
+              {unassigned.length > 0 && <button type="button" className="nx-btn nx-btn-outline" onClick={() => setView("unassigned")}>Review unassigned tasks</button>}
             </section>
           ) : sections.length === 0 ? (
             <section className="nx-card nx-empty">
@@ -128,9 +175,9 @@ export default function MyWork() {
                 <TaskList tasks={s.tasks} todayKey={todayKey} readOnly={readOnly} onDone={markDone} />
               </section>
             ))
-          )}
+          ))}
 
-          {groups.later.length > 0 && (
+          {view === "mine" && groups.later.length > 0 && (
             <section className="nx-card" style={{ overflow: "hidden" }} aria-labelledby="nx-mw-later">
               <div className="nx-mw-later-head">
                 <h2 className="nx-card-title" id="nx-mw-later">Later or no date <span className="nx-count">{groups.later.length}</span></h2>
@@ -144,6 +191,13 @@ export default function MyWork() {
         </div>
 
         <aside className="nx-mw-side">
+          {view === "mine" && recommended && (
+            <section className="nx-card nx-card-pad" aria-labelledby="nx-mw-start">
+              <h2 className="nx-eyebrow" id="nx-mw-start">Start here</h2>
+              <Link className="nx-row-title nx-daily-wrap" to={taskHref(recommended.project_id, recommended.id)}>{recommended.title}</Link>
+              <p className="nx-row-sub">{recommended.project_name} · {groups.late.length ? "Overdue" : groups.today.length ? "Needs you today" : "Upcoming"}</p>
+            </section>
+          )}
           <section className="nx-card nx-card-pad" aria-labelledby="nx-mw-week">
             <h2 className="nx-eyebrow" id="nx-mw-week">This week</h2>
             <ol className="nx-mw-days">
@@ -173,7 +227,7 @@ export default function MyWork() {
               <p>
                 {groups.unowned} open {groups.unowned === 1 ? "task" : "tasks"} in your projects {groups.unowned === 1 ? "has" : "have"} no owner, so {groups.unowned === 1 ? "it is" : "they are"} not on this list.
               </p>
-              <Link to="/projects" className="nx-btn nx-btn-outline">Go to projects</Link>
+              <button type="button" className="nx-btn nx-btn-outline" onClick={() => { setProject(""); setView("unassigned"); }}>View unassigned tasks</button>
             </section>
           )}
         </aside>

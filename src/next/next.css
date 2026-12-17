@@ -1525,3 +1525,25 @@ a.nx-side-user:hover, a.nx-side-user[aria-current="page"] { color: var(--nx-ink)
     background-position: left 14px center, left 19px center;
   }
 }
+
+/* Cross-project queues */
+.nx-daily-views { margin-bottom: 18px; flex-wrap: wrap; }
+.nx-seg-btn[aria-pressed="true"] { background: var(--nx-ink); color: var(--nx-on-ink); }
+.nx-daily-project { display: grid; gap: 4px; font-size: 14px; min-width: 0; }
+.nx-daily-project select { max-width: 100%; }
+.nx-daily-wrap { white-space: normal; overflow-wrap: anywhere; }
+.nx-unassigned { display: grid; gap: 14px; }
+.nx-unassigned-table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; overflow-wrap: anywhere; }
+.nx-unassigned-table th, .nx-unassigned-table td { padding: 10px 5px; vertical-align: top; border-bottom: 1px solid var(--nx-line); }
+.nx-unassigned-table :is(th, td):first-child { width: 50%; }
+.nx-unassigned-table .nx-row-title { white-space: normal; }
+
+.nx-inbox-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 12px 18px; margin-bottom: 18px; }
+.nx-inbox-controls .nx-daily-views { margin-bottom: 0; }
+.nx-inbox-thread { border-top: 1px solid var(--nx-line); margin-top: 18px; padding-top: 12px; overflow-wrap: anywhere; }
+.nx-inbox-thread h3 { margin: 0 0 8px; font-size: 1rem; }
+.nx-inbox-thread textarea { width: 100%; resize: vertical; }
+.nx-thread-replies { list-style: none; margin: 0 0 14px; padding: 0; }
+.nx-thread-replies li { padding: 8px 0; border-bottom: 1px solid var(--nx-line); }
+.nx-thread-replies time { color: var(--nx-muted); font-size: 13px; }
+.nx-thread-replies p { white-space: pre-wrap; margin: 6px 0 0; }

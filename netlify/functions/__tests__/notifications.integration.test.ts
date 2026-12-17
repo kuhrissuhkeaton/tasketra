@@ -2,7 +2,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import { setupTestDb, teardownTestDb, resetTestDb } from "../../lib/__tests__/testDb.ts";
 import { createTestUser, createTestProject, asUser, jsonBody } from "./fixtures.ts";
 import { db } from "../../lib/db.ts";
+import { setFlagForTests } from "../../lib/flags.ts";
 import handler from "../notifications.mts";
+import thread from "../inbox-thread.mts";
 
 const URL = "https://app.tasketra.com/api/notifications";
 type Body = { items: { id: string; type: string; text: string; unread: boolean; to: string }[]; whatsNewSeen: string | null };
@@ -82,6 +84,41 @@ describe("notifications", () => {
     expect((await get(member)).items).toHaveLength(1);
     expect((await get(invited)).items).toHaveLength(0);
     expect((await get(outsider)).items).toHaveLength(0);
+  });
+
+  it("shares an update thread with project teammates and deduplicates a retried reply", async () => {
+    await setFlagForTests(db(), "roles_mode", "on");
+    const owner = await createTestUser("thread-owner@example.com", { foundingMember: true });
+    const member = await createTestUser("thread-member@example.com", { foundingMember: true });
+    const guest = await createTestUser("thread-guest@example.com", { foundingMember: true });
+    const outsider = await createTestUser("thread-outside@example.com", { foundingMember: true });
+    const project = await createTestProject(owner.id);
+    await db().sql`
+      INSERT INTO project_members (project_id, user_id, invited_email, status, access_role)
+      VALUES (${project.id}, ${member.id}, 'thread-member@example.com', 'active', 'team_member'),
+             (${project.id}, ${guest.id}, 'thread-guest@example.com', 'active', 'guest')
+    `;
+    const [update] = await db().sql`
+      INSERT INTO activity_log (project_id, entity_type, entity_id, action, actor_id, summary)
+      VALUES (${project.id}, 'task', ${crypto.randomUUID()}, 'updated', ${owner.id}, 'Changed the pilot date')
+      RETURNING id
+    `;
+    const url = `${URL.replace("notifications", "inbox-thread")}?activityId=${update.id}`;
+    const body = { id: crypto.randomUUID(), text: "We can move the training session." };
+    const post = (who: { cookie: string }) => thread(asUser(who, { method: "POST", url, body }));
+    expect((await thread(asUser(outsider, { method: "GET", url }))).status).toBe(404);
+    expect((await post(outsider)).status).toBe(404);
+    expect((await post(guest)).status).toBe(403);
+    expect((await post(member)).status).toBe(200);
+    expect((await post(member)).status).toBe(200);
+    const ownerView = await thread(asUser(owner, { method: "GET", url }));
+    expect(ownerView.status).toBe(200);
+    const { replies } = await jsonBody<{ replies: { id: string; text: string }[] }>(ownerView);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toMatchObject(body);
+    expect((await get(owner)).items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: `activity:${update.id}`, text: expect.stringContaining("Changed the pilot date") }),
+    ]));
   });
 
   it("ignores answers on deleted decisions and deleted projects", async () => {

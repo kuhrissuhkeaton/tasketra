@@ -15,6 +15,8 @@ export type InboxItem = {
   title: string;
   /** The project, when there is one. */
   project: string | null;
+  projectId: string | null;
+  activityId?: string;
   /** When, as a day key (for grouping) and short words ("9:12 AM", "Thu"). */
   dayKey: string;
   when: string;
@@ -76,6 +78,7 @@ export function buildInbox(notifs: NotificationItem[], tasks: MyTask[], todayKey
       label: late ? KIND_LABEL.late : KIND_LABEL.due,
       title: t.title,
       project: t.project_name,
+      projectId: t.project_id,
       // Late work sits under Today: it needs you now, not on the day it was due.
       dayKey: late ? todayKey : key,
       when: due.label,
@@ -91,7 +94,10 @@ export function buildInbox(notifs: NotificationItem[], tasks: MyTask[], todayKey
     const dayKey = n.at ? dayKeyInZone(n.at, tz) : todayKey;
     const { title, project } = kind === "activity" ? splitProject(n.text) : { title: n.text, project: null };
     items.push({
-      id: n.id, kind, label: KIND_LABEL[kind], title, project, dayKey,
+      id: n.id, kind, label: KIND_LABEL[kind], title, dayKey,
+      project: n.projectName ?? project,
+      projectId: n.projectId ?? n.to.match(/^\/app\/projects\/([^/?#]+)/)?.[1] ?? null,
+      activityId: kind === "activity" && /^activity:[0-9a-f-]{36}$/i.test(n.id) ? n.id.slice(9) : undefined,
       when: whenWords(dayKey, n.at, todayKey, tz),
       // An answer to your decision request waits for you to confirm it.
       needsMe: kind === "answer",

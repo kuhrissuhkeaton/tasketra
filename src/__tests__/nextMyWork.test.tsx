@@ -172,6 +172,16 @@ describe("My work page", () => {
     expect(container.querySelector('a[href="/projects/p1/tasks/late"]')).not.toBeNull();
   });
 
+  it("offers a starting task and lists unassigned work separately", async () => {
+    await render();
+    expect(container.querySelector("#nx-mw-start")?.parentElement?.textContent).toContain("Send site access list");
+    await click(button("Unassigned (1)"));
+    expect(container.querySelector("table")?.textContent).toContain("Nobody's task");
+    expect(container.querySelector("table")?.textContent).not.toContain("Maria's task");
+    await click(button("Waiting on (0)"));
+    expect(text()).toContain("None of your tasks are blocked.");
+  });
+
   it("keeps later work folded until you ask", async () => {
     await render();
     expect(text()).not.toContain("Plan the retro");
