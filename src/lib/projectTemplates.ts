@@ -12,7 +12,7 @@
 // stakeholders are roles ("Executive sponsor") not made-up people, so the
 // user replaces them rather than deleting fake names.
 
-export type TemplateId = "process-improvement" | "event-campaign" | "software-launch" | "construction";
+export type TemplateId = "process-improvement" | "event-campaign" | "software-launch" | "construction" | "grant-deadline";
 
 type Level = "low" | "medium" | "high";
 
@@ -20,7 +20,7 @@ type Level = "low" | "medium" | "high";
 export type TemplatePhase = { title: string; days: number; startDay?: number };
 /** `phase` is an index into `phases`; `day` is the due date as days after the project starts. */
 export type TemplateTask = { title: string; phase: number; day: number };
-export type TemplateMilestone = { title: string; day: number; type?: "milestone" | "release" };
+export type TemplateMilestone = { title: string; day: number; type?: "milestone" | "release"; description?: string };
 export type TemplateRisk = { title: string; description: string; probability: Level; impact: Level; mitigation: string };
 export type TemplateStakeholder = { name: string; role: string; power: Level; interest: Level; notes: string };
 
@@ -270,7 +270,64 @@ const construction: ProjectTemplate = {
   ],
 };
 
-export const PROJECT_TEMPLATES: ProjectTemplate[] = [processImprovement, eventCampaign, softwareLaunch, construction];
+const grantDeadline: ProjectTemplate = {
+  id: "grant-deadline",
+  name: "Grant-Deadline Project",
+  blurb: "Run grant-funded work around funder milestones, required evidence, and reporting deadlines.",
+  bestFor: "Nonprofits and consultants managing an award from acceptance through closeout.",
+  suggestedApproach: "predictive",
+  phases: [
+    { title: "Know the funding", days: 10 },
+    { title: "Map the milestones", days: 14 },
+    { title: "Spend and track", days: 42 },
+    { title: "Prepare and submit reports", days: 21 },
+    { title: "Close out the award", days: 14 },
+  ],
+  milestones: [
+    { title: "Award conditions accepted", day: 10, description: "Evidence: award terms, reporting schedule, and sponsor or board sign-off." },
+    { title: "Funder milestones confirmed", day: 24, description: "Evidence: due dates, required deliverables, assigned owners, and the submission checklist." },
+    { title: "Interim evidence ready for review", day: 66, description: "Evidence: progress against deliverables, source-level budget reconciliation, and match documentation." },
+    { title: "Progress report submitted", day: 87, description: "Evidence: approved report, supporting figures, and submission confirmation." },
+    { title: "Final closeout package submitted", day: 101, description: "Evidence: final report, reconciled costs, disposition of any remaining funds, and submission confirmation." },
+  ],
+  tasks: [
+    { title: "Record each funding source, award condition, and required due date", phase: 0, day: 3 },
+    { title: "Confirm match, eligible costs, and reporting requirements with finance", phase: 0, day: 6 },
+    { title: "Prepare the award acceptance decision for the sponsor or board", phase: 0, day: 9 },
+    { title: "Replace sample dates with the funder’s actual deadlines", phase: 1, day: 12 },
+    { title: "Assign an owner and list the evidence required for each milestone", phase: 1, day: 17 },
+    { title: "Agree internal review dates ahead of funder deadlines", phase: 1, day: 21 },
+    { title: "Baseline planned spending by funding source and category", phase: 2, day: 29 },
+    { title: "Collect receipts, match evidence, and deliverable records as work progresses", phase: 2, day: 40 },
+    { title: "Review spending and eligibility with finance and log any exceptions", phase: 2, day: 51 },
+    { title: "Route any proposed funding reallocation for approval", phase: 2, day: 58 },
+    { title: "Assemble evidence and draft the next report from progress to date", phase: 2, day: 64 },
+    { title: "Reconcile performance, expenses, and match for the reporting period", phase: 3, day: 73 },
+    { title: "Get sign-off on the progress report and its supporting evidence", phase: 3, day: 80 },
+    { title: "Submit the approved report and retain the confirmation", phase: 3, day: 87 },
+    { title: "Reconcile final costs and confirm how to handle any remaining funds", phase: 4, day: 91 },
+    { title: "Prepare and approve the final narrative and financial reports", phase: 4, day: 96 },
+    { title: "Archive the award, approvals, reports, and closeout evidence", phase: 4, day: 101 },
+  ],
+  risks: [
+    { title: "A funder deadline may slip", description: "A missed or late gate can delay the next funding decision.", probability: "medium", impact: "high", mitigation: "Record the actual deadlines and schedule an earlier internal review for every submission." },
+    { title: "A cost may be ineligible", description: "Costs can be questioned when the award condition or funding source is unclear.", probability: "medium", impact: "high", mitigation: "Confirm eligibility with finance before committing the cost and retain the supporting rationale." },
+    { title: "Reporting evidence may be incomplete", description: "Reconstructing progress and match records at the deadline can leave gaps.", probability: "medium", impact: "high", mitigation: "Assign evidence owners and reconcile the files at each milestone." },
+  ],
+  stakeholders: [
+    { name: "Grant manager", role: "Owns the reporting calendar and submissions", power: "high", interest: "high", notes: PLACEHOLDER },
+    { name: "Program lead", role: "Tracks deliverables and collects performance evidence", power: "medium", interest: "high", notes: PLACEHOLDER },
+    { name: "Finance lead", role: "Reconciles funding, costs, and match", power: "high", interest: "high", notes: PLACEHOLDER },
+    { name: "Sponsor or board approver", role: "Approves award conditions and changes within their authority", power: "high", interest: "medium", notes: PLACEHOLDER },
+    { name: "Funder contact", role: "Clarifies award conditions and submission requirements", power: "high", interest: "medium", notes: PLACEHOLDER },
+  ],
+  assumptions: [
+    "The award agreement and reporting schedule are available to the project team.",
+    "Sample dates are placeholders until the team enters the funder’s actual dates.",
+  ],
+};
+
+export const PROJECT_TEMPLATES: ProjectTemplate[] = [processImprovement, eventCampaign, softwareLaunch, construction, grantDeadline];
 
 export function isTemplateId(v: unknown): v is TemplateId {
   return typeof v === "string" && PROJECT_TEMPLATES.some((t) => t.id === v);

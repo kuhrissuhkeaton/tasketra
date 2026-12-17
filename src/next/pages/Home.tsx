@@ -7,7 +7,7 @@ import { useBilling } from "../useBilling";
 import { greeting, trialDayOf, trialDaysLeft, trialDetail, trialHeadline, trialPercentUsed } from "../trial";
 import { fmtDayWithWeekday, todayKeyInZone } from "../../lib/format";
 import { Icon } from "../icons";
-import { NEXT_BASE } from "../nav";
+import { FirstProject } from "./FirstProject";
 import { taskHref } from "../project";
 import { comingUpCount, dueState, firstName, todayList, type MyTask } from "../today";
 
@@ -71,13 +71,7 @@ function Agenda({ name, tasks, showFirstProject, failed, onRetry }: AgendaProps)
           <TodayBody failed={failed} onRetry={onRetry} />
         </section>
       ) : showFirstProject ? (
-        <section className="nx-card nx-agenda-focus" aria-labelledby="nx-first-project-title">
-          <div>
-            <h2 id="nx-first-project-title">Start your first project</h2>
-            <p className="nx-row-sub">Start from a template or build your own plan.</p>
-          </div>
-          <Link className="nx-btn nx-btn-lime" to={`${NEXT_BASE}/projects/new`}>Create your first project</Link>
-        </section>
+        <FirstProject />
       ) : (
         <>
           {first ? (

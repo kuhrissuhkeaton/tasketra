@@ -16,11 +16,13 @@ vi.mock("../lib/auth-context", () => ({
 const billingStatus = vi.fn();
 const getMyToday = vi.fn();
 const listProjects = vi.fn();
+const createProject = vi.fn();
 vi.mock("../lib/api", () => ({
   api: {
     billingStatus: (...a: unknown[]) => billingStatus(...a),
     getMyToday: (...a: unknown[]) => getMyToday(...a),
     listProjects: (...a: unknown[]) => listProjects(...a),
+    createProject: (...a: unknown[]) => createProject(...a),
     login: vi.fn(),
     register: vi.fn(),
   },
@@ -43,6 +45,7 @@ beforeEach(() => {
   clearBillingCache();
   billingStatus.mockReset();
   getMyToday.mockReset();
+  createProject.mockReset().mockResolvedValue({ project: { id: "p-new" } });
   listProjects.mockReset().mockResolvedValue({ projects: [{ id: "p1" }] });
   currentUser = { id: "u1", email: "jordan@example.com", display_name: "Jordan Lee", plan: "active", emailVerified: true };
 });
@@ -184,13 +187,31 @@ describe("Home", () => {
     expect(container.querySelector(".nx-row a")?.textContent).toBe("Later thing");
   });
 
-  it("offers the existing new-project flow when there is no work and no visible project", async () => {
+  it("creates a first project from Home with a template and a starter charter", async () => {
     getMyToday.mockResolvedValue({ tasks: [] });
     listProjects.mockResolvedValue({ projects: [] });
     await render(<Home />);
-    const link = container.querySelector('a[href="/projects/new"]');
-    expect(link?.textContent).toBe("Create your first project");
-    expect(container.textContent).toContain("Start from a template or build your own plan.");
+    const form = container.querySelector("form")!;
+    const name = form.querySelector<HTMLInputElement>("input[required]")!;
+    const [purpose, success] = form.querySelectorAll("textarea");
+    await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(document.activeElement).toBe(name);
+    expect(createProject).not.toHaveBeenCalled();
+
+    await act(async () => {
+      for (const [field, value] of [[name, "  Pilot  "], [purpose, "Improve handoffs"], [success, "Reduce wait time"]] as const) {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      form.querySelector<HTMLInputElement>('input[type="radio"][value="grant-deadline"]')!.click();
+    });
+    expect(form.textContent).toContain("Grant-Deadline Project preview");
+    expect(form.textContent).toContain("Map the milestones");
+    await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(createProject).toHaveBeenCalledWith("Pilot", undefined, false, {
+      template: "grant-deadline",
+      charterDraft: { purpose: "Improve handoffs", success: "Reduce wait time" },
+    });
     expect(container.textContent).not.toContain("Nothing is overdue or due today.");
   });
 

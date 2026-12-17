@@ -1524,7 +1524,7 @@ export const api = {
 
   listProjects: () => request<{ projects: Project[] }>("/projects"),
   listDeletedProjects: () => request<{ projects: Project[] }>("/projects?deleted=true"),
-  createProject: (name: string, description?: string, seedExample?: boolean, setup?: { size?: ProjectSize; approach?: ProjectApproach; template?: string }) =>
+  createProject: (name: string, description?: string, seedExample?: boolean, setup?: { size?: ProjectSize; approach?: ProjectApproach; template?: string; charterDraft?: Pick<Charter, "purpose" | "success"> }) =>
     request<{ project: Project; templateApplied?: boolean }>("/projects", { method: "POST", body: JSON.stringify({ name, description, seedExample, ...setup }) }),
   getProject: (id: string) => request<{ project: Project }>(`/project?id=${id}`),
   updateProject: (id: string, patch: {

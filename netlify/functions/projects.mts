@@ -7,6 +7,7 @@ import { seedExampleData } from "../lib/exampleData.ts";
 import { withSentry } from "../lib/sentry.ts";
 import { isProjectSize, isProjectApproach } from "../lib/projectSetup.ts";
 import { applyProjectTemplate } from "../lib/applyTemplate.ts";
+import { sanitizeCharter } from "../lib/charter.ts";
 import { resolveTemplate } from "../lib/templateResolve.ts";
 import { requireVerifiedEmail } from "../lib/emailVerification.ts";
 import { getVisibility, projectAccessCondition } from "../lib/ownership.ts";
@@ -90,9 +91,14 @@ export default withSentry(async (req: Request) => {
     // extends to project creation, so a first invite and a first project
     // both have somewhere to live. Accounts created before R5's backfill
     // always have one; the subquery simply yields NULL if none exists.
+    const charter = sanitizeCharter({
+      purpose: body?.charterDraft?.purpose,
+      success: body?.charterDraft?.success,
+    });
     const [project] = await database.sql`
-      INSERT INTO projects (owner_id, name, description, size, approach, workspace_id)
+      INSERT INTO projects (owner_id, name, description, size, approach, charter, workspace_id)
       VALUES (${userId}, ${name}, ${body?.description || null}, COALESCE(${body?.size ?? null}, 'standard'), COALESCE(${body?.approach ?? null}, 'hybrid'),
+        ${JSON.stringify(charter)}::jsonb,
         (SELECT id FROM workspaces WHERE created_by = ${userId} ORDER BY created_at ASC LIMIT 1))
       RETURNING id, name, description, created_at, size, approach
     `;

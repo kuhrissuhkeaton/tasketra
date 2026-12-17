@@ -17,7 +17,7 @@ const mocks = {
   getPortfolio: vi.fn(), listUserTemplates: vi.fn(), createProject: vi.fn(), getProject: vi.fn(),
   getStage: vi.fn(), getToday: vi.fn(), listTasks: vi.fn(), updateProject: vi.fn(), getCharterApproval: vi.fn(),
   listDocuments: vi.fn(), uploadDocument: vi.fn(), deleteDocument: vi.fn(), restoreItem: vi.fn(), documentDownloadUrl: vi.fn(),
-  createStatusUpdate: vi.fn(),
+  createStatusUpdate: vi.fn(), createTask: vi.fn(),
 };
 vi.mock("../lib/api", () => ({
   api: new Proxy({}, { get: (_t, k: string) => (...a: unknown[]) => (mocks as any)[k](...a) }),
@@ -182,8 +182,8 @@ describe("Project home", () => {
     blockedTasks: [], staleTasks: [], awaitingDecisions: [], urgentIssues: [], urgentRisks: [],
     totalTaskCount: 0, overdueTasks: [], datedTaskCount: 0, stakeholderCount: 0, lastCheckInAt: null, openTasks: [], openTaskCount: 0,
   };
-  function setup() {
-    mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Benefits Case Management", stage: "initiate", closed_at: null } });
+  function setup(project: Record<string, unknown> = {}) {
+    mocks.getProject.mockResolvedValue({ project: { id: "p1", name: "Benefits Case Management", stage: "initiate", closed_at: null, ...project } });
     mocks.getStage.mockResolvedValue(stageData);
     mocks.getToday.mockResolvedValue(todayData);
     mocks.listTasks.mockResolvedValue({ tasks: [] });
@@ -208,6 +208,66 @@ describe("Project home", () => {
     // The charter at a glance, with the way in.
     expect(container.textContent).toContain("No charter yet. It says why the project exists");
     expect([...container.querySelectorAll('a[href="/projects/p1/charter"]')].map((a) => a.textContent)).toContain("Start the charter");
+  });
+
+  async function fill(input: HTMLInputElement, value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  const firstTaskForm = () => container.querySelector<HTMLFormElement>(".nx-first-task");
+
+  it("adds the first task from Overview and opens task detail", async () => {
+    setup({ can_manage: true });
+    mocks.createTask.mockResolvedValue({ task: { id: "t1" } });
+    await render(<>
+      <Route path="/projects/:id" element={<ProjectHome />} />
+      <Route path="/projects/:id/tasks/:taskId" element={<p>Task detail opened</p>} />
+    </>, "/projects/p1");
+    const form = firstTaskForm()!;
+    const title = form.querySelector<HTMLInputElement>('input:not([type="date"])')!;
+    const due = form.querySelector<HTMLInputElement>('input[type="date"]')!;
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await act(async () => { submit.click(); });
+    expect(mocks.createTask).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(title);
+    await fill(title, "  Schedule the kickoff meeting  ");
+    await fill(due, "2027-01-15");
+    await act(async () => { submit.click(); });
+    expect(mocks.createTask).toHaveBeenCalledExactlyOnceWith("p1", "Schedule the kickoff meeting", undefined, "2027-01-15");
+    expect(text()).toContain("Task detail opened");
+  });
+
+  it("retains the task draft when saving fails so it can be retried", async () => {
+    setup({ can_manage: true });
+    mocks.createTask.mockRejectedValue(new Error("offline"));
+    await render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
+    const form = firstTaskForm()!;
+    const title = form.querySelector<HTMLInputElement>("input")!;
+    const submit = form.querySelector<HTMLButtonElement>("button")!;
+    await fill(title, "Kickoff");
+    await act(async () => { submit.click(); });
+    expect(form.querySelector('[role="alert"]')?.textContent).toContain("could not add");
+    expect(title.value).toBe("Kickoff");
+    expect(submit.disabled).toBe(false);
+    expect(mocks.createTask).toHaveBeenCalledExactlyOnceWith("p1", "Kickoff", undefined, undefined);
+  });
+
+  it.each([
+    ["without planning permissions", { can_manage: false }, "active", 0],
+    ["when paused", { can_manage: true }, "paused", 0],
+    ["when closed", { can_manage: true, closed_at: "2026-12-15" }, "active", 0],
+    ["in delivery", { can_manage: true, stage: "execute" }, "active", 0],
+    ["when all existing tasks are complete", { can_manage: true }, "active", 1],
+  ] as const)("keeps the normal Overview %s", async (_scenario, project, plan, taskCount) => {
+    setup(project);
+    currentUser = { ...currentUser, plan };
+    mocks.getToday.mockResolvedValue({ ...todayData, totalTaskCount: taskCount });
+    await render(<Route path="/projects/:id" element={<ProjectHome />} />, "/projects/p1");
+    expect(firstTaskForm()).toBeNull();
   });
 
   it("moves to the next stage and reloads", async () => {

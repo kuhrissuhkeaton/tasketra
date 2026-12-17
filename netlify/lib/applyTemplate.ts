@@ -39,8 +39,8 @@ async function insertPlan(database: any, projectId: string, userId: string, plan
 
   for (const m of plan.milestones.filter((x) => !x.exists)) {
     await database.sql`
-      INSERT INTO roadmap_items (project_id, type, title, swimlane, start_date, status, created_by)
-      VALUES (${projectId}, ${m.type}, ${m.title}, 'General', ${dayOffset(m.day)}, 'not_started', ${userId})
+      INSERT INTO roadmap_items (project_id, type, title, description, swimlane, start_date, status, created_by)
+      VALUES (${projectId}, ${m.type}, ${m.title}, ${m.description ?? null}, 'General', ${dayOffset(m.day)}, 'not_started', ${userId})
     `;
   }
   for (const task of plan.tasks.filter((x) => !x.exists)) {

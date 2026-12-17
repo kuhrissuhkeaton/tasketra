@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { PROJECT_TEMPLATES, getTemplate, isTemplateId, planPhases, templateCounts, templateSummary } from "../projectTemplates";
 
 describe("project templates data", () => {
-  it("has the four launch types with unique ids", () => {
-    expect(PROJECT_TEMPLATES.map((t) => t.id)).toEqual(["process-improvement", "event-campaign", "software-launch", "construction"]);
+  it("has the built-in types with unique ids", () => {
+    expect(PROJECT_TEMPLATES.map((t) => t.id)).toEqual(["process-improvement", "event-campaign", "software-launch", "construction", "grant-deadline"]);
     expect(new Set(PROJECT_TEMPLATES.map((t) => t.id)).size).toBe(PROJECT_TEMPLATES.length);
   });
 

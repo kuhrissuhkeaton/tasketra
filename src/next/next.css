@@ -418,6 +418,14 @@ ul.nx-card.nx-list > .nx-row:first-child { border-top: 0; }
 .nx-quickadd { display: flex; gap: 8px; padding: 8px; flex-wrap: wrap; }
 .nx-quickadd .nx-input { min-width: 0; }
 .nx-quickadd .nx-input { flex: 1; }
+.nx-first-task-card { margin-bottom: 20px; }
+.nx-first-task { max-width: 720px; margin-top: 12px; }
+.nx-first-task-fields { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.nx-first-task-fields .nx-field { flex: 1 1 160px; min-width: 0; margin: 0; }
+.nx-first-task-fields .nx-field:first-child { flex-basis: 210px; }
+.nx-first-task-fields .nx-input { width: 100%; }
+.nx-first-task .nx-error { margin-top: 8px; }
+
 .nx-row-on { background: var(--nx-lime-wash); box-shadow: inset 4px 0 0 var(--nx-olive); }
 .nx-detail { position: sticky; top: 20px; display: flex; flex-direction: column; gap: 18px; }
 .nx-detail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

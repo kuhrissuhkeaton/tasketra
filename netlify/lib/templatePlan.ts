@@ -23,7 +23,7 @@ export function norm(s: string): string {
 }
 
 export type PlannedPhase = { index: number; title: string; startDay: number; endDay: number; existingId: string | null };
-export type PlannedMilestone = { title: string; day: number; type: "milestone" | "release"; exists: boolean };
+export type PlannedMilestone = { title: string; description?: string; day: number; type: "milestone" | "release"; exists: boolean };
 export type PlannedTask = { title: string; phase: number; day: number; exists: boolean };
 export type PlannedRisk = { title: string; description: string; probability: string; impact: string; mitigation: string; exists: boolean };
 export type PlannedAssumption = { statement: string; exists: boolean };
@@ -52,7 +52,7 @@ export function planTemplate(t: ProjectTemplate, existing: ExistingWork): Templa
 
   return {
     phases: planPhases(t).map((p, index) => ({ index, ...p, existingId: phaseByTitle.get(norm(p.title)) ?? null })),
-    milestones: t.milestones.map((m) => ({ title: m.title, day: m.day, type: m.type ?? "milestone", exists: milestoneExists(m.title) })),
+    milestones: t.milestones.map((m) => ({ ...m, type: m.type ?? "milestone", exists: milestoneExists(m.title) })),
     tasks: t.tasks.map((x) => ({ title: x.title, phase: x.phase, day: x.day, exists: taskExists(x.title) })),
     risks: t.risks.map((r) => ({ ...r, exists: riskExists(r.title) })),
     assumptions: t.assumptions.map((statement) => ({ statement, exists: assumptionExists(statement) })),

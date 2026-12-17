@@ -38,8 +38,10 @@ describe("creating a project from a template", () => {
       expect(phases.slice(1).every((p: any) => p.status === "not_started")).toBe(true);
       for (let i = 1; i < phases.length; i++) expect(phases[i].start_date).toBe(phases[i - 1].end_date);
 
-      const milestones = await sql`SELECT title FROM roadmap_items WHERE project_id = ${pid} AND type <> 'phase'`;
-      expect(milestones.map((m: any) => m.title).sort()).toEqual(t.milestones.map((m) => m.title).sort());
+      const milestones = await sql`SELECT title, description FROM roadmap_items WHERE project_id = ${pid} AND type <> 'phase'`;
+      const expectedMilestones = t.milestones.map(({ title, description }) => ({ title, description: description ?? null }));
+      expect(milestones).toHaveLength(expectedMilestones.length);
+      expect(milestones).toEqual(expect.arrayContaining(expectedMilestones));
 
       const tasks = await sql`SELECT title, status, roadmap_item_id FROM tasks WHERE project_id = ${pid} AND deleted_at IS NULL`;
       expect(tasks).toHaveLength(t.tasks.length);

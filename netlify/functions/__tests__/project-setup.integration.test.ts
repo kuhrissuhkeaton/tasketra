@@ -41,6 +41,20 @@ describe("project size and approach", () => {
     expect(project).toMatchObject({ size: "light", approach: "agile" });
   });
 
+  it("stores optional project definition in the charter at creation", async () => {
+    const owner = await createTestUser("setup-charter@example.com", { foundingMember: true });
+    const response = await create(owner, {
+      name: "Pilot",
+      charterDraft: { purpose: "  Improve handoffs  ", success: "  Reduce wait time  ", sponsor: "Ignored" },
+    });
+    expect(response.status).toBe(201);
+    const { project } = await jsonBody<{ project: { id: string } }>(response);
+    expect((await getProject(owner, project.id)).charter).toEqual({
+      purpose: "Improve handoffs",
+      success: "Reduce wait time",
+    });
+  });
+
   it("rejects an unknown size or approach on create and creates nothing", async () => {
     const owner = await createTestUser("setup-bad-create@example.com", { foundingMember: true });
     expect((await create(owner, { name: "X", size: "huge" })).status).toBe(400);

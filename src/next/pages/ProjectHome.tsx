@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, type CharterApproval, type PortfolioProjectSummary, type Project, type StageData, type Task, type TodayData } from "../../lib/api";
 import { approvalView, hasCharter } from "../charter";
 import { useAuth } from "../../lib/auth-context";
@@ -91,6 +91,9 @@ export default function ProjectHome() {
   const allDone = stage.checklist.total > 0 && stage.checklist.done === stage.checklist.total;
   const openCount = today.openTaskCount ?? tasks.filter((task) => task.status !== "done").length;
   const hasChecklist = stage.checklist.items.length > 0;
+  const showFirstTask = !closed && !paused && project.can_manage === true
+    && (current === "initiate" || current === "plan")
+    && today.totalTaskCount === 0 && tasks.length === 0;
 
   return (
     <>
@@ -112,6 +115,12 @@ export default function ProjectHome() {
         </div>
       </div>
       <ProjectTabs projectId={id} />
+      {showFirstTask && (
+        <section className="nx-card nx-card-pad nx-first-task-card" aria-labelledby="nx-first-task-title">
+          <h2 className="nx-card-head-title" id="nx-first-task-title">Add your first task</h2>
+          <FirstTaskForm key={id} projectId={id} />
+        </section>
+      )}
 
       <ol className="nx-rail" aria-label="Project stages">
         {stageRail(current, closed).map((s, i) => (
@@ -129,7 +138,7 @@ export default function ProjectHome() {
 
       <div className="nx-grid">
         <div className="nx-stack" style={{ flex: "1 1 520px", minWidth: 0 }}>
-        {!closed && (
+        {!closed && !showFirstTask && (
           <section className="nx-card nx-card-pad" aria-labelledby="nx-open-work">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
               <h2 className="nx-card-head-title" id="nx-open-work">
@@ -179,7 +188,9 @@ export default function ProjectHome() {
         </div>
 
         <div className="nx-stack nx-stack-first" style={{ flex: "1 1 300px", maxWidth: 380, minWidth: 0 }}>
-          <NextStepCard step={step} projectId={id} readOnly={paused || closed} onCheckedIn={load} />
+          {(!showFirstTask || step.kind !== "first-task") && (
+            <NextStepCard step={step} projectId={id} readOnly={paused || closed} onCheckedIn={load} />
+          )}
           <CharterCard project={project} />
           <ProjectFiles projectId={id} charterFileId={project.charter_original_document_id ?? null} canEdit={project.can_manage === true && !paused} />
           {guide && (
@@ -203,6 +214,72 @@ export default function ProjectHome() {
         </div>
       </div>
     </>
+  );
+}
+
+function FirstTaskForm({ projectId }: { projectId: string }) {
+  const navigate = useNavigate();
+  const titleInput = useRef<HTMLInputElement>(null);
+  const mounted = useRef(false);
+  const [title, setTitle] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [titleError, setTitleError] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function add(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    setSaveError(false);
+    if (!title.trim()) {
+      setTitleError(true);
+      titleInput.current?.focus();
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { task } = await api.createTask(projectId, title.trim(), undefined, dueDate || undefined);
+      if (mounted.current) navigate(taskHref(projectId, task.id));
+    } catch {
+      if (!mounted.current) return;
+      setSaveError(true);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="nx-first-task" onSubmit={add} aria-labelledby="nx-first-task-title">
+      <div className="nx-first-task-fields">
+        <label className="nx-field">
+          <span className="nx-field-label">Task name</span>
+          <input
+            className="nx-input"
+            ref={titleInput}
+            value={title}
+            onChange={(e) => { setTitle(e.target.value); setTitleError(false); }}
+            placeholder="Schedule the kickoff meeting"
+            maxLength={300}
+            aria-required="true"
+            aria-invalid={titleError || undefined}
+            aria-describedby={titleError ? "nx-first-task-name-error" : undefined}
+            disabled={busy}
+          />
+        </label>
+        <label className="nx-field">
+          <span className="nx-field-label">Due date <span className="nx-muted">(optional)</span></span>
+          <input className="nx-input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={busy} />
+        </label>
+        <button className="nx-btn nx-btn-primary" type="submit" disabled={busy}>{busy ? "Adding…" : "Add task"}</button>
+      </div>
+      {titleError && <p className="nx-error" id="nx-first-task-name-error" role="alert">Name the task first.</p>}
+      {saveError && <p className="nx-error" role="alert">We could not add the task. Try again in a moment.</p>}
+    </form>
   );
 }
 
