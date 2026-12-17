@@ -66,7 +66,7 @@ const NEW_AREAS: Record<string, string> = {
   budget: "budget", meetings: "meetings", charter: "charter",
   stakeholders: "team", dependencies: "risks?show=dependencies",
   okrs: "charter", documents: "",
-  quality: "older", compliance: "older", raci: "older", procurement: "older", comms: "older",
+  quality: "risks/quality", compliance: "older", raci: "team/raci", procurement: "older", comms: "team/communications",
   closure: "close", lessons: "older", trash: "trash", export: "decision-record",
   connections: "settings#nx-ps-webhook-card",
   templates: "settings#nx-ps-tpl-card",

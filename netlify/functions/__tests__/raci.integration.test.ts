@@ -5,6 +5,7 @@ import raci from "../raci.mts";
 import shareLinks from "../share-links.mts";
 import sharePublic from "../share-public.mts";
 import { db } from "../../lib/db.ts";
+import { setFlagForTests } from "../../lib/flags.ts";
 
 const R = "https://tasketra.com/api/raci";
 
@@ -78,6 +79,21 @@ describe("raci", () => {
     await db().sql`INSERT INTO project_members (project_id, user_id, invited_email, status, joined_at) VALUES (${s.project.id}, ${member.id}, ${member.email}, 'active', now())`;
     expect((await put(member, { projectId: s.project.id, itemId: s.phase, personKey: `u:${member.id}`, role: "R" })).status).toBe(200);
     expect((await get(member, s.project.id)).people.map((p: any) => p.name)).toContain("raci-member");
+  });
+
+  it("returns an edit capability that matches the active project role", async () => {
+    const s = await setup("raci-permissions@example.com");
+    const member = await createTestUser("raci-read-only@example.com");
+    await setFlagForTests(db(), "roles_mode", "on");
+    await db().sql`
+      INSERT INTO project_members (project_id, user_id, invited_email, status, access_role, joined_at)
+      VALUES (${s.project.id}, ${member.id}, ${member.email}, 'active', 'team_member', now())
+    `;
+    expect((await get(s.owner, s.project.id)).canEdit).toBe(true);
+    expect((await get(member, s.project.id)).canEdit).toBe(false);
+    const assignment = { projectId: s.project.id, itemId: s.phase, personKey: `u:${member.id}`, role: "R" };
+    expect((await put(member, assignment)).status).toBe(403);
+    expect((await put(s.owner, assignment)).status).toBe(200);
   });
 
   it("hides deleted rows and deleted stakeholders and their cells", async () => {

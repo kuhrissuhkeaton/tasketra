@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type CharterApproval, type Project } from "../../lib/api";
+import { api, type CharterApproval, type Project, type QualityItem } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
 import { fmtDay } from "../../lib/format";
@@ -37,6 +37,7 @@ export default function Close() {
   const { user } = useAuth();
   const toast = useToast();
   const [project, setProject] = useState<Project | null>(null);
+  const [quality, setQuality] = useState<QualityItem[] | null>(null);
   const [facts, setFacts] = useState<ClosureFacts | null>(null);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState("");
@@ -50,7 +51,12 @@ export default function Close() {
   async function load() {
     setFailed(false);
     try {
-      const [{ project: p }, f] = await Promise.all([api.getProject(id), loadFacts(id)]);
+      const [{ project: p }, f, checks] = await Promise.all([
+        api.getProject(id),
+        loadFacts(id),
+        soft(() => api.listQuality(id).then(({ qualityItems }) => qualityItems.filter((item) => item.required_for_close)), null),
+      ]);
+      setQuality(checks);
       setProject(p);
       setFacts(f);
       setChecklist(p.closure_checklist ?? {});
@@ -68,6 +74,8 @@ export default function Close() {
   const closed = !!project.closed_at;
   const canEdit = project.can_manage === true && user?.plan !== "paused";
   const done = closureDone(checklist);
+  const blockers = quality?.filter((item) => item.status !== "passed" && item.exception?.status !== "approved") ?? [];
+  const acceptedExceptions = quality?.filter((item) => item.status !== "passed" && item.exception?.status === "approved") ?? [];
 
   async function toggle(key: ClosureKey) {
     const before = checklist;
@@ -104,7 +112,14 @@ export default function Close() {
       toast.show(close
         ? { title: "Project closed", detail: "Everything stays as it was. You can reopen it any time.", undo: async () => { await api.setProjectClosed(id, false); await load(); } }
         : { title: "Project reopened" });
-    } catch {
+    } catch (e) {
+      if (close && e instanceof Error && "status" in e && e.status === 409) {
+        const checks = await soft(() => api.listQuality(id).then(({ qualityItems }) => qualityItems.filter((item) => item.required_for_close)), null);
+        setQuality(checks);
+        setConfirming(false);
+        setError(e.message);
+        return;
+      }
       setError(close ? "We couldn't close the project. Nothing changed. Try again in a moment." : "We couldn't reopen the project. Try again in a moment.");
     } finally {
       setBusy(false);
@@ -126,7 +141,7 @@ export default function Close() {
           <p className="nx-lede">
             {closed
               ? `Closed on ${fmtDay(project.closed_at!.slice(0, 10))}. Everything in the project stays as it was. Closing is a record, not a lock.`
-              : "Check what's left, write down what you learned, then close. Nothing here blocks you, and you can reopen any time."}
+              : "Check what’s left, write down what you learned, and review the required quality checks before closing."}
           </p>
         </div>
         {closed && <button type="button" className="nx-btn nx-btn-outline nx-no-print" onClick={() => window.print()}>Print or save as PDF</button>}
@@ -174,6 +189,21 @@ export default function Close() {
         </section>
 
         <div className="nx-stack">
+          {!!quality?.length && (
+            <section className="nx-card nx-card-pad" aria-labelledby="nx-close-quality">
+              <h2 className="nx-settings-title" id="nx-close-quality">Required quality checks</h2>
+              {blockers.length > 0 ? (
+                <>
+                  <p>{blockers.length} required {blockers.length === 1 ? "check still needs" : "checks still need"} a pass or an approved exception.</p>
+                  <ul className="nx-close-quality-list">{blockers.map((check) => <li key={check.id}>{check.title}</li>)}</ul>
+                </>
+              ) : <p>{acceptedExceptions.length ? "All required checks are cleared for closure." : "All required quality checks have passed."}</p>}
+              {acceptedExceptions.length > 0 && <ul className="nx-close-quality-list">
+                {acceptedExceptions.map((check) => <li key={check.id}>{check.title} · Approved exception</li>)}
+              </ul>}
+              <Link to={projectHref(id, "quality")}>Review quality checks</Link>
+            </section>
+          )}
           {charter?.purpose?.trim() && (
             <section className="nx-card nx-card-pad" aria-labelledby="nx-close-charter">
               <h2 className="nx-settings-title" id="nx-close-charter">Charter check</h2>
@@ -210,6 +240,8 @@ export default function Close() {
                   <p className="nx-muted">Reopening puts the project back on your list. The closure record stays.</p>
                   <button type="button" className="nx-btn nx-btn-outline" disabled={busy} onClick={() => setClosed(false)}>{busy ? "Reopening..." : "Reopen project"}</button>
                 </>
+              ) : blockers.length > 0 ? (
+                <p className="nx-muted">Resolve the required quality checks above to close the project.</p>
               ) : confirming ? (
                 <div className="nx-confirm nx-close-confirm" role="group" aria-label="Close this project?">
                   <p>Close {project.name}? It moves to Closed on your Projects list. Nothing is deleted or locked, and you can reopen it any time.</p>

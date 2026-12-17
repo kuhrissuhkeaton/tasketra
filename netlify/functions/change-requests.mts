@@ -8,6 +8,7 @@ import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { logActivity, diffSummary } from "../lib/activity.ts";
 import { withSentry } from "../lib/sentry.ts";
 
+const DOCUMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_STATUSES = ["proposed", "approved", "rejected", "implemented"];
 const CR_FIELDS = [
   { key: "title", label: "title" },
@@ -19,6 +20,38 @@ const CR_FIELDS = [
   { key: "requested_by", label: "requested by" },
   { key: "decided_by", label: "decided by" },
 ];
+
+async function projectDocumentIds(database: ReturnType<typeof db>, projectId: string, value: unknown) {
+  if (!Array.isArray(value) || !value.every((id) => typeof id === "string" && DOCUMENT_ID.test(id))) return null;
+  const ids = [...new Set(value.map((id: string) => id.toLowerCase()))];
+  if (ids.length === 0) return ids;
+  const documents = await database.sql`
+    SELECT id FROM documents WHERE project_id = ${projectId} AND deleted_at IS NULL
+      AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))
+  `;
+  return documents.length === ids.length ? ids : null;
+}
+
+async function reviewSettings(database: ReturnType<typeof db>, projectId: string, userId: string) {
+  const [project] = await database.sql`
+    SELECT p.ccb_enabled, p.closed_at, p.owner_id = ${userId} AS is_owner, u.email,
+      EXISTS (SELECT 1 FROM project_members m
+        WHERE m.project_id = p.id AND m.user_id = ${userId} AND m.is_ccb_reviewer = true) AS is_reviewer
+    FROM projects p JOIN users u ON u.id = ${userId}
+    WHERE p.id = ${projectId}
+  `;
+  const canDecide = Boolean(project && !project.closed_at && !(await refuseUnlessRole(userId, projectId, "approve")));
+  const ccbEnabled = project?.ccb_enabled === true;
+  const reviewers = ccbEnabled && canDecide ? await database.sql`
+    SELECT DISTINCT invited_email AS email FROM project_members
+    WHERE project_id = ${projectId} AND is_ccb_reviewer = true ORDER BY email
+  ` : [];
+  return {
+    ccbEnabled, canDecide, canSignOff: Boolean(canDecide && ccbEnabled && (project.is_owner || project.is_reviewer)),
+    reviewerEmails: reviewers.map(({ email }) => String(email)),
+    viewerEmail: canDecide ? String(project.email) : null,
+  };
+}
 
 export default withSentry(async (req: Request) => {
   const userId = await getUserIdFromRequest(req);
@@ -38,12 +71,15 @@ export default withSentry(async (req: Request) => {
 
     const changeRequests = await database.sql`
       SELECT id, title, description, reason, schedule_impact_days, budget_impact, status,
-        requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals
+        requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals, supporting_document_ids
       FROM change_requests WHERE project_id = ${projectId} AND deleted_at IS NULL
       ORDER BY
         CASE status WHEN 'proposed' THEN 0 WHEN 'approved' THEN 1 WHEN 'implemented' THEN 2 ELSE 3 END,
         created_at DESC
     `;
+    if (url.searchParams.get("review") === "1") {
+      return json({ changeRequests, review: await reviewSettings(database, projectId, userId) });
+    }
     return json({ changeRequests });
   }
 
@@ -55,29 +91,57 @@ export default withSentry(async (req: Request) => {
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
     { const refused = await refuseUnlessRole(userId, projectId, "edit_plan"); if (refused) return refused; }
 
+    const documentIds = body.supportingDocumentIds === undefined ? [] : await projectDocumentIds(database, projectId, body.supportingDocumentIds);
+    if (!documentIds) return json({ error: "Choose available supporting files from this project." }, { status: 400 });
+
     const [changeRequest] = await database.sql`
-      INSERT INTO change_requests (project_id, title, description, reason, schedule_impact_days, budget_impact, requested_by)
+      INSERT INTO change_requests (project_id, title, description, reason, schedule_impact_days, budget_impact, requested_by, supporting_document_ids)
       VALUES (
         ${projectId}, ${title}, ${body?.description || null}, ${body?.reason || null},
-        ${body?.scheduleImpactDays ?? null}, ${body?.budgetImpact ?? null}, ${body?.requestedBy || null}
+        ${body?.scheduleImpactDays ?? null}, ${body?.budgetImpact ?? null}, ${body?.requestedBy || null}, ${JSON.stringify(documentIds)}::jsonb
       )
       RETURNING id, title, description, reason, schedule_impact_days, budget_impact, status,
-        requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals
+        requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals, supporting_document_ids
     `;
     await logActivity(database, { projectId, entityType: "change_request", entityId: changeRequest.id, entityTitle: changeRequest.title, action: "created" });
     return json({ changeRequest }, { status: 201 });
   }
 
   if (req.method === "PATCH") {
-    const body = await req.json().catch(() => null) as any;
+    let body = await req.json().catch(() => null) as any;
     const id = body?.id;
     if (!id) return json({ error: "id required" }, { status: 400 });
     const [existing] = await database.sql`SELECT * FROM change_requests WHERE id = ${id}`;
     if (!existing || !(await hasProjectAccess(userId, existing.project_id))) {
       return json({ error: "Not found" }, { status: 404 });
     }
+    const reviewing = body.reviewOutcome !== undefined || (body.ccbSignOff === true && body.expectedUpdatedAt !== undefined);
+    const expected = reviewing && typeof body.expectedUpdatedAt === "string" ? new Date(body.expectedUpdatedAt) : null;
+    if (reviewing && (!expected || !Number.isFinite(expected.getTime()) ||
+        (!body.ccbSignOff && !["approved", "rejected"].includes(body.reviewOutcome)))) {
+      return json({ error: "Choose a review action and reopen the request if it has changed." }, { status: 400 });
+    }
+
     // Five roles: a CCB sign-off or deciding approved/rejected is an approval.
-    { const refused = await refuseUnlessRole(userId, existing.project_id, body.restore ? "edit_plan" : changeRequestAction(body)); if (refused) return refused; }
+    { const refused = await refuseUnlessRole(userId, existing.project_id, reviewing ? "approve" : body.restore ? "edit_plan" : changeRequestAction(body)); if (refused) return refused; }
+
+    if (reviewing) {
+      const [project] = await database.sql`SELECT closed_at FROM projects WHERE id = ${existing.project_id}`;
+      if (project?.closed_at || existing.deleted_at || existing.status !== "proposed") {
+        return json({ error: "This change request is no longer open for review." }, { status: 409 });
+      }
+      if (new Date(existing.updated_at).getTime() !== expected!.getTime()) {
+        return json({ error: "This request changed. Refresh the register and review the latest version." }, { status: 409 });
+      }
+      if (body.ccbSignOff) {
+        body = { id, ccbSignOff: true };
+      } else {
+        const [reviewer] = await database.sql`
+          SELECT COALESCE(NULLIF(TRIM(display_name), ''), email) AS name FROM users WHERE id = ${userId}
+        `;
+        body = { id, status: body.reviewOutcome, decidedBy: reviewer.name, onlyIfProposed: true };
+      }
+    }
 
     if (body.restore) {
       await database.sql`UPDATE change_requests SET deleted_at = NULL WHERE id = ${id}`;
@@ -94,20 +158,31 @@ export default withSentry(async (req: Request) => {
       if (!reviewerRow && isOwner.length === 0) {
         return json({ error: "Only a designated CCB reviewer can sign off." }, { status: 403 });
       }
-      const approvals: { email: string; approved_at: string }[] = Array.isArray(existing.ccb_approvals) ? existing.ccb_approvals : [];
-      const already = approvals.some((a) => a.email === email);
-      const nextApprovals = already ? approvals : [...approvals, { email, approved_at: new Date().toISOString() }];
-
       const [changeRequest] = await database.sql`
-        UPDATE change_requests SET ccb_approvals = ${JSON.stringify(nextApprovals)}, updated_at = now()
+        UPDATE change_requests SET
+          ccb_approvals = (CASE WHEN jsonb_typeof(ccb_approvals) = 'array' THEN ccb_approvals ELSE '[]'::jsonb END) || jsonb_build_array(jsonb_build_object('email', ${email}::text, 'approved_at', now())),
+          updated_at = now()
         WHERE id = ${id}
+          AND (NOT ${reviewing} OR (status = 'proposed' AND deleted_at IS NULL AND
+            date_trunc('milliseconds', updated_at) = ${expected}::timestamptz))
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ccb_approvals) = 'array' THEN ccb_approvals ELSE '[]'::jsonb END) AS approval WHERE approval->>'email' = ${email})
         RETURNING id, title, description, reason, schedule_impact_days, budget_impact, status,
-          requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals
+          requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals, supporting_document_ids
       `;
-      if (!already) {
+      if (changeRequest) {
         await logActivity(database, { projectId: existing.project_id, entityType: "change_request", entityId: id, entityTitle: existing.title, action: "updated", summary: `${email} signed off (CCB)` });
+        return json({ changeRequest });
       }
-      return json({ changeRequest });
+      const [current] = await database.sql`
+        SELECT id, title, description, reason, schedule_impact_days, budget_impact, status,
+          requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals, supporting_document_ids
+        FROM change_requests WHERE id = ${id} AND deleted_at IS NULL
+      `;
+      if ((!reviewing || (current?.status === "proposed" && new Date(current.updated_at).getTime() === expected!.getTime())) &&
+          current?.ccb_approvals?.some((approval: { email: string }) => approval.email === email)) {
+        return json({ changeRequest: current });
+      }
+      return json({ error: "This request changed. Refresh the register and review the latest version." }, { status: 409 });
     }
 
     if (body.status && !VALID_STATUSES.includes(body.status)) {
@@ -150,6 +225,10 @@ export default withSentry(async (req: Request) => {
     const hasDecidedBy = "decidedBy" in body;
     const nextDecidedBy: string | null = hasDecidedBy ? (body.decidedBy ?? null) : null;
 
+    const hasDocuments = "supportingDocumentIds" in body;
+    const documentIds = hasDocuments ? await projectDocumentIds(database, existing.project_id, body.supportingDocumentIds) : null;
+    if (hasDocuments && !documentIds) return json({ error: "Choose available supporting files from this project." }, { status: 400 });
+
     const [changeRequest] = await database.sql`
       UPDATE change_requests SET
         title = COALESCE(${body.title ?? null}, title),
@@ -160,14 +239,21 @@ export default withSentry(async (req: Request) => {
         status = COALESCE(${body.status ?? null}, status),
         requested_by = CASE WHEN ${hasRequestedBy} THEN ${nextRequestedBy} ELSE requested_by END,
         decided_by = CASE WHEN ${hasDecidedBy} THEN ${nextDecidedBy} ELSE decided_by END,
+        supporting_document_ids = CASE WHEN ${hasDocuments} THEN ${JSON.stringify(documentIds)}::jsonb ELSE supporting_document_ids END,
+        ccb_approvals = CASE WHEN ${(body.onlyIfProposed === true && !reviewing) || hasDocuments} THEN '[]'::jsonb ELSE ccb_approvals END,
         decided_at = CASE WHEN ${body.status ?? null} IN ('approved','rejected') THEN now() ELSE decided_at END,
         updated_at = now()
       WHERE id = ${id}
+        AND (NOT ${body.onlyIfProposed === true || hasDocuments} OR (status = 'proposed' AND deleted_at IS NULL))
+        AND (NOT ${reviewing} OR date_trunc('milliseconds', updated_at) = ${expected}::timestamptz)
       RETURNING id, title, description, reason, schedule_impact_days, budget_impact, status,
-        requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals
+        requested_by, decided_by, created_at, updated_at, decided_at, ccb_approvals, supporting_document_ids
     `;
 
-    const summary = diffSummary(existing, {
+    if (!changeRequest) {
+      return json({ error: "This request changed. Refresh the register and review the latest version." }, { status: 409 });
+    }
+    const summary = hasDocuments ? "Updated supporting files and proposal details." : diffSummary(existing, {
       title: body.title, description: hasDescription ? nextDescription : undefined, reason: hasReason ? nextReason : undefined,
       schedule_impact_days: hasSchedule ? nextSchedule : undefined, budget_impact: hasBudget ? nextBudget : undefined,
       status: body.status, requested_by: hasRequestedBy ? nextRequestedBy : undefined, decided_by: hasDecidedBy ? nextDecidedBy : undefined,

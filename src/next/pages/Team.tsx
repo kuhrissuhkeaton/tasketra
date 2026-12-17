@@ -100,6 +100,10 @@ export default function Team() {
               : "Everyone involved: who works on this project and who to keep informed."}
           </p>
         </div>
+        <div className="nx-head-tools">
+          <Link className="nx-btn nx-btn-lime" to={`${NEXT_BASE}/projects/${id}/team/raci`}>View responsibilities (RACI)</Link>
+          <Link className="nx-btn nx-btn-outline" to={`${NEXT_BASE}/projects/${id}/team/communications`}>Communication plan</Link>
+        </div>
       </div>
       <ProjectTabs projectId={id} />
 

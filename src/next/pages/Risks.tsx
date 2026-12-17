@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type Assumption, type Decision, type Dependency, type Issue, type Project, type ProjectPeoplePayload, type Risk } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useDocumentTitle } from "../../lib/documentTitle";
@@ -116,6 +116,11 @@ export default function Risks() {
     }
   }
 
+  if (params.get("show") === "changes") {
+    const target = new URLSearchParams(params);
+    target.delete("show");
+    return <Navigate replace to={{ pathname: `${NEXT_BASE}/projects/${id}/risks/changes`, search: target.toString() }} />;
+  }
   if (failed) return <LoadError what="the risks and decisions" onRetry={load} />;
   if (!data) return <Loading label="Loading risks and decisions" />;
 
@@ -125,6 +130,7 @@ export default function Risks() {
   const assumptions = activeAssumptions(data.assumptions);
   const decisions = openDecisions(data.decisions);
   const dependencies = activeDependencies(data.dependencies);
+  const selectedRisk = show === "risks" ? data.risks.find((risk) => risk.id === openId) : undefined;
   const requestedRisk = data.risks.find((risk) => risk.id === linkedRisk && risk.status === "resolved");
   const requestedIssue = data.issues.find((issue) => issue.id === linkedIssue && issue.status === "resolved");
   const counts: Record<Show, number> = { risks: risks.length, issues: issues.length, assumptions: assumptions.length, decisions: decisions.length, dependencies: dependencies.length };
@@ -137,6 +143,13 @@ export default function Risks() {
     toast.show({ title, detail: "Give it one owner and a next step." });
   };
 
+  const saveRisk = (risk: Risk, patch: Partial<Risk>, words: Words) => save("risks", risk, patch, words);
+  function closeRisk(id: string) {
+    setOpenId(null);
+    const row = document.getElementById(`nx-risk-open-${id}`);
+    (row ?? document.getElementById("nx-risk-search"))?.focus();
+  }
+
   return (
     <>
       <div className="nx-page-head">
@@ -145,58 +158,66 @@ export default function Risks() {
           <h1 className="nx-h1">Risks and decisions</h1>
           <p className="nx-lede">Everything that could go wrong or needs an answer, with one owner each.</p>
         </div>
-        {!readOnly && (
-          <button type="button" className="nx-btn nx-btn-primary" onClick={() => { pick("risks"); setTimeout(() => causeRef.current?.focus(), 0); }}>Add a risk</button>
-        )}
+        <div className="nx-help-actions">
+          <Link className="nx-btn nx-btn-outline" to={`${base}/risks/changes`}>Change requests</Link>
+          <Link className="nx-btn nx-btn-outline" to={`${base}/risks/quality`}>Quality checks</Link>
+          {!readOnly && <button type="button" className="nx-btn nx-btn-primary"
+            onClick={() => { pick("risks"); setTimeout(() => causeRef.current?.focus(), 0); }}>Add a risk</button>}
+        </div>
       </div>
       <ProjectTabs projectId={id} />
 
       <div className="nx-split">
-        <section className="nx-card" aria-label="Log">
-          <div className="nx-tabs nx-tabs-log" role="tablist" aria-label="Show">
-            {SHOWS.map((s) => (
-              <button key={s} type="button" role="tab" id={`nx-tab-${s}`} aria-controls="nx-log-panel" aria-selected={show === s} className="nx-tab" onClick={() => pick(s)}>
-                {SHOW_LABEL[s]} ({counts[s]})
-              </button>
-            ))}
-          </div>
-          <div id="nx-log-panel" role="tabpanel" aria-labelledby={`nx-tab-${show}`}>
-            {show === "risks" && (
-              <RiskList risks={requestedRisk ? [...risks, requestedRisk] : risks} filters={riskFilters}
-                setFilters={setRiskFilters} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId}
-                projectId={id} base={base} issues={data.issues} onIssueCreated={(issue) => {
-                  setData((d) => d && { ...d, issues: [...d.issues.filter((item) => item.id !== issue.id), issue] });
-                  setParams({ show: "issues", issue: issue.id });
-                  toast.show({ title: "Issue created", detail: "The original risk is linked." });
-                }} save={(r, p, w) => save("risks", r, p, w)} />
-            )}
-            {show === "issues" && (
-              <>
-                {!readOnly && <QuickAdd label="New issue" placeholder="Something that is already going wrong" onAdd={async (title) => { const { issue } = await api.createIssue(id, title); added("issues", issue, "Issue added"); }} />}
-                <IssueList base={base} sourceRisks={data.risks} issues={requestedIssue ? [...issues, requestedIssue] : issues} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(i, p, w) => save("issues", i, p, w)} />
-              </>
-            )}
-            {show === "assumptions" && (
-              <>
-                {!readOnly && <QuickAdd label="New assumption" placeholder="Something you are counting on being true" onAdd={async (text) => { const { assumption } = await api.createAssumption(id, text); added("assumptions", assumption, "Assumption added"); }} />}
-                <AssumptionList items={assumptions} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(a, p, w) => save("assumptions", a, p, w)} />
-              </>
-            )}
-            {show === "dependencies" && (
-              <>
-                {canPlan && <QuickAdd label="New dependency" placeholder="Something you need from another team or supplier" onAdd={async (title) => { const { dependency } = await api.createDependency(id, title); added("dependencies", dependency, "Dependency added"); }} />}
-                <DependencyList items={dependencies} resolved={resolvedDependencies(data.dependencies)} people={data.people} readOnly={!canPlan} openId={openId} setOpenId={setOpenId}
-                  save={(d, p, w) => save("dependencies", d, p, w)} remove={remove} />
-              </>
-            )}
-            {show === "decisions" && (
-              <DecisionList decisions={decisions} decided={data.decisions.filter((d) => d.status === "resolved")} projectId={id}
-                readOnly={readOnly} openId={openId} setOpenId={setOpenId} onChanged={reloadDecisions} />
-            )}
-          </div>
-        </section>
+        <div className="nx-stack nx-risk-main">
+          <section className="nx-card" aria-label="Log">
+            <div className="nx-tabs nx-tabs-log" role="tablist" aria-label="Show">
+              {SHOWS.map((s) => (
+                <button key={s} type="button" role="tab" id={`nx-tab-${s}`} aria-controls="nx-log-panel" aria-selected={show === s} className="nx-tab" onClick={() => pick(s)}>
+                  {SHOW_LABEL[s]} ({counts[s]})
+                </button>
+              ))}
+            </div>
+            <div id="nx-log-panel" role="tabpanel" aria-labelledby={`nx-tab-${show}`}>
+              {show === "risks" && (
+                <RiskList risks={requestedRisk ? [...risks, requestedRisk] : risks} filters={riskFilters}
+                  setFilters={setRiskFilters} readOnly={readOnly} openId={openId} setOpenId={setOpenId} />
+              )}
+              {show === "issues" && (
+                <>
+                  {!readOnly && <QuickAdd label="New issue" placeholder="Something that is already going wrong" onAdd={async (title) => { const { issue } = await api.createIssue(id, title); added("issues", issue, "Issue added"); }} />}
+                  <IssueList base={base} sourceRisks={data.risks} issues={requestedIssue ? [...issues, requestedIssue] : issues} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(i, p, w) => save("issues", i, p, w)} />
+                </>
+              )}
+              {show === "assumptions" && (
+                <>
+                  {!readOnly && <QuickAdd label="New assumption" placeholder="Something you are counting on being true" onAdd={async (text) => { const { assumption } = await api.createAssumption(id, text); added("assumptions", assumption, "Assumption added"); }} />}
+                  <AssumptionList items={assumptions} people={data.people} readOnly={readOnly} openId={openId} setOpenId={setOpenId} save={(a, p, w) => save("assumptions", a, p, w)} />
+                </>
+              )}
+              {show === "dependencies" && (
+                <>
+                  {canPlan && <QuickAdd label="New dependency" placeholder="Something you need from another team or supplier" onAdd={async (title) => { const { dependency } = await api.createDependency(id, title); added("dependencies", dependency, "Dependency added"); }} />}
+                  <DependencyList items={dependencies} resolved={resolvedDependencies(data.dependencies)} people={data.people} readOnly={!canPlan} openId={openId} setOpenId={setOpenId}
+                    save={(d, p, w) => save("dependencies", d, p, w)} remove={remove} />
+                </>
+              )}
+              {show === "decisions" && (
+                <DecisionList decisions={decisions} decided={data.decisions.filter((d) => d.status === "resolved")} projectId={id}
+                  readOnly={readOnly} openId={openId} setOpenId={setOpenId} onChanged={reloadDecisions} />
+              )}
+            </div>
+          </section>
+          {selectedRisk && <RiskMap risks={data.risks} />}
+        </div>
 
-        <div className="nx-stack">
+        <div className="nx-stack nx-risk-rail">
+          {selectedRisk && <RiskEditor key={selectedRisk.id} risk={selectedRisk} people={data.people}
+            projectId={id} base={base} issues={data.issues} readOnly={readOnly} save={saveRisk}
+            onClose={() => closeRisk(selectedRisk.id)} onIssueCreated={(issue) => {
+              setData((d) => d && { ...d, issues: [...d.issues.filter((item) => item.id !== issue.id), issue] });
+              setParams({ show: "issues", issue: issue.id });
+              toast.show({ title: "Issue created", detail: "The original risk is linked." });
+            }} />}
           {!readOnly && (
             <AddRisk causeRef={causeRef} onAdd={async (title, likelihood, impact) => {
               const { risk } = await api.createRisk(id, title, undefined, likelihood, impact);
@@ -205,7 +226,7 @@ export default function Risks() {
               added("risks", risk, "Risk added");
             }} />
           )}
-          <RiskMap risks={data.risks} />
+          {!selectedRisk && <RiskMap risks={data.risks} />}
           <section className="nx-card nx-card-pad" aria-labelledby="nx-waiting-title">
             <h2 className="nx-report-h" id="nx-waiting-title">Decisions waiting on others</h2>
             {decisions.length === 0 ? (
@@ -235,12 +256,8 @@ type ListProps<T> = {
   save: (item: T, patch: Partial<T>, words: Words) => void;
 };
 
-function RiskList({ risks, filters, setFilters, projectId, base, issues, onIssueCreated, ...p }: ListProps<Risk> & {
+function RiskList({ risks, filters, setFilters, ...p }: Pick<ListProps<Risk>, "readOnly" | "openId" | "setOpenId"> & {
   risks: Risk[];
-  projectId: string;
-  base: string;
-  issues: Issue[];
-  onIssueCreated: (issue: Issue) => void;
   filters: RiskFilters;
   setFilters: (filters: RiskFilters) => void;
 }) {
@@ -265,7 +282,7 @@ function RiskList({ risks, filters, setFilters, projectId, base, issues, onIssue
       <div className="nx-toolbar nx-risk-filters">
         <label className="nx-field">
           <span className="nx-field-label">Search risks</span>
-          <input className="nx-input" type="search" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
+          <input id="nx-risk-search" className="nx-input" type="search" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
         </label>
         <label className="nx-field">
           <span className="nx-field-label">Filter by owner</span>
@@ -302,7 +319,6 @@ function RiskList({ risks, filters, setFilters, projectId, base, issues, onIssue
       <ul className="nx-list">
         {matching.map(({ risk: r, number }) => {
           const review = r.next_review_date?.slice(0, 10);
-          const linked = issues.filter((issue) => issue.source_risk_id === r.id);
           return (
             <Item key={r.id} id={r.id} {...p}
               title={r.title}
@@ -310,38 +326,82 @@ function RiskList({ risks, filters, setFilters, projectId, base, issues, onIssue
               facts={[`Likelihood: ${LEVEL_LABEL[r.probability]}`, `Impact: ${LEVEL_LABEL[r.impact]}`, `Owner: ${r.owner_name || "No one yet"}`, ...(r.status === "monitoring" ? ["Watching"] : []), review ? `Review: ${fmtDay(review)}${review < today ? " (overdue)" : ""}` : "No review date"]}
               next={r.mitigation ? `Next step: ${r.mitigation}` : "No next step yet"}
               warn={!r.owner_name || !r.mitigation}
-            >
-              <div className="nx-edit-grid">
-                <LevelSelect label="Likelihood" value={r.probability} disabled={p.readOnly} onChange={(v) => p.save(r, { probability: v }, { title: `Likelihood set to ${LEVEL_LABEL[v]}` })} />
-                <LevelSelect label="Impact" value={r.impact} disabled={p.readOnly} onChange={(v) => p.save(r, { impact: v }, { title: `Impact set to ${LEVEL_LABEL[v]}` })} />
-                <OwnerField value={r.owner_name} people={p.people} disabled={p.readOnly} onSave={(v) => p.save(r, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
-                <label className="nx-field">
-                  <span className="nx-field-label">Next review</span>
-                  <input type="date" className="nx-input" value={review ?? ""} disabled={p.readOnly}
-                    onChange={(e) => p.save({ ...r, next_review_date: review ?? null }, { next_review_date: e.target.value || null },
-                      { title: e.target.value ? "Review date saved" : "Review date cleared" })} />
-                </label>
-                <label className="nx-field">
-                  <span className="nx-field-label">Status</span>
-                  <select className="nx-input" value={r.status} disabled={p.readOnly} onChange={(e) => p.save(r, { status: e.target.value as Risk["status"] }, { title: `Marked ${RISK_STATUS_LABEL[e.target.value as Risk["status"]].toLowerCase()}` })}>
-                    {(Object.keys(RISK_STATUS_LABEL) as Risk["status"][]).map((s) => <option key={s} value={s}>{RISK_STATUS_LABEL[s]}</option>)}
-                  </select>
-                </label>
-              </div>
-              <TextField label="Next step" value={r.mitigation} placeholder="What will you do to make it less likely or less harmful?" disabled={p.readOnly}
-                onSave={(v) => p.save(r, { mitigation: v }, { title: "Next step saved" })} />
-              {linked.length > 0 && <ul className="nx-plain-list">
-                {linked.map((issue) => <li key={issue.id}>
-                  <Link to={`${base}/risks?show=issues&issue=${issue.id}`}>Linked issue: {issue.title}</Link>
-                </li>)}
-              </ul>}
-              {!p.readOnly && r.status !== "resolved" &&
-                <LinkedIssueForm projectId={projectId} risk={r} onCreated={onIssueCreated} />}
-            </Item>
+              buttonId={`nx-risk-open-${r.id}`}
+              editorId={p.openId === r.id ? "nx-risk-editor" : undefined}
+            />
           );
         })}
       </ul>
     </>
+  );
+}
+
+function RiskEditor({ risk: r, projectId, base, issues, people, readOnly, save, onClose, onIssueCreated }: {
+  risk: Risk;
+  projectId: string;
+  base: string;
+  issues: Issue[];
+  people: string[];
+  readOnly: boolean;
+  save: ListProps<Risk>["save"];
+  onClose: () => void;
+  onIssueCreated: (issue: Issue) => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [title, setTitle] = useState(r.title);
+  useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => { setTitle(r.title); }, [r.title]);
+  const review = r.next_review_date?.slice(0, 10);
+  const linked = issues.filter((issue) => issue.source_risk_id === r.id);
+
+  return (
+    <section id="nx-risk-editor" className="nx-card nx-card-pad nx-risk-editor" aria-labelledby="nx-risk-detail-title">
+      <div className="nx-detail-top">
+        <h2 id="nx-risk-detail-title" ref={heading} tabIndex={-1} className="nx-card-head-title">Risk details</h2>
+        <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" onClick={onClose}>Close details</button>
+      </div>
+      <div className="nx-log-edit">
+        <label className="nx-field">
+          <span className="nx-field-label">Risk title</span>
+          <input className="nx-input" value={title} disabled={readOnly} maxLength={500}
+            onChange={(event) => setTitle(event.target.value)}
+            onBlur={() => {
+              const text = title.trim();
+              if (!text) setTitle(r.title);
+              else if (text !== r.title) save(r, { title: text }, { title: "Risk title saved" });
+            }}
+            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+        </label>
+        <div className="nx-edit-grid">
+          <LevelSelect label="Likelihood" value={r.probability} disabled={readOnly} onChange={(v) => save(r, { probability: v }, { title: `Likelihood set to ${LEVEL_LABEL[v]}` })} />
+          <LevelSelect label="Impact" value={r.impact} disabled={readOnly} onChange={(v) => save(r, { impact: v }, { title: `Impact set to ${LEVEL_LABEL[v]}` })} />
+          <OwnerField value={r.owner_name} people={people} disabled={readOnly} onSave={(v) => save(r, { owner_name: v }, { title: v ? `Owner set to ${v}` : "Owner removed" })} />
+          <label className="nx-field">
+            <span className="nx-field-label">Next review</span>
+            <input type="date" className="nx-input" value={review ?? ""} disabled={readOnly}
+              onChange={(e) => save({ ...r, next_review_date: review ?? null }, { next_review_date: e.target.value || null },
+                { title: e.target.value ? "Review date saved" : "Review date cleared" })} />
+          </label>
+          <label className="nx-field">
+            <span className="nx-field-label">Status</span>
+            <select className="nx-input" value={r.status} disabled={readOnly} onChange={(e) => save(r, { status: e.target.value as Risk["status"] }, { title: `Marked ${RISK_STATUS_LABEL[e.target.value as Risk["status"]].toLowerCase()}` })}>
+              {(Object.keys(RISK_STATUS_LABEL) as Risk["status"][]).map((s) => <option key={s} value={s}>{RISK_STATUS_LABEL[s]}</option>)}
+            </select>
+          </label>
+        </div>
+        <TextField label="Next step" value={r.mitigation} placeholder="What will you do to make it less likely or less harmful?" disabled={readOnly}
+          onSave={(v) => save(r, { mitigation: v }, { title: "Next step saved" })} />
+        {linked.length > 0 && <ul className="nx-plain-list">
+          {linked.map((issue) => <li key={issue.id}>
+            <Link to={`${base}/risks?show=issues&issue=${issue.id}`}>Linked issue: {issue.title}</Link>
+          </li>)}
+        </ul>}
+        {!readOnly && r.status !== "resolved" &&
+          <LinkedIssueForm projectId={projectId} risk={r} onCreated={onIssueCreated} />}
+        <TextField label="Risk description" value={r.description} placeholder="Describe what might happen and why it matters." disabled={readOnly}
+          onSave={(value) => save(r, { description: value }, { title: "Risk description saved" })} />
+      </div>
+    </section>
   );
 }
 
@@ -533,9 +593,9 @@ function DecisionList({ decisions, decided, projectId, readOnly, openId, setOpen
 }
 
 /** One row of the log: a summary, and the editor when opened. */
-function Item({ id, title, tag, facts, next, warn, openId, setOpenId, readOnly, children }: {
+function Item({ id, title, tag, facts, next, warn, openId, setOpenId, readOnly, children, buttonId, editorId }: {
   id: string; title: string; tag: string; facts: string[]; next?: string; warn: boolean;
-  openId: string | null; setOpenId: (id: string | null) => void; readOnly: boolean; children: React.ReactNode;
+  openId: string | null; setOpenId: (id: string | null) => void; readOnly: boolean; children?: React.ReactNode; buttonId?: string; editorId?: string;
 }) {
   const open = openId === id;
   return (
@@ -544,9 +604,9 @@ function Item({ id, title, tag, facts, next, warn, openId, setOpenId, readOnly, 
         <p className="nx-row-title"><span className="nx-tag nx-tag-soft">{tag}</span> {title}</p>
         <p className="nx-row-sub">{facts.join(" · ")}</p>
         {next && <p className={`nx-row-sub${warn ? " nx-warn" : ""}`}>{next}</p>}
-        {open && <div className="nx-log-edit">{children}</div>}
+        {open && children && <div className="nx-log-edit">{children}</div>}
       </div>
-      <button type="button" className="nx-btn nx-btn-outline nx-btn-sm" aria-expanded={open} aria-label={`${open ? "Close" : readOnly ? "View" : "Edit"}: ${title}`} onClick={() => setOpenId(open ? null : id)}>
+      <button id={buttonId} type="button" className="nx-btn nx-btn-outline nx-btn-sm" aria-controls={editorId} aria-expanded={open} aria-label={`${open ? "Close" : readOnly ? "View" : "Edit"}: ${title}`} onClick={() => setOpenId(open ? null : id)}>
         {open ? "Close" : readOnly ? "View" : "Edit"}
       </button>
     </li>

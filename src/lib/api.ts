@@ -881,7 +881,16 @@ export type ChangeRequest = {
   created_at: string;
   updated_at: string;
   decided_at: string | null;
+  supporting_document_ids?: string[];
   ccb_approvals: { email: string; approved_at: string }[];
+};
+
+export type ChangeRequestReview = {
+  ccbEnabled: boolean;
+  canDecide: boolean;
+  canSignOff: boolean;
+  reviewerEmails: string[];
+  viewerEmail: string | null;
 };
 
 export type Lesson = {
@@ -927,9 +936,31 @@ export type QualityItem = {
   category: "standard" | "review" | "defect";
   status: "open" | "in_progress" | "passed" | "failed";
   owner_name: string | null;
+  corrective_action?: string | null;
+  corrective_owner?: string | null;
+  required_for_close?: boolean;
+  exception?: QualityException | null;
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+};
+
+export type QualityException = {
+  id: string;
+  status: "pending" | "approved" | "declined";
+  reason: string;
+  requested_at: string;
+  decision_note: string | null;
+  decided_at: string | null;
+};
+
+export type QualityRetest = {
+  id: string;
+  quality_item_id: string;
+  result: "passed" | "failed";
+  notes: string;
+  corrective_action: string;
+  recorded_at: string;
 };
 
 export type ProcurementItem = {
@@ -956,10 +987,16 @@ export type CommPlanItem = {
   topic: string;
   frequency: "daily" | "weekly" | "biweekly" | "monthly" | "milestone" | "as_needed";
   channel: "email" | "meeting" | "chat" | "report" | "other";
+  next_send_date?: string | null;
   owner_name: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type SentCommunication = Pick<CommPlanItem, "id" | "audience" | "topic" | "channel" | "owner_name" | "notes"> & {
+  sent_on: string;
+  recorded_at: string;
 };
 
 export type ComplianceItem = {
@@ -1832,6 +1869,8 @@ export const api = {
 
   listDocuments: (projectId: string) =>
     request<{ documents: ProjectDocument[]; storage: StorageUsage }>(`/documents?projectId=${projectId}`),
+  listChangeRequestFiles: (projectId: string) =>
+    fetchAndParse<{ documents: ProjectDocument[] }>(`/documents?projectId=${encodeURIComponent(projectId)}&metadataOnly=1`, {}),
   uploadDocument: (projectId: string, file: File) => {
     const form = new FormData();
     form.append("projectId", projectId);
@@ -1881,18 +1920,25 @@ export const api = {
     }),
 
   listChangeRequests: (projectId: string) => request<{ changeRequests: ChangeRequest[] }>(`/change-requests?projectId=${projectId}`),
+  listChangeRequestsForReview: (projectId: string) =>
+    request<{ changeRequests: ChangeRequest[]; review: ChangeRequestReview }>(`/change-requests?projectId=${projectId}&review=1`),
+  reviewChangeRequest: (id: string, expectedUpdatedAt: string, reviewOutcome: "approved" | "rejected" | "sign-off") =>
+    request<{ changeRequest: ChangeRequest }>("/change-requests", {
+      method: "PATCH",
+      body: JSON.stringify({ id, expectedUpdatedAt, ...(reviewOutcome === "sign-off" ? { ccbSignOff: true } : { reviewOutcome }) }),
+    }),
   signChangeRequest: (id: string) =>
     request<{ changeRequest: ChangeRequest }>("/change-requests", { method: "PATCH", body: JSON.stringify({ id, ccbSignOff: true }) }),
   createChangeRequest: (
     projectId: string, title: string, description?: string, reason?: string,
-    scheduleImpactDays?: number, budgetImpact?: number, requestedBy?: string
+    scheduleImpactDays?: number, budgetImpact?: number, requestedBy?: string, supportingDocumentIds?: string[]
   ) =>
     request<{ changeRequest: ChangeRequest }>("/change-requests", {
-      method: "POST", body: JSON.stringify({ projectId, title, description, reason, scheduleImpactDays, budgetImpact, requestedBy }),
+      method: "POST", body: JSON.stringify({ projectId, title, description, reason, scheduleImpactDays, budgetImpact, requestedBy, supportingDocumentIds }),
     }),
   updateChangeRequest: (
     id: string,
-    patch: Partial<Pick<ChangeRequest, "status" | "title" | "description" | "reason" | "schedule_impact_days" | "budget_impact" | "requested_by" | "decided_by">>
+    patch: Partial<Pick<ChangeRequest, "status" | "title" | "description" | "reason" | "schedule_impact_days" | "budget_impact" | "requested_by" | "decided_by">> & { onlyIfProposed?: boolean; supportingDocumentIds?: string[] }
   ) =>
     request<{ changeRequest: ChangeRequest }>("/change-requests", {
       method: "PATCH",
@@ -1948,14 +1994,27 @@ export const api = {
   restoreDependency: (id: string) =>
     request<{ ok: true }>("/dependencies", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
-  listQuality: (projectId: string) => request<{ qualityItems: QualityItem[] }>(`/quality?projectId=${projectId}`),
-  createQuality: (projectId: string, title: string, description?: string, category?: QualityItem["category"], ownerName?: string, status?: QualityItem["status"]) =>
+  listQuality: (projectId: string, editor = false) =>
+    request<{ qualityItems: QualityItem[]; canEdit?: boolean; retests?: QualityRetest[] }>(`/quality?projectId=${projectId}${editor ? "&editor=1" : ""}`),
+  createQuality: (projectId: string, title: string, description?: string, category?: QualityItem["category"], ownerName?: string, status?: QualityItem["status"], requiredForClose?: boolean) =>
     request<{ qualityItem: QualityItem }>("/quality", {
-      method: "POST", body: JSON.stringify({ projectId, title, description, category, ownerName, status }),
+      method: "POST", body: JSON.stringify({ projectId, title, description, category, ownerName, status, requiredForClose }),
     }),
-  updateQuality: (id: string, patch: Partial<Pick<QualityItem, "status" | "title" | "description" | "category" | "owner_name">>) =>
+  updateQuality: (id: string, patch: Partial<Pick<QualityItem, "status" | "title" | "description" | "category" | "owner_name" | "required_for_close">>) =>
     request<{ qualityItem: QualityItem }>("/quality", {
-      method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name }),
+      method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name, requiredForClose: patch.required_for_close }),
+    }),
+  setQualityCorrectiveAction: (id: string, action: string, owner: string) =>
+    request<{ qualityItem: QualityItem }>("/quality", {
+      method: "PATCH", body: JSON.stringify({ id, correctiveAction: action, correctiveOwner: owner }),
+    }),
+  recordQualityRetest: (id: string, retestId: string, result: QualityRetest["result"], notes: string) =>
+    request<{ qualityItem: QualityItem; retest: QualityRetest }>("/quality", {
+      method: "PATCH", body: JSON.stringify({ id, retestId, retestResult: result, retestNotes: notes }),
+    }),
+  saveQualityException: (id: string, exceptionId: string, action: "request" | "approve" | "decline", note: string) =>
+    request<{ exception: QualityException }>("/quality", {
+      method: "PATCH", body: JSON.stringify({ id, exceptionId, exceptionAction: action, exceptionNote: note }),
     }),
   deleteQuality: (id: string) => request<{ ok: true }>(`/quality?id=${id}`, { method: "DELETE" }),
 
@@ -1981,17 +2040,23 @@ export const api = {
   restoreProcurement: (id: string) =>
     request<{ ok: true }>("/procurement", { method: "PATCH", body: JSON.stringify({ id, restore: true }) }),
 
-  listCommPlan: (projectId: string) => request<{ commPlanItems: CommPlanItem[] }>(`/communications?projectId=${projectId}`),
+  listCommPlan: (projectId: string) => request<{ commPlanItems: CommPlanItem[]; canEdit?: boolean }>(`/communications?projectId=${projectId}`),
+  listSentCommunications: (projectId: string) =>
+    request<{ sentUpdates: SentCommunication[] }>(`/communications?projectId=${projectId}&history=1`),
+  recordSentCommunication: (projectId: string, planItemId: string, id: string, sentOn: string, notes: string) =>
+    request<{ sentUpdate: SentCommunication }>("/communications", {
+      method: "POST", body: JSON.stringify({ action: "record_sent", projectId, planItemId, id, sentOn, notes }),
+    }),
   createCommPlanItem: (
     projectId: string, audience: string, topic: string, frequency?: CommPlanItem["frequency"],
-    channel?: CommPlanItem["channel"], ownerName?: string, notes?: string,
+    channel?: CommPlanItem["channel"], ownerName?: string, notes?: string, nextSendDate?: string,
   ) =>
     request<{ commPlanItem: CommPlanItem }>("/communications", {
-      method: "POST", body: JSON.stringify({ projectId, audience, topic, frequency, channel, ownerName, notes }),
+      method: "POST", body: JSON.stringify({ projectId, audience, topic, frequency, channel, ownerName, notes, nextSendDate }),
     }),
-  updateCommPlanItem: (id: string, patch: Partial<Pick<CommPlanItem, "audience" | "topic" | "frequency" | "channel" | "owner_name" | "notes">>) =>
+  updateCommPlanItem: (id: string, patch: Partial<Pick<CommPlanItem, "audience" | "topic" | "frequency" | "channel" | "owner_name" | "notes" | "next_send_date">>) =>
     request<{ commPlanItem: CommPlanItem }>("/communications", {
-      method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name }),
+      method: "PATCH", body: JSON.stringify({ id, ...patch, ownerName: patch.owner_name, nextSendDate: patch.next_send_date }),
     }),
   deleteCommPlanItem: (id: string) => request<{ ok: true }>(`/communications?id=${id}`, { method: "DELETE" }),
   restoreCommPlanItem: (id: string) =>
@@ -2231,7 +2296,7 @@ export const api = {
     request<{ template: UserTemplate; truncated: boolean }>("/user-templates", { method: "POST", body: JSON.stringify({ projectId, name, description }) }),
   deleteUserTemplate: (id: string) => request<{ ok: true }>(`/user-templates?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  getRaci: (projectId: string) => request<RaciData>(`/raci?projectId=${projectId}`),
+  getRaci: (projectId: string) => request<RaciData & { canEdit?: boolean }>(`/raci?projectId=${projectId}`),
   addRaciTask: (projectId: string, taskId: string) =>
     request<{ ok: true }>("/raci", { method: "POST", body: JSON.stringify({ projectId, taskId }) }),
   removeRaciTask: (projectId: string, taskId: string) =>

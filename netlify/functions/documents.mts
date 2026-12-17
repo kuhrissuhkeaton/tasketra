@@ -106,6 +106,8 @@ export default withSentry(async (req: Request) => {
       previewable: ALLOWED_TYPES[extOf(r.filename)]?.previewable ?? false,
     }));
 
+    if (url.searchParams.get("metadataOnly") === "1") return json({ documents });
+
     // Storage usage is scoped to the project owner's account (the paying
     // party), not the viewer -- every member of the project sees the same
     // shared number, since they're all drawing against the owner's cap.

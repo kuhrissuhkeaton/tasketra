@@ -15,6 +15,8 @@ import Tasks from "./pages/Tasks";
 import Timeline, { TimelinePicker } from "./pages/Timeline";
 import Report from "./pages/Report";
 import Risks from "./pages/Risks";
+import ProjectChanges from "./pages/ProjectChanges";
+import ProjectQuality from "./pages/ProjectQuality";
 import RisksQueue from "./pages/RisksQueue";
 import Inbox from "./pages/Inbox";
 import MyWork from "./pages/MyWork";
@@ -25,6 +27,8 @@ import Budget from "./pages/Budget";
 import Meetings from "./pages/Meetings";
 import MeetingAgenda from "./pages/MeetingAgenda";
 import Team from "./pages/Team";
+import ProjectRaci from "./pages/ProjectRaci";
+import ProjectCommunications from "./pages/ProjectCommunications";
 import Charter from "./pages/Charter";
 import Settings from "./pages/Settings";
 import Help from "./pages/Help";
@@ -84,8 +88,12 @@ function Pages() {
         <Route path="projects/:id/timeline" element={<Timeline />} />
         <Route path="projects/:id/status" element={<Report />} />
         <Route path="projects/:id/risks" element={<Risks />} />
+        <Route path="projects/:id/risks/changes" element={<ProjectChanges />} />
+        <Route path="projects/:id/risks/quality" element={<ProjectQuality />} />
         <Route path="projects/:id/meetings" element={<Meetings />} />
         <Route path="projects/:id/team" element={<Team />} />
+        <Route path="projects/:id/team/raci" element={<ProjectRaci />} />
+        <Route path="projects/:id/team/communications" element={<ProjectCommunications />} />
         <Route path="projects/:id/charter" element={<Charter />} />
         <Route path="projects/:id/older" element={<OlderRecords />} />
         <Route path="projects/:id/decision-record" element={<DecisionRecord />} />

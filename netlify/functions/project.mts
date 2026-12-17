@@ -210,10 +210,20 @@ export default withSentry(async (req: Request) => {
     // that should also happen as a side effect of an unrelated field patch.
     if (body.closeProject || body.reopenProject) {
       const [project] = await database.sql`
-        UPDATE projects SET closed_at = ${body.closeProject ? new Date() : null} WHERE id = ${id}
+        UPDATE projects SET closed_at = ${body.closeProject ? new Date() : null}
+        WHERE id = ${id}
+          AND (NOT ${Boolean(body.closeProject)} OR closed_at IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM quality_items q
+            WHERE q.project_id = ${id} AND q.required_for_close AND q.deleted_at IS NULL AND q.status <> 'passed'
+              AND NOT EXISTS (
+                SELECT 1 FROM quality_exceptions e
+                WHERE e.quality_item_id = q.id AND e.check_updated_at = q.updated_at AND e.status = 'approved'
+              )
+          ))
         RETURNING id, name, description, created_at, owner_id, webhook_enabled, ccb_enabled, archived, deleted_at,
           closure_checklist, closure_notes, closed_at
       `;
+      if (!project) return json({ error: "Required quality checks need a pass or an approved exception before closure." }, { status: 409 });
       await logActivity(database, { projectId: id, entityType: "project", entityId: id, entityTitle: project.name, action: "updated", summary: body.closeProject ? "project marked closed" : "project reopened" });
       return json({ project });
     }

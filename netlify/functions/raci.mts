@@ -2,7 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../lib/db.ts";
 import { getUserIdFromRequest } from "../lib/auth.ts";
 import { hasProjectAccess } from "../lib/ownership.ts";
-import { refuseUnlessRole } from "../lib/roles.ts";
+import { refuseUnlessRole, roleAllows } from "../lib/roles.ts";
 import { json } from "../lib/http.ts";
 import { canWrite, READ_ONLY_PAUSED_MESSAGE } from "../lib/billing.ts";
 import { withSentry } from "../lib/sentry.ts";
@@ -30,7 +30,12 @@ export default withSentry(async (req: Request) => {
     const projectId = new URL(req.url).searchParams.get("projectId");
     if (!projectId) return json({ error: "projectId required" }, { status: 400 });
     if (!(await hasProjectAccess(userId, projectId))) return json({ error: "Not found" }, { status: 404 });
-    return json(await loadRaci(database, projectId));
+    const [matrix, canEditPlan, writable] = await Promise.all([
+      loadRaci(database, projectId),
+      roleAllows(userId, projectId, "edit_plan"),
+      canWrite(database, userId),
+    ]);
+    return json({ ...matrix, canEdit: canEditPlan && writable });
   }
 
   if (req.method === "PUT") {

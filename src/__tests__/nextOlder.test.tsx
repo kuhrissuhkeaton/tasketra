@@ -111,7 +111,10 @@ describe("older records helpers", () => {
   });
 
   it("sends the retired classic tabs to their new homes", () => {
-    for (const area of ["quality", "compliance", "raci", "procurement", "comms"]) expect(projectHref("p1", area)).toBe("/projects/p1/older");
+    for (const area of ["compliance", "procurement"]) expect(projectHref("p1", area)).toBe("/projects/p1/older");
+    expect(projectHref("p1", "quality")).toBe("/projects/p1/risks/quality");
+    expect(projectHref("p1", "comms")).toBe("/projects/p1/team/communications");
+    expect(projectHref("p1", "raci")).toBe("/projects/p1/team/raci");
     expect(projectHref("p1", "okrs")).toBe("/projects/p1/charter");
     expect(projectHref("p1", "documents")).toBe("/projects/p1");
   });
@@ -123,7 +126,7 @@ describe("Older records page", () => {
     mocks.listProcurement.mockResolvedValue({ procurementItems: [vendor()] });
     await render(<OlderRecords />);
     expect(container.querySelector("h1")?.textContent).toBe("Older records");
-    expect(text()).toContain("They can't be changed.");
+    expect(text()).toContain("Read or download historical project records here.");
     const heads = [...container.querySelectorAll("h2")].map((h) => h.textContent);
     expect(heads).toEqual(["Quality checks", "Vendors and purchases"]);
     expect(text()).toContain("2 rows.");
@@ -134,6 +137,13 @@ describe("Older records page", () => {
     // Each table has a caption and a scrollable, labelled region for keyboards.
     expect(container.querySelector("caption")?.textContent).toBe("Quality checks");
     expect(container.querySelector(".nx-table-wrap")?.getAttribute("tabindex")).toBe("0");
+  });
+
+  it("links historical change requests to the active register", async () => {
+    mocks.listChangeRequests.mockResolvedValue({ changeRequests: [change()] });
+    await render(<OlderRecords />);
+    const link = container.querySelector('a[href="/projects/p1/risks/changes"]');
+    expect(link?.textContent).toBe("Open the change request register");
   });
 
   it("downloads an area as a CSV file named after the project", async () => {

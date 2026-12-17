@@ -64,7 +64,7 @@ export default function OlderRecords() {
         <div>
           <p className="nx-crumb"><Link to={`${NEXT_BASE}/projects/${id}`}>{project.name}</Link></p>
           <h1 className="nx-h1">Older records</h1>
-          <p className="nx-lede">Records from parts of Tasketra that have been retired. You can read them and download them here. They can't be changed.</p>
+          <p className="nx-lede">Read or download historical project records here.</p>
         </div>
       </div>
       <ProjectTabs projectId={id} />
@@ -81,13 +81,13 @@ export default function OlderRecords() {
           <p><Link to={`${NEXT_BASE}/projects/${id}`}>Back to the project</Link></p>
         </div>
       ) : (
-        sections.map((s) => <OlderTable key={s.key} section={s} projectName={project.name} />)
+        sections.map((s) => <OlderTable key={s.key} section={s} projectName={project.name} projectId={id} />)
       )}
     </>
   );
 }
 
-function OlderTable({ section, projectName }: { section: OlderSection; projectName: string }) {
+function OlderTable({ section, projectName, projectId }: { section: OlderSection; projectName: string; projectId: string }) {
   const titleId = `nx-older-${section.key}`;
   function download() {
     const blob = new Blob(["﻿" + toCsv(section)], { type: "text/csv;charset=utf-8" });
@@ -107,6 +107,10 @@ function OlderTable({ section, projectName }: { section: OlderSection; projectNa
         <div>
           <h2 className="nx-card-head-title" id={titleId}>{section.title}</h2>
           <p className="nx-muted nx-older-what">{section.what} {count} {count === 1 ? "row" : "rows"}.</p>
+          {section.key === "quality" && <Link to={`${NEXT_BASE}/projects/${projectId}/risks/quality`}>Open quality checks</Link>}
+          {section.key === "comms" && <Link to={`${NEXT_BASE}/projects/${projectId}/team/communications`}>Open the communication plan</Link>}
+          {section.key === "raci" && <Link to={`${NEXT_BASE}/projects/${projectId}/team/raci`}>Open the responsibility matrix</Link>}
+          {section.key === "changes" && <Link to={`${NEXT_BASE}/projects/${projectId}/risks/changes`}>Open the change request register</Link>}
         </div>
         <button type="button" className="nx-btn" onClick={download} aria-label={`Download ${section.title} (CSV)`}>Download (CSV)</button>
       </div>
